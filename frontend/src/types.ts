@@ -1,0 +1,364 @@
+// Mirrors of the backend Pydantic models (backend/animstudio/core/schemas.py).
+
+export type Status = "draft" | "pending" | "running" | "ready" | "validated" | "failed";
+
+export interface Voice {
+  provider: string;
+  voice_id: string;
+  language: string;
+  speed: number;
+  pitch: number;
+  emotion: string;
+  reference_audio: string | null;
+  reference_note: string;
+  notes: string;
+}
+
+export interface Character {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  outfit: string;
+  colors: string[];
+  personality: string;
+  voice: Voice;
+  reference_images: string[];   // final images, used as is in scenes
+  image_urls: string[];
+  source_images: string[];      // reference images (photos...), only used to generate final images
+  source_urls: string[];
+  source: "import" | "generated";
+  tags: string[];
+  version: number;
+}
+
+export interface ProjectSettings {
+  rhythm: string;
+  tone: string;
+  audience: string;
+  dialogue_density: string;
+  subtitles: boolean;
+  ai_label: boolean;
+  sfx: boolean;
+}
+
+export interface CastMember {
+  character_id: string;
+  slug: string;
+  character_version: number;
+  snapshot_dir: string | null;
+  role: string;
+}
+
+export interface StoryCharacter {
+  name: string;
+  cast_slug: string | null;
+  role: string;
+}
+
+export interface Question {
+  id: string;
+  question: string;
+  why: string;
+  suggestions: string[];
+  answer: string;
+}
+
+export interface Analysis {
+  logline: string;
+  characters: StoryCharacter[];
+  questions: Question[];
+  script_hash: string;
+}
+
+export interface Location {
+  name: string;
+  description: string;
+  place: string | null;
+  ambience?: string;
+}
+
+export interface Place {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  notes: string;
+  images: string[];
+  image_urls: string[];
+  tags: string[];
+}
+
+export interface Bible {
+  locations: Location[];
+  palette: string[];
+  mood: string;
+}
+
+export interface HookVariant {
+  id: string;
+  title: string;
+  opening_image: string;
+  action: string;
+  line: string | null;
+  speaker: string | null;
+  characters: string[];
+  why: string;
+}
+
+export interface DialogueLine {
+  character: string;
+  line: string;
+  emotion: string;
+}
+
+export interface Scene {
+  id: string;
+  order: number;
+  is_hook: boolean;
+  start_s: number;
+  summary: string;
+  script_excerpt: string;
+  characters: string[];
+  location: string;
+  validated: boolean;
+  image_prompt: string;
+  image_status: Status;
+  image_path: string | null;
+  image_error: string;
+  image_validated: boolean;
+  versions: { n: number; kind: string; path: string | null; provider: string | null; cost_usd: number; note: string;
+              created_at: string }[];
+  animation_prompt: string;
+  video_prompt_override: string;
+  camera: string;
+  dialogues: DialogueLine[];
+  sfx: string;
+  ambience: string;
+  use_last_image: boolean;
+  end_image_prompt: string;
+  end_location: string;
+  end_image_path: string | null;
+  end_image_status: Status;
+  end_image_error: string;
+  duration_s: number;
+  video_provider: string;
+  voice_method: "tts" | "native" | "native_vc";
+  lipsync_method: "none" | "infinitetalk_image" | "infinitetalk_dub" | "native";
+  video_status: Status;
+  video_path: string | null;
+  video_error: string;
+  video_validated: boolean;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  title: string;
+  mode: string;
+  style: string;
+  settings: ProjectSettings;
+  target_duration_s: number;
+  language: string;
+  script: string;
+  cast: CastMember[];
+  analysis: Analysis | null;
+  analysis_stale: boolean;
+  bible: Bible;
+  hook: { variants: HookVariant[]; chosen: string | null };
+  caption: string;
+  hashtags: string[];
+  scenes: Scene[];
+  budget_usd: number | null;
+  current_step: number;
+  spent_usd: number;
+  updated_at: string;
+}
+
+export interface RhythmPreset {
+  name: string;
+  scene_duration_s: [number, number];
+  camera: string;
+  motion: string;
+  dialogues: string;
+  transitions: string;
+  music_bpm: [number, number];
+}
+
+export interface ModeDefinition {
+  id: string;
+  name: string;
+  description: string;
+  allowed_styles: string[];
+  defaults: Record<string, unknown>;
+  options: Record<string, Record<string, string>>;
+  rhythms: Record<string, RhythmPreset>;
+  hook: { duration_s: [number, number]; variants: number; rules: string[] };
+}
+
+export interface Style {
+  id: string;
+  name: string;
+  image_suffix: string;
+  video_suffix: string;
+  negative: string;
+  board: { name: string; url: string; characters: string[] }[];
+}
+
+export interface ProjectFile {
+  key: string;
+  url: string;
+  name: string;
+  kind: "image" | "video" | "audio";
+  size: number;
+  modified: number;
+}
+
+export interface ProviderStatus {
+  id: string;
+  category: string;
+  label: string;
+  available: boolean;
+  reason: string | null;
+  mock: boolean;
+  deprecated: boolean;
+  replacement: string | null;
+}
+
+export interface Settings {
+  mock: boolean;
+  llm: { model: string; effort: string; fallbacks: string | null };
+  available_models: string[];
+  efforts: string[];
+  env_file: string | null;
+  env_file_found: boolean;
+  keys: Record<string, boolean>;
+  ffmpeg: boolean;
+  budget: { default_project_usd: number; confirm_above_usd: number };
+}
+
+export interface CostEntry {
+  id: number;
+  at: string;
+  project_id: string | null;
+  scene_id: string | null;
+  step: string;
+  provider: string;
+  model: string;
+  units: number;
+  unit_label: string;
+  usd: number;
+  estimated: boolean;
+  note: string;
+}
+
+export interface CostsResponse {
+  summary: {
+    total_usd: number;
+    count: number;
+    by_project: Record<string, number>;
+    by_step: Record<string, number>;
+    by_provider: Record<string, number>;
+    by_model: Record<string, number>;
+    by_video_model: Record<string, number>;
+    by_day: Record<string, number>;
+  };
+  entries: CostEntry[];
+}
+
+export type ImageRole = "final" | "source";
+
+export interface ImageModel {
+  id: string;
+  label: string;
+  note: string;
+  available: boolean;
+  reason: string | null;
+  estimate_usd: Record<string, number>;
+}
+
+export interface SheetViews {
+  views: { id: string; label: string }[];
+  models: ImageModel[];
+  qualities: { id: string; label: string }[];
+  default_model: string | null;
+  estimate_usd: number;
+  mock: boolean;
+}
+
+export interface StylizeResult {
+  character: Character;
+  cost_usd: number;
+  mock: boolean;
+  prompt: string;
+  references: { subject: number; style: number };
+  model: string;
+  quality: string;
+}
+
+export type StoryStep = "analyze" | "bible" | "hooks" | "breakdown";
+
+export interface StoryEstimates {
+  estimate_usd: Record<StoryStep, number>;
+  model: string;
+  mock: boolean;
+}
+
+export interface StoryResult {
+  project: Project;
+  cost_usd: number;
+  mock: boolean;
+}
+
+// Mirror of VOICE_LANGUAGES (backend/animstudio/core/schemas.py).
+export const VOICE_LANGUAGES: Record<string, string> = {
+  "fr-FR": "Français",
+  "en-US": "Anglais américain",
+  "en-GB": "Anglais britannique",
+  "es-ES": "Espagnol",
+  "de-DE": "Allemand",
+  "it-IT": "Italien",
+};
+
+export interface SceneImageOptions {
+  models: ImageModel[];
+  qualities: { id: string; label: string }[];
+  default_model: string | null;
+  mock: boolean;
+}
+
+export interface SceneImagePreview {
+  prompt: string;
+  references: { url: string; label: string; role: "start" | "character" | "place" | "style" }[];
+}
+
+export interface VideoModel {
+  id: string;
+  label: string;
+  available: boolean;
+  reason: string | null;
+  native_audio: boolean;
+  last_image: boolean;
+  resolutions: string[];
+  deprecated: boolean;
+  cold_start_usd: number;
+}
+
+export interface VideoOptions {
+  models: VideoModel[];
+  resolutions: { id: string; label: string }[];
+  estimates: Record<string, Record<string, number>>;
+  mock: boolean;
+}
+
+export interface VideoPreview {
+  prompt: string;
+  auto_prompt: string;
+  custom: boolean;
+  generate_audio: boolean;
+  model: string;
+  last_image: boolean;
+  last_image_supported: boolean;
+  clips: number[];
+  estimate_usd: number;
+}

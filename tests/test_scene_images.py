@@ -1,0 +1,266 @@
+"""Step 5: references, prompt and background generation of scene start images (mock)."""
+
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from animstudio.core.catalog import load_styles
+from animstudio.core.schemas import Bible, Character, Location, Project, Scene
+from animstudio.main import create_app
+from animstudio.pipeline.scene_images import SceneAssets, build_prompt, pick_end_references, pick_references
+
+
+def _assets(root, n_board=2):
+    lena = Character(slug="lena", name="Léna", outfit="flour-dusted apron")
+    king = Character(slug="macron", name="Macron")
+    return SceneAssets(characters={"lena": (lena, ["l1", "l2", "l3"]), "macron": (king, ["m1", "m2"])},
+                       place_images={"boulangerie": ["p1", "p2", "p3"]},
+                       board=[f"s{i}" for i in range(n_board)], style=load_styles(root)[0])
+
+
+def _project_scene():
+    p = Project(slug="t", title="T", bible=Bible(locations=[Location(name="Boulangerie", description="small bakery",
+                                                                     place="boulangerie")]))
+    return p, Scene(project_id=p.id, order=1, characters=["lena", "macron"], location="boulangerie",
+                    image_prompt="Léna faces the king across the counter")
+
+
+def test_style_examples_only_for_scenes_without_characters(root):
+    p, sc = _project_scene()
+    assets = _assets(root, n_board=3)
+    assert pick_references(p, sc, assets, 14).keys == ["l1", "l2", "m1", "m2", "p1", "p2"]   # no style example
+    sc.characters = []                                          # nobody drawn: the board shows the style
+    assert pick_references(p, sc, assets, 14).keys == ["p1", "p2", "s0", "s1"]
+    sc.characters = ["lena"]                                    # alone: more views of her
+    assert pick_references(p, sc, assets, 14).keys[:3] == ["l1", "l2", "l3"]
+
+
+def test_references_order_and_trimming(root):
+    p, sc = _project_scene()
+    assert pick_references(p, sc, _assets(root), 14).keys == ["l1", "l2", "m1", "m2", "p1", "p2"]
+    assert pick_references(p, sc, _assets(root), 5).keys == ["l1", "l2", "m1", "m2", "p1"]  # place trimmed first
+    assert pick_references(p, sc, _assets(root), 3).keys == ["l1", "m1"]                # then 1 per character
+
+
+def test_finished_frames_lead_and_set_the_style(root):
+    p, sc = _project_scene()
+    sc.characters = ["macron", "lena"]
+    assets = _assets(root)
+    assets.characters["lena"] = (assets.characters["lena"][0], ["l1", "frame", "l2"])
+    assets.frames = {"frame"}
+    refs = pick_references(p, sc, assets, 14)
+    assert refs.keys[:2] == ["l1", "frame"]                     # Léna (finished frame) before Macron (sheets)
+    prompt = build_prompt(p, sc, assets, refs)
+    assert "Image 2 is a finished frame of this film: it sets the art style" in prompt
+    assert "never as a caricature" in prompt
+
+
+def test_prompt_names_each_reference(root):
+    p, sc = _project_scene()
+    assets = _assets(root)
+    prompt = build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
+    assert "images 1 and 2 show Léna; images 3 and 4 show Macron" in prompt
+    assert "Images 5 and 6 show the place" in prompt and "not as a fixed backdrop" in prompt
+    assert "examples of the art style" not in prompt
+    assert prompt.index("Art style: every reference image") < prompt.index("Léna faces the king") and "Setting: small bakery." in prompt
+    assert "Léna wears: flour-dusted apron." in prompt and prompt.startswith("Vertical 9:16 frame")
+
+
+@pytest.fixture
+def live(context):
+    with TestClient(create_app(context)) as c:      # one event loop: background tasks keep running
+        yield c
+
+
+def _wait(client, pid, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        p = client.get(f"/api/projects/{pid}").json()
+        if not any(s["image_status"] == "running" for s in p["scenes"]):
+            return p
+        time.sleep(0.1)
+    raise AssertionError("still running")
+
+
+def test_generate_versions_and_current(live, context):
+    live.post("/api/characters", json={"name": "Léna"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", b"\x89PNG", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Film", "script": "Léna pétrit la pâte toute la nuit."}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    s1 = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, characters=["lena"],
+                                       image_prompt="close-up of Léna kneading dough"))
+    context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=6, image_prompt="empty street"))
+
+    opts = live.get(f"/api/projects/{pid}/images/options").json()
+    assert opts["default_model"] == "qwen_edit_selfhosted" and {q["id"] for q in opts["qualities"]} == {"hd", "2k"}
+    prev = live.get(f"/api/projects/{pid}/images/preview/{s1.id}").json()
+    assert prev["references"][0]["label"] == "Léna" and "kneading" in prev["prompt"]
+
+    r = live.post(f"/api/projects/{pid}/images/generate", json={}).json()
+    assert r["started"] == 2
+    p = _wait(live, pid)
+    hook, street = p["scenes"]
+    assert hook["image_status"] == "ready" and hook["image_path"].endswith("image_v1.png")
+    assert street["image_status"] == "failed" and "aucune image de référence" in street["image_error"]
+    assert live.get(f"/media/{hook['image_path']}").status_code == 200
+
+    assert live.post(f"/api/projects/{pid}/images/generate", json={"scene_ids": [s1.id]}).status_code == 200
+    hook = _wait(live, pid)["scenes"][0]
+    assert hook["image_path"].endswith("image_v2.png") and len(hook["versions"]) == 2
+    hook = live.put(f"/api/projects/{pid}/images/scenes/{s1.id}/current", json={"version": 1}).json()["scenes"][0]
+    assert hook["image_path"].endswith("image_v1.png")
+    assert live.put(f"/api/projects/{pid}/images/scenes/{s1.id}/current", json={"version": 9}).status_code == 400
+    street_id = p["scenes"][1]["id"]
+    street = live.put(f"/api/projects/{pid}/images/scenes/{street_id}/copy",
+                      json={"source_scene_id": s1.id}).json()["scenes"][1]
+    assert street["image_status"] == "ready" and street["image_path"].endswith(f"{street_id}/image_v1.png")
+    assert street["versions"][0]["note"] == "copiée de la scène 1" and street["versions"][0]["cost_usd"] == 0
+    assert live.get(f"/media/{street['image_path']}").content == live.get(f"/media/{hook['image_path']}").content
+    assert live.put(f"/api/projects/{pid}/images/scenes/{s1.id}/copy",
+                    json={"source_scene_id": s1.id}).status_code == 400
+    r = live.post(f"/api/projects/{pid}/images/scenes/{s1.id}/to-board").json()
+    assert r["name"] in [b["name"] for b in next(s for s in live.get("/api/styles").json() if s["id"] == r["style"])["board"]]
+    up = live.post(f"/api/projects/{pid}/images/scenes/{street_id}/upload",
+                   files={"file": ("mine.jpg", b"\xff\xd8mine", "image/jpeg")}).json()["scenes"][1]
+    assert up["image_path"].endswith("image_v2.jpg") and up["versions"][-1]["note"] == "importée (mine.jpg)"
+    assert live.get(f"/media/{up['image_path']}").content == b"\xff\xd8mine"
+    assert live.post(f"/api/projects/{pid}/images/scenes/{street_id}/upload",
+                     files={"file": ("x.gif", b"GIF", "image/gif")}).status_code == 400
+    costs = live.get(f"/api/costs?project_id={pid}").json()["entries"]
+    assert [e["step"] for e in costs] == ["image:scene", "image:scene"]
+
+
+def test_running_scenes_reset_on_restart(context):
+    pid = context.repo.save_project(Project(slug="x", title="X")).id
+    context.repo.save_scene(Scene(project_id=pid, order=0, image_status="running"))
+    assert context.repo.reset_running() == 1
+    assert context.repo.list_scenes(pid)[0].image_error.startswith("interrompu")
+
+
+def test_over_budget_asks_for_confirmation(live, context):
+    pid = live.post("/api/projects", json={"title": "Petit budget"}).json()["id"]
+    live.patch(f"/api/projects/{pid}", json={"budget_usd": 0.01})
+    context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, image_prompt="x"))
+    r = live.post(f"/api/projects/{pid}/images/generate", json={})
+    assert r.status_code == 428 and "pas ton solde RunPod" in r.json()["detail"]
+    assert live.post(f"/api/projects/{pid}/images/generate", json={"confirmed": True}).status_code == 200
+    _wait(live, pid)
+
+
+def test_end_image_references_start_frame_and_named_characters(root):
+    p, sc = _project_scene()
+    sc.characters, sc.image_path = ["lena"], "start.png"
+    sc.end_image_prompt = "close on the window: through the glass we see Macron, smug"
+    end, refs = pick_end_references(p, sc, _assets(root), 10)
+    assert end.characters == ["macron"] and refs.keys[0] == "start.png" and refs.roles[0] == "start"
+    assert "m1" in refs.keys and len(refs.keys) <= 10
+    prompt = build_prompt(p, end, _assets(root), refs)
+    assert "Image 1 shows the first frame of this same shot; draw its last frame" in prompt
+    assert "through the glass we see Macron" in prompt and "Léna faces" not in prompt
+    p.bible.locations.append(Location(name="Rue", description="dark street", place="rue"))
+    assets = _assets(root)
+    assets.place_images["rue"] = ["r1"]
+    sc.end_location = "Rue"
+    end, refs = pick_end_references(p, sc, assets, 10)
+    assert "r1" in refs.keys and "p1" not in refs.keys
+    assert "Setting: dark street." in build_prompt(p, end, assets, refs)
+
+
+def _wait_end(client, pid, timeout=10):
+    end = time.time() + timeout
+    while time.time() < end:
+        p = client.get(f"/api/projects/{pid}").json()
+        if not any(s["end_image_status"] == "running" for s in p["scenes"]):
+            return p
+        time.sleep(0.1)
+    raise AssertionError("still running")
+
+
+def test_end_image_generate_upload_and_remove(live, context):
+    live.post("/api/characters", json={"name": "Léna"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", b"\x89PNG", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Fin"}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    s = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, characters=["lena"],
+                                      image_prompt="crowd at the gates"))
+    base = f"/api/projects/{pid}/images"
+    assert live.post(f"{base}/generate", json={"target": "end", "scene_ids": [s.id]}).status_code == 400   # no prompt
+    assert live.post(f"{base}/generate", json={"target": "end"}).status_code == 400                        # no scenes
+    live.patch(f"/api/projects/{pid}/scenes/{s.id}", json={"end_image_prompt": "zoom on a window, Léna inside"})
+    prev = live.get(f"{base}/preview/{s.id}?target=end").json()
+    assert "zoom on a window" in prev["prompt"]
+    r = live.post(f"{base}/generate", json={"target": "end", "scene_ids": [s.id]}).json()
+    assert r["started"] == 1
+    sc = _wait_end(live, pid)["scenes"][0]
+    assert sc["end_image_status"] == "ready" and sc["end_image_path"].endswith("end_image_v1.png")
+    assert sc["image_path"] is None and sc["versions"][-1]["kind"] == "end_image"
+    sc = live.post(f"{base}/scenes/{s.id}/upload?target=end",
+                   files={"file": ("mine.jpg", b"\xff\xd8end", "image/jpeg")}).json()["scenes"][0]
+    assert sc["end_image_path"].endswith("end_image_v2.jpg") and sc["image_path"] is None
+    sc = live.put(f"{base}/scenes/{s.id}/current", json={"version": 1, "target": "end"}).json()["scenes"][0]
+    assert sc["end_image_path"].endswith("end_image_v1.png")
+    sc = live.delete(f"{base}/scenes/{s.id}/end").json()["scenes"][0]
+    assert sc["end_image_path"] is None and len([v for v in sc["versions"] if v["kind"] == "end_image"]) == 2
+
+
+def test_batch_also_draws_requested_end_images_after_their_start(live, context):
+    live.post("/api/characters", json={"name": "Léna"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", bytes([137]) + b"PNG", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Lot"}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    a = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, characters=["lena"],
+                                      image_prompt="crowd", end_image_prompt="window, Léna inside"))
+    context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, characters=["lena"], image_prompt="street"))
+    r = live.post(f"/api/projects/{pid}/images/generate", json={}).json()
+    assert r["started"] == 3 and r["end_images"] == 1
+    p = _wait_end(live, pid)
+    p = _wait(live, pid)
+    first = p["scenes"][0]
+    assert first["image_path"] and first["end_image_path"].endswith("end_image_v1.png")
+    end_prompt = next(v["prompt"] for v in first["versions"] if v["kind"] == "end_image")
+    assert "Image 1 shows the first frame of this same shot" in end_prompt and a.id
+
+
+def test_board_images_showing_characters_are_not_style_examples(live, context):
+    live.post("/api/characters", json={"name": "Léna"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", bytes([137]) + b"PNG", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Planche"}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    style = live.get(f"/api/projects/{pid}").json()["style"]
+    for name, data in (("scene.png", b"scene"), ("decor.png", b"decor")):
+        live.post(f"/api/styles/{style}/images", files=[("files", (name, data, "image/png"))])
+    board = next(s for s in live.get("/api/styles").json() if s["id"] == style)["board"]
+    live.put(f"/api/styles/{style}/images/{board[0]['name']}/characters", json={"characters": ["lena"]})
+    s = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, characters=["lena"], image_prompt="x"))
+    prev = live.get(f"/api/projects/{pid}/images/preview/{s.id}").json()
+    assert not [r for r in prev["references"] if r["role"] == "style"]     # a character is drawn: no examples
+    assert "model sheet" in prev["prompt"] and "Draw no other person" in prev["prompt"]
+    empty = context.repo.save_scene(Scene(project_id=pid, order=1, image_prompt="empty street"))
+    prev = live.get(f"/api/projects/{pid}/images/preview/{empty.id}").json()
+    assert [r["url"] for r in prev["references"] if r["role"] == "style"] == [board[1]["url"]]
+
+
+def test_board_image_of_one_character_alone_becomes_their_reference(live, context):
+    live.post("/api/characters", json={"name": "Léna", "description": "angular face, black hair"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", b"portrait", "image/png")),
+                                                    ("files", ("b.png", b"sheet", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Solo"}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    style = live.get(f"/api/projects/{pid}").json()["style"]
+    live.post(f"/api/styles/{style}/images", files=[("files", ("s.png", b"lena in a scene", "image/png"))])
+    name = next(s for s in live.get("/api/styles").json() if s["id"] == style)["board"][0]["name"]
+    live.put(f"/api/styles/{style}/images/{name}/characters", json={"characters": ["lena"]})
+    s = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, characters=["lena"], image_prompt="x"))
+    prev = live.get(f"/api/projects/{pid}/images/preview/{s.id}").json()
+    refs = [(r["role"], r["label"], r["url"].rsplit("/", 1)[-1]) for r in prev["references"]]
+    assert refs[:3] == [("character", "Léna", "ref_01.png"), ("character", "Léna", name), ("character", "Léna", "ref_02.png")]
+    assert "Léna looks like this (as in the references, face first): angular face, black hair." in prev["prompt"]
+
+
+def test_end_image_of_a_chained_scene_starts_from_the_previous_image(root):
+    p, sc = _project_scene()
+    sc.characters, sc.image_path, sc.use_last_image = ["lena"], "stale.png", True
+    sc.end_image_prompt = "close-up of Léna behind the counter"
+    _, refs = pick_end_references(p, sc, _assets(root), 10, start_key="previous.png")
+    assert refs.keys[0] == "previous.png" and "stale.png" not in refs.keys

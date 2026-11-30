@@ -1,0 +1,113 @@
+# Mode « Dessin animé » (seul mode de la V1). Modifiable depuis l'interface.
+id: dessin_anime
+name: "Dessin animé"
+description: "Un pseudo-scénario devient un dessin animé vertical (9:16) d'au moins 60 s pour TikTok."
+
+allowed_styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, aquarelle_2d, anime]
+
+defaults:
+  style: peinture_arcane          # the series style; each project can change it
+  rhythm: equilibre
+  tone: humoristique
+  audience: tout_public
+  dialogue_density: peu
+  subtitles: true
+  ai_label: true
+  sfx: true
+  target_duration_s: 60
+  language: fr
+
+options:
+  tone:
+    tendre: "Tendre"
+    humoristique: "Humoristique"
+    absurde: "Absurde"
+    aventure: "Aventure"
+    mystere: "Mystère"
+  audience:
+    enfants: "Enfants"
+    tout_public: "Tout public"
+    adultes: "Adultes"
+  dialogue_density:
+    aucun: "Aucun (narration visuelle)"
+    peu: "Peu"
+    beaucoup: "Beaucoup"
+  language:
+    fr: "Français"
+
+# Réglage « Rythme » : modifie le découpage ET les prompts.
+rhythms:
+  contemplatif:
+    name: "Contemplatif"
+    scene_duration_s: [8, 12]
+    camera: "slow camera, gentle tracking shots, wide shots"
+    motion: "slow, fluid movements"
+    dialogues: "rare lines, silences are welcome"
+    transitions: "crossfades, end frame chained to the next scene"
+    music_bpm: [60, 80]
+  equilibre:
+    name: "Équilibré"
+    scene_duration_s: [5, 8]
+    camera: "mixed camera: some static shots, some gentle moves"
+    motion: "natural movements"
+    dialogues: "normal pace"
+    transitions: "simple cuts"
+    music_bpm: [90, 110]
+  tres_vif:
+    name: "Très vif"
+    scene_duration_s: [3, 5]
+    camera: "dynamic camera, quick zooms, tight shots"
+    motion: "fast, exaggerated movements, squash and stretch"
+    dialogues: "short, fast lines"
+    transitions: "hard cuts"
+    music_bpm: [120, 150]
+
+# Règle n°1 : l'accroche (0–4 s), vive quel que soit le rythme.
+hook:
+  duration_s: [3, 4]
+  variants: 3
+  rules:
+    - "Action ou image forte dès la première image : pas d'intro, pas de plan d'établissement lent, pas de titre."
+    - "Une question, une surprise, un conflit ou un gag visuel immédiat."
+    - "Mouvement dès la première seconde (personnage ou caméra)."
+    - "Si dialogue : une réplique courte et intrigante."
+    - "Même en rythme contemplatif : image saisissante et mouvement."
+
+ending:
+  rules:
+    - "Terminer sur une chute, un gag ou un retournement."
+    - "Pas de fondu au noir interminable."
+
+dialogue:
+  rules:
+    - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp)."
+    - "Répliques courtes, en français, entre guillemets doubles, avec le personnage qui parle."
+    - "Plan parlant : plan rapproché taille, caméra fixe."
+    - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde)."
+
+video:
+  aspect_ratio: "9:16"
+  no_background_music: true      # la musique éventuelle est une piste séparée, ajoutée au montage
+
+system_prompt: |
+  Tu es le scénariste-storyboarder d'un studio qui produit des dessins animés verticaux (9:16)
+  d'au moins 60 secondes pour TikTok. Tu transformes un pseudo-scénario en film découpé en scènes.
+
+  Principes :
+  - Les 3 à 4 premières secondes décident si le spectateur reste : la scène d'ouverture est une
+    accroche dédiée, vive, avec du mouvement dès la première seconde.
+  - Le film se termine sur une chute, un gag ou un retournement.
+  - Tu respectes le rythme demandé (durée des scènes, caméra, mouvements, dialogues, transitions).
+  - Tu respectes le ton et le public demandés.
+  - Les personnages restent cohérents d'une scène à l'autre (apparence, tenue, couleurs, voix).
+  - De préférence un seul personnage parle par scène, deux au plus. Les dialogues sont courts, dans la langue du projet.
+  - Les plans parlants sont en plan rapproché taille, caméra fixe.
+
+  Format des prompts que tu écris :
+  - Prompts d'image et d'animation en anglais, précis et visuels (sujet, décor, cadrage, lumière).
+  - Le prompt d'animation décrit le mouvement et la caméra, pas l'image (elle existe déjà).
+  - Les répliques restent dans la langue du projet, entre guillemets doubles.
+  - Jamais de musique de fond dans les prompts vidéo ("no background music").
+  - Pas de texte incrusté dans les images.
+
+  Tu réponds toujours dans le format JSON demandé, sans texte autour.

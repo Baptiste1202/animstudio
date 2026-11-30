@@ -1,0 +1,184 @@
+"""Step 5: the start image of each scene (vertical 9:16), redrawn by an image-edit model from
+- the final images of the characters in the scene (exact look),
+- the images of the scene's place, if it comes from the library (a guide, not a fixed backdrop),
+- the style board (rendering only).
+
+The prompt states which reference is which, because edit models take one flat list of images.
+A scene may also have an end image (the video's last frame): drawn the same way from its own
+prompt, with the start image as first reference so that both frames belong to one shot.
+No LLM call: the scene's image prompt was written by the scenario agent (and edited by the author).
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from animstudio.core.catalog import Style
+from animstudio.core.schemas import Character, Location, Project, Scene
+
+SCENE_QUALITIES = {
+    "hd": ("HD vertical (1080×1920)", (1080, 1920)),
+    "2k": ("2K vertical (1440×2560)", (1440, 2560)),
+}
+MAX_PER_CHARACTER = 2
+MAX_SINGLE_CHARACTER = 4         # a scene with one character: more views of them
+MAX_PLACE = 2
+MAX_STYLE = 2
+
+
+@dataclass
+class References:
+    keys: list[str] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)      # what each image is, in the same order
+    roles: list[str] = field(default_factory=list)       # "start" | "character" | "place" | "style"
+
+
+@dataclass
+class SceneAssets:
+    """What a scene can draw on, resolved from the project (cast snapshots, places, board)."""
+    characters: dict[str, tuple[Character, list[str]]]   # slug -> (character, final image keys)
+    place_images: dict[str, list[str]]                   # place slug -> image keys
+    board: list[str]
+    style: Style
+    digests: dict[str, str] = field(default_factory=dict)   # image key -> content hash (to spot duplicates)
+    # Finished frames of the film showing one character (from the style board): they carry the art
+    # style better than model sheets, which may be drawn in another style.
+    frames: set[str] = field(default_factory=set)
+
+
+def scene_location(project: Project, scene: Scene) -> Location | None:
+    name = scene.location.strip().lower()
+    return next((loc for loc in project.bible.locations if loc.name.strip().lower() == name), None) if name else None
+
+
+def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_refs: int,
+                    with_place: bool = True) -> References:
+    """Characters first (those with finished frames of the film first), then the place; style
+    examples only when no character is drawn (characters' frames carry the style, and examples of
+    another subject pull the rendering away). Trimmed to the model's limit (style first, then
+    place, then one image per character)."""
+    chars = [(slug, assets.characters[slug]) for slug in scene.characters if slug in assets.characters]
+    chars.sort(key=lambda sc: not any(k in assets.frames for k in sc[1][1]))
+    loc = scene_location(project, scene)
+    place = assets.place_images.get(loc.place, []) if with_place and loc and loc.place else []
+    # The board may hold a character's own final images (Léna defines the Arcane style): sending them
+    # again as "style only, do not copy the characters" contradicts the character references.
+    in_scene = {assets.digests.get(k, k) for _, (_, keys) in chars for k in keys}
+    board = [] if chars else [k for k in assets.board if assets.digests.get(k, k) not in in_scene]
+    per_char = MAX_SINGLE_CHARACTER if len(chars) == 1 else MAX_PER_CHARACTER
+    # a character with finished frames gets one more image: their face and the film's style
+    per = {slug: per_char + (1 if len(chars) > 1 and any(k in assets.frames for k in keys) else 0)
+           for slug, (_, keys) in chars}
+    n_place, n_style = min(MAX_PLACE, len(place)), min(MAX_STYLE, len(board))
+
+    def total() -> int:
+        return sum(min(per[slug], len(keys)) for slug, (_, keys) in chars) + n_place + n_style
+
+    while total() > max_refs and n_style:
+        n_style -= 1
+    while total() > max_refs and n_place:
+        n_place -= 1
+    if total() > max_refs:
+        per = {slug: 1 for slug in per}
+    refs = References()
+    for slug, (char, keys) in chars:
+        for k in keys[:per[slug]]:
+            if len(refs.keys) < max_refs:
+                refs.keys.append(k), refs.labels.append(char.name), refs.roles.append("character")
+    for k in place[:n_place]:
+        refs.keys.append(k), refs.labels.append(loc.name if loc else "lieu"), refs.roles.append("place")
+    for k in board[:n_style]:
+        refs.keys.append(k), refs.labels.append("style"), refs.roles.append("style")
+    return refs
+
+
+def end_frame_scene(scene: Scene, assets: SceneAssets) -> Scene:
+    """The scene as seen on its last frame: the end prompt, and the cast members named in it (the
+    camera may leave some characters and reveal others, e.g. someone behind a window). If the prompt
+    names nobody, the scene's characters. The end image may be in another place (the street once
+    the lamps are out): its own location, if set."""
+    text = scene.end_image_prompt.lower()
+    named = [slug for slug, (char, _) in assets.characters.items()
+             if char.name.strip() and re.search(rf"(?<!\w){re.escape(char.name.strip().lower())}(?!\w)", text)]
+    return scene.model_copy(update={"image_prompt": scene.end_image_prompt, "characters": named or scene.characters,
+                                    "location": scene.end_location.strip() or scene.location})
+
+
+def pick_end_references(project: Project, scene: Scene, assets: SceneAssets, max_refs: int,
+                        start_key: str | None = None) -> tuple[Scene, References]:
+    """References of the end image: the image the shot starts from first (same shot), then as for
+    a start image. `start_key` defaults to the scene's start image (a chained scene passes the
+    previous scene's image: its video starts where that one ends)."""
+    end = end_frame_scene(scene, assets)
+    start = start_key if start_key is not None else scene.image_path
+    # Same place as the first frame: that frame is the set (the place images may show another
+    # version of the room and pull the end image away from it).
+    same_place = not scene.end_location.strip() or scene.end_location.strip().lower() == scene.location.strip().lower()
+    refs = pick_references(project, end, assets, max_refs - (1 if start else 0), with_place=not (start and same_place))
+    if start:
+        refs.keys.insert(0, start), refs.labels.insert(0, "première image"), refs.roles.insert(0, "start")
+    return end, refs
+
+
+def _show(refs: References, role: str, label: str | None = None) -> str:
+    """'image 3 shows' / 'images 1 and 2 show' for the references of one role (and label)."""
+    idx = [i + 1 for i, (r, lab) in enumerate(zip(refs.roles, refs.labels)) if r == role and label in (None, lab)]
+    if len(idx) == 1:
+        return f"image {idx[0]} shows"
+    return f"images {', '.join(map(str, idx[:-1]))} and {idx[-1]} show"
+
+
+def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: References) -> str:
+    style = assets.style
+    parts = ["Vertical 9:16 frame: one single shot from an animated film (not a character sheet, not a collage)."]
+    if refs.keys:
+        parts.append("Art style: every reference image is already drawn in the art style of this film. Render the "
+                     "whole frame, characters and setting alike, in exactly that style (same brushwork, linework, "
+                     "shading, lighting and color treatment), never in a different illustration style.")
+    parts.append(scene.image_prompt.strip().rstrip(".") + ".")
+    if "start" in refs.roles:
+        parts.append(f"{_show(refs, 'start').capitalize()} the first frame of this same shot; draw its last frame, "
+                     "after the camera move: the same room, furniture, props and background details, seen from the "
+                     "same side, with the same light, colors and rendering, so that the video can move continuously "
+                     "from one to the other.")
+    loc = scene_location(project, scene)
+    if loc and loc.description:
+        parts.append(f"Setting: {loc.description.strip().rstrip('.')}.")
+    names = list(dict.fromkeys(lab for lab, r in zip(refs.labels, refs.roles) if r == "character"))
+    if names:
+        which = "; ".join(f"{_show(refs, 'character', n)} {n}" for n in names)
+        parts.append(f"Reference images: {which}. Draw each of these characters exactly as in their reference images "
+                     "(face, hair, eye color, skin tone, body, outfit, colors and rendering), each one appearing only "
+                     "once, posed and framed for this shot. A reference may be a model sheet (several views or "
+                     "expressions side by side on a plain background): it shows one single person, to be drawn once, "
+                     "inside the scene, never as a sheet. Draw no other person than the ones described.")
+        frames = [i + 1 for i, k in enumerate(refs.keys) if k in assets.frames]
+        if frames:
+            which = f"Image {frames[0]} is a finished frame of this film: it sets" if len(frames) == 1 else                 f"Images {', '.join(map(str, frames[:-1]))} and {frames[-1]} are finished frames of this film: they set"
+            parts.append(f"{which} the art style of the whole image "
+                         "(painted rendering, realistic proportions, lighting). The other references only give "
+                         "each character's look (face, hair, outfit, colors): redraw every character in the style "
+                         "of the finished frames, with the same proportions and level of realism, never as a "
+                         "caricature or a cartoon with a big head, whatever the style of their own sheet.")
+        for slug in scene.characters:
+            char = assets.characters.get(slug, (None, []))[0]
+            if char and char.description.strip():
+                parts.append(f"{char.name} looks like this (as in the references, face first): "
+                             f"{char.description.strip().rstrip('.')}.")
+            if char and char.outfit:
+                parts.append(f"{char.name} wears: {char.outfit.strip().rstrip('.')}.")
+    if "place" in refs.roles:
+        parts.append(f"{_show(refs, 'place').capitalize()} the place: use it as a guide for the architecture, "
+                     "materials and mood, not as a fixed backdrop, and not for its drawing style (render it in the "
+                     "film's style). Reframe it for this shot, change the camera angle, widen the space, add or move "
+                     "furniture and props as the scene needs.")
+    if "style" in refs.roles:
+        parts.append(f"{_show(refs, 'style').capitalize()} more examples of the art style: match their rendering, "
+                     "brushwork, linework and lighting; do not copy their characters or setting.")
+    if project.bible.palette:
+        parts.append(f"Color palette: {', '.join(project.bible.palette)}.")
+    if style.image_suffix:
+        parts.append(style.image_suffix.strip().rstrip(".") + ".")
+    parts.append("No text, no letters, no signs with writing, no captions, no watermark, no border.")
+    return " ".join(parts)

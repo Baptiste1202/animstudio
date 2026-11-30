@@ -1,0 +1,201 @@
+# AnimStudio — configuration générale.
+# Les secrets restent dans le fichier env (env_file), jamais ici.
+# Les réglages modifiés depuis la page Paramètres sont enregistrés dans storage/settings.json
+# et priment sur ce fichier.
+
+env_file: ../IA_farm/.env        # partagé avec IA_farm ; mettre .env pour un fichier dédié
+mock: true                       # true = aucun appel payant (LLM et fournisseurs simulés)
+
+paths:
+  storage: storage               # base SQLite, bibliothèque de personnages, fichiers des projets
+  output: output                 # exports finaux
+
+server:
+  host: 127.0.0.1
+  port: 8770
+
+# --- LLM (API Anthropic) ---
+llm:
+  model: claude-sonnet-5-5
+  effort: medium                 # low | medium | high | xhigh | max
+  max_tokens: 16000
+  fallbacks: default             # repli serveur si un modèle refuse (beta) ; null pour désactiver
+  available_models: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]
+  prices_usd_per_mtok:           # prix catalogue (2026-11), servent au suivi des coûts
+    claude-sonnet-5-5: { input: 2.00, output: 10.00, cache_read: 0.10 }
+    claude-opus-5-5:   { input: 4.00, output: 20.00, cache_read: 0.20 }
+    claude-haiku-5-5:  { input: 0.10, output: 0.50, cache_read: 0.01 }
+    claude-sonnet-5:   { input: 2.00, output: 10.00, cache_read: 0.20 }   # possible modèle de repli
+
+# --- RunPod ---
+runpod:
+  api_base: https://api.runpod.ai/v2
+  poll_interval_s: 1.0           # rapide : l'endpoint auto-hébergé s'éteint après 2 s d'inactivité
+  max_parallel_jobs: 2
+  request_limit_mb: 9.5          # /run refuse au-delà de 10 Mo
+  image_max_side: 1920           # images envoyées en JPEG, côté max (1080x1920 garde la qualité 720p/1080p)
+  gpu_endpoint_id: k2cdl7lkmglt7r   # animstudio-comfyui : session de travail (GPU gardé allumé) depuis l'en-tête
+  gpu_auto_off_min: 15           # la session s'éteint seule après 15 min sans génération
+  gpu_session_workers: 2         # machines gardées allumées en session (deux générations en parallèle)
+  gpu_usd_per_hour: [1.34, 1.89] # RTX 4090 / 5090 serverless, lu le 17 nov.
+
+# --- Fournisseurs ---
+# kind = implémentation ; transport = façon d'envoyer les fichiers (data_uri | tunnel).
+# pricing = tarifs unitaires utilisés pour les estimations (le coût réel vient de output.cost
+# quand RunPod le renvoie, sinon de executionTime x tarif GPU).
+providers:
+  video:
+    wan22_selfhosted:
+      kind: wan22_comfyui
+      label: "Wan 2.2 (ton endpoint)"
+      endpoint_id: null                  # modèles Wan retirés du volume le 17 nov. (endpoint réutilisé pour Qwen et LTX-2.5)
+      workflow: workflows/wan22_14b_i2v_fp8.json
+      transport: base64_images           # format worker-comfyui : input.images[{name, image}]
+      pricing: { usd_per_gpu_hour: 1.89 }   # RTX 5090 serverless (relevé IA_farm, 13 nov.)
+      params:
+        fps: 16
+        frames_per_clip: 81              # 4n+1 images à 16 fps = ~5 s
+        sizes: { "480p": [480, 832], "720p": [720, 1280] }
+        estimated_exec_s: { "480p": 90, "720p": 240 }
+        estimated_cold_start_s: 340
+        # Prompt négatif standard de Wan (sans effet réel en 4 étapes LightX2V, cfg 1, mais requis par le workflow).
+        negative: "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
+    wan22_public:
+      kind: wan22_public
+      label: "Wan 2.2 (endpoint public RunPod)"
+      endpoint_id: wan-2-2-i2v-720
+      transport: data_uri
+      pricing: { per_clip_usd: { "5": 0.30, "8": 0.48, "10": 0.60, "15": 0.90 } }
+      params:
+        resolutions: ["720p"]
+        durations: [5, 8, 10, 15]
+        size_9_16: "720*1280"            # à vérifier au premier appel réel
+        num_inference_steps: 30
+    # LTX-2.5 (open weights, validated 17 Nov 2026): video, voice and sounds in one pass, on our own
+    # RunPod Serverless endpoint (to create: worker-comfyui + network volume with the weights).
+    # Times measured on an RTX 4090: 49 s for 6 s of video in 480p, 74 s in 720p.
+    ltx25_selfhosted:
+      kind: ltx25_comfyui
+      label: "LTX-2.5 (ton endpoint, voix et sons)"
+      endpoint_id: k2cdl7lkmglt7r        # animstudio-comfyui, EU-RO-1, volume animstudio-models
+      pricing: { usd_per_gpu_hour: 1.89 }   # RTX 5090 serverless (4090 : 1,34), lu le 17 nov.
+      params:
+        resolutions: ["480p", "720p"]
+        fps: 24
+        max_s: 20
+        sizes: { "480p": [480, 832], "720p": [704, 1280] }
+        exec_s_per_video_s: { "480p": 8.2, "720p": 12.4 }
+        estimated_cold_start_s: 120
+    seedance15_pro:
+      kind: seedance
+      label: "Seedance 1.5 Pro"
+      endpoint_id: seedance-v1-5-pro-i2v
+      transport: data_uri
+      pricing: { usd_per_second: { "480p": 0.024, "720p": 0.052 } }
+      params:
+        resolutions: ["480p", "720p"]
+        min_s: 4
+        max_s: 12
+      deprecated: true                   # annoncé comme retiré bientôt, sans date
+      replacement: wan22_selfhosted      # si l'endpoint disparaît
+
+  image:
+    seedream_t2i:
+      kind: seedream_t2i
+      label: "Seedream 4.0 T2I (fiches personnages)"
+      endpoint_id: seedream-v4-t2i
+      transport: data_uri
+      pricing: { usd_per_image: 0.027, flat_up_to_mp: 2.1 }   # mesuré le 15 nov. : 0,027 $ à 0,9 / 1,3 / 2,1 Mpx ; au-delà, estimation au Mpx (la doc montre 0,113 $ pour 4,2 Mpx)
+    # Modèles « édition » : redessinent à partir d'images de référence (fiches, scènes).
+    # size_mode : pixels (taille libre « l*h »), resolution (1k / 2k / 4k + format), fixed (tailles imposées).
+    seedream_edit:
+      kind: image_edit
+      label: "Seedream 4.0 Edit"
+      endpoint_id: seedream-v4-edit
+      transport: data_uri
+      pricing: { usd_per_image: 0.027, flat_up_to_mp: 2.1 }
+      params: { size_mode: pixels, max_refs: 10, safety_param: true }
+      note: "bon rapport qualité/prix ; a accepté une personnalité réelle (Macron, 15 nov.)"
+    nano_banana_2_edit:
+      kind: image_edit
+      label: "Nano Banana 2 (Google)"
+      endpoint_id: google-nano-banana-2-edit
+      transport: data_uri
+      pricing: { per_resolution_usd: { "1k": 0.0875, "2k": 0.13, "4k": 0.175 } }
+      params: { size_mode: resolution, max_refs: 14, aspect_ratios: ["1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"] }
+      note: "plus puissant, jusqu'à 4K ; modèle Google : refusera probablement les personnalités réelles"
+    nano_banana_pro_edit:
+      kind: image_edit
+      label: "Nano Banana Pro (Google, Gemini 3 Pro Image)"
+      endpoint_id: nano-banana-pro-edit
+      transport: data_uri
+      pricing: { per_resolution_usd: { "1k": 0.14, "2k": 0.14, "4k": 0.24 } }
+      params: { size_mode: resolution, max_refs: 14, safety_param: true, aspect_ratios: ["1:1", "3:2", "2:3", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] }
+      note: "le plus puissant du catalogue ; modèle Google : refusera probablement les personnalités réelles"
+    # Qwen Image Edit 2511, 4 étapes, sur ton endpoint (validé le 17 nov. : ~25 s par image sur 4090).
+    qwen_edit_selfhosted:
+      kind: qwen_edit_comfyui
+      label: "Qwen Image Edit 2511 (ton endpoint)"
+      endpoint_id: k2cdl7lkmglt7r        # animstudio-comfyui
+      pricing: { usd_per_gpu_hour: 1.89 }
+      params: { max_refs: 3, max_mp: 1.6, estimated_exec_s: 27, estimated_cold_start_s: 90 }
+      note: "quelques centimes l'image ; 3 images de référence au plus ; personnalités réelles acceptées"
+    qwen_image_edit_2511:
+      kind: image_edit
+      label: "Qwen Image Edit 2511"
+      endpoint_id: qwen-image-edit-2511
+      transport: data_uri
+      pricing: { usd_per_image: 0.02 }
+      params: { size_mode: fixed, max_refs: 3, sizes: ["1024*1024", "1024*1280", "1280*1024", "1280*1280", "1280*1536", "1536*1080"] }
+      note: "le moins cher, mais 1,5 Mpx maximum (basse définition)"
+
+  tts:
+    minimax:
+      kind: minimax_tts
+      label: "Minimax Speech 02 HD"
+      endpoint_id: minimax-speech-02-hd
+      pricing: { usd_per_1k_chars: 0.05 }
+    chatterbox:
+      kind: chatterbox_tts
+      label: "Chatterbox multilingue (auto-hébergé)"
+      endpoint_id: null                  # worker à déployer (workers/voice_tools)
+      pricing: { usd_per_gpu_hour: 1.34 }
+
+  lipsync:
+    infinitetalk_public:
+      kind: infinitetalk_public
+      label: "InfiniteTalk image → vidéo (public)"
+      endpoint_id: infinitetalk
+      transport: data_uri
+      pricing: { per_video_usd: { "480p": 0.25, "720p": 0.50 } }
+    infinitetalk_dub:
+      kind: infinitetalk_hub
+      label: "InfiniteTalk doublage vidéo → vidéo (auto-hébergé)"
+      endpoint_id: null                  # créé depuis le Hub juste avant le banc d'essai
+      transport: data_uri
+      pricing: { usd_per_gpu_hour: 1.34 }
+
+  sfx:
+    mmaudio:
+      kind: mmaudio
+      label: "MMAudio (bruitages)"
+      endpoint_id: null                  # worker à écrire (workers/mmaudio)
+      pricing: { usd_per_gpu_hour: 1.34 }
+
+  voice_conversion:
+    # Sur ce PC avec Docker (image workers/voice_tools déjà construite) : gratuit, utilisé tant que
+    # l'endpoint RunPod ci-dessous n'est pas créé.
+    local_docker:
+      kind: voice_tools_docker
+      label: "Conversion de voix sur ce PC (Docker, gratuit)"
+      params: { image: "animstudio-voice-tools:dev", gpu: true }
+    chatterbox_vc:
+      kind: chatterbox_vc
+      label: "Conversion de voix (Demucs + Chatterbox VC)"
+      endpoint_id: null                  # à remplir après le déploiement de workers/voice_tools
+      pricing: { usd_per_gpu_hour: 0.75 }   # pool AMPERE_24 (L4 / A5000 / 3090), lu le 15 nov.
+
+# --- Budget ---
+budget:
+  default_project_usd: 5.00      # plafond par projet, modifiable par projet
+  confirm_above_usd: 0.50        # toute action plus chère demande une confirmation

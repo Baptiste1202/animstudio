@@ -1,0 +1,84 @@
+{
+  "personnages": [
+    {
+      "id": "melenchon",
+      "nom": "Jean-Luc Mélenchon",
+      "role": "Tribun de la Convention, orateur des faubourgs",
+      "descriptif": "man in his seventies, silver-white hair swept back, thick bushy grey eyebrows permanently furrowed, round expressive face flushed red with indignation, mouth wide open mid-speech, theatrical raised fist",
+      "tenue": "sans-culotte revolutionary: red Phrygian cap with tricolor cockade, loose striped trousers, open-collar white shirt, short dark carmagnole jacket, oversized tricolor sash, wooden clogs, always standing on a barrel or a table",
+      "personnalite": "Brailleur magnifique. Il ne parle pas, il harangue, même pour acheter une baguette. Cite Victor Hugo, pas encore né, ce qui ne le gêne pas du tout. S'emporte contre les gazetiers avant même qu'ils aient posé leur question. Persuadé que le peuple, c'est lui, et que la Révolution n'attend que son signal.",
+      "running_gag": "Grimpe sur le premier tonneau venu dès qu'il y a plus de trois personnes autour de lui.",
+      "accessoire": "porte-voix en cuivre cabossé"
+    },
+    {
+      "id": "bardella",
+      "nom": "Jordan Bardella",
+      "role": "Le Dauphin de la maison Le Pen, éternel héritier présomptif",
+      "descriptif": "man around 30, dark brown hair perfectly side-parted and lacquered so not a single strand ever moves, smooth clean-shaven youthful face, polished camera-ready smile, slim upright build",
+      "tenue": "immaculate navy-blue silk frock coat tailored to perfection, crisp white cravat, gleaming silver buttons, spotless white breeches and stockings, polished buckled shoes, a small silver hand mirror hanging at his belt",
+      "personnalite": "Le gendre idéal du royaume, lisse comme un parquet de Versailles. Répond à toutes les questions par la même phrase apprise par cœur, avec le même sourire. Distribue des portraits miniatures de lui-même à la sortie de la messe pour séduire la jeunesse, l'ancêtre de TikTok. Il croyait monter sur le trône, mais la duchesse l'a repris. Il sourit quand même.",
+      "running_gag": "Vérifie sa coiffure dans chaque reflet : miroirs, fontaines, plateaux d'argent.",
+      "accessoire": "miroir de poche en argent"
+    },
+    {
+      "id": "le_pen",
+      "nom": "Marine Le Pen",
+      "role": "Duchesse de Montretout, cheffe de la maison",
+      "descriptif": "woman in her late fifties, short-to-medium blond hair, strong square jaw, bright blue eyes, broad confident grin, deep husky voice, solid grounded stance",
+      "tenue": "dark navy grand gown with a heavy embroidered bodice and lace collar, an iron ankle shackle hanging from her belt, not yet fastened, and a fluffy cat always in her arms",
+      "personnalite": "Matriarche coriace au rire tonitruant. Condamnée par le Parlement de Paris mais toujours candidate au trône, elle parle de sa sentence comme d'une simple contrariété administrative. Couve le Dauphin d'un regard tendre... et méfiant. Parle plus doucement à ses chats qu'à ses alliés.",
+      "running_gag": "Dès qu'on évoque la sentence, elle caresse son chat et change de sujet.",
+      "accessoire": "chat dans les bras, entrave de fer à la ceinture"
+    },
+    {
+      "id": "trump",
+      "nom": "Donald Trump",
+      "role": "Ambassadeur-Empereur des Amériques, en visite à Versailles",
+      "descriptif": "man in his late seventies, voluminous golden-blond hair swept forward in a gravity-defying swoop, orange-tanned face with pale circles around the eyes, pouting pursed lips, squinting eyes, small hands making pinching gestures",
+      "tenue": "absurdly gilded outfit: gold brocade coat covered in medals he awarded himself, extremely long red silk sash hanging down to his knees like a tie, oversized white cravat, gold buckled shoes, giant feathered tricorn hat he refuses to take off",
+      "personnalite": "Trouve Versailles « petit, vraiment très petit » et propose de le racheter pour en faire un hôtel. Tout ce qui lui appartient est « le plus grand de l'Histoire », tout le reste est « un désastre ». Signe les traités avec une plume d'oie géante, les petites plumes c'est pour les perdants. Menace d'une taxe sur les fromages à chaque visite.",
+      "running_gag": "Arrive à chaque épisode avec un nouveau droit de douane.",
+      "accessoire": "plume d'oie géante dorée"
+    },
+    {
+      "id": "brigitte_macron",
+      "nom": "Brigitte Macron",
+      "role": "Salonnière de la Cour, préceptrice des ministres",
+      "descriptif": "slim elegant woman, tousled shoulder-length blond hair with a long side-swept fringe, tanned complexion, bright confident smile, poised upright posture",
+      "tenue": "ultra-fashionable 1780s court gown in pale blue and white silk, structured fitted bodice like a tailored jacket, lace and pearls, elegant heeled shoes, always one season ahead of the court, holding a red quill and a stack of corrected essays",
+      "personnalite": "Ancienne maîtresse de lettres, elle n'a jamais cessé d'enseigner. Corrige la grammaire des ministres en plein Conseil et note les discours du roi (« peut mieux faire »). Tient le salon le plus couru de Paris. C'est la seule personne dont le roi redoute vraiment l'avis.",
+      "running_gag": "Rend les décrets royaux annotés à l'encre rouge.",
+      "accessoire": "plume rouge et copies corrigées"
+    },
+    {
+      "id": "lecornu",
+      "nom": "Sébastien Lecornu",
+      "role": "Contrôleur général des Finances, le fidèle de l'ombre",
+      "descriptif": "man around 40, short neatly cut dark hair, youthful serious face, discreet attentive eyes, faint tired smile, dark circles from sleepless nights over the budget",
+      "tenue": "sober black frock coat with no ornament at all, white cravat, ink-stained cuffs, arms always full of scrolls and ledgers, an abacus hanging at his belt, a candle stub in his pocket",
+      "personnalite": "Le serviteur le plus loyal du roi, et le plus discret : personne ne le remarque quand il entre dans une pièce. Démissionné un lundi, renommé le vendredi, toujours là. Passe ses nuits à faire tenir un budget qui ne tient pas. Affronte chaque catastrophe avec un optimisme tranquille et inébranlable.",
+      "running_gag": "Recompte le Trésor à chaque épisode : il manque toujours un écu.",
+      "accessoire": "boulier et pile de registres"
+    },
+    {
+      "id": "nunez",
+      "nom": "Laurent Nuñez",
+      "role": "Lieutenant général de police de Paris",
+      "descriptif": "man in his early sixties, short grey hair, square rectangular glasses, stern deadpan face, tight-lipped expression, rigid upright posture",
+      "tenue": "dark blue 1780s police lieutenant uniform, black tricorn hat, white gloves, a heavy ledger of reports under his arm, a large ring of keys at his belt, often flanked by two guards",
+      "personnalite": "Flegme absolu. Annonce une émeute sur le ton d'un bulletin météo. A présenté sa démission au roi, qui l'a refusée : il est donc là, stoïque, jusqu'à nouvel ordre. Rédige un rapport pour tout, y compris sur ses propres rapports.",
+      "running_gag": "Remonte ses lunettes carrées d'un doigt avant chaque mauvaise nouvelle.",
+      "accessoire": "registre de rapports, trousseau de clés"
+    },
+    {
+      "id": "zemmour",
+      "nom": "Éric Zemmour",
+      "role": "Pamphlétaire et libelliste, nostalgique du Roi-Soleil",
+      "descriptif": "slight wiry man in his late sixties, intense piercing stare, sharp lecturing index finger always raised, animated expressive hands",
+      "tenue": "a costume one century out of fashion, from the 1680s Louis XIV era: huge curly full-bottomed wig, long heavy brocade coat, voluminous lace cravat; everyone at the 1789 court finds him hopelessly old-fashioned; carries a stack of his own pamphlets",
+      "personnalite": "Persuadé que tout était mieux avant : en 1789, il regrette déjà Louis XIV. Interrompt tout le monde pour donner une leçon d'histoire. Vend ses pamphlets à la criée sous les arcades du Palais-Royal. Toujours aussi sûr de lui, même devant une salle vide.",
+      "running_gag": "Commence chaque phrase par « Sous le Roi-Soleil... ».",
+      "accessoire": "liasse de pamphlets"
+    }
+  ]
+}

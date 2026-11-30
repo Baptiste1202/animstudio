@@ -1,0 +1,590 @@
+"""Scenario agent (steps 1 to 4): Claude reads the pseudo-script and the cast, then
+1. analyses it (logline, characters found, matched to the cast) and asks clarification questions;
+2. (the author answers or skips);
+3. proposes the bible (locations, palette, mood);
+4. proposes hook variants, then the full scene breakdown starting with the chosen hook.
+
+Each step is one structured call with a semantic check (llm.structured retries once with the
+problems found). Every cast member must appear in the breakdown: the cast is how the author
+puts characters in the story, even when the pseudo-script does not name them.
+The `_mock_*` builders give the mock client coherent answers (offline UI, tests).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from dataclasses import dataclass, field
+
+from pydantic import BaseModel, Field
+
+from animstudio.core.catalog import ModeDefinition, Style
+from animstudio.core.config import AppConfig
+from animstudio.core.schemas import (
+    Analysis,
+    Bible,
+    CastMember,
+    Character,
+    DialogueLine,
+    HookVariant,
+    Location,
+    Place,
+    Project,
+    Question,
+    Scene,
+    StoryCharacter,
+    VOICE_LANGUAGES,
+)
+from animstudio.llm.base import LLMClient
+
+WORDS_PER_SECOND = 2.5
+MAX_QUESTIONS = 5
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+# Rough token budget of each call (input, output), for the price shown before clicking.
+TOKENS = {"analyze": (3_000, 1_200), "bible": (3_500, 1_200), "hooks": (4_000, 1_500), "breakdown": (5_000, 9_000)}
+
+
+def estimate_usd(cfg: AppConfig, step: str) -> float:
+    price = cfg.llm.prices_usd_per_mtok.get(cfg.llm.model)
+    if price is None:
+        return 0.0
+    tin, tout = TOKENS[step]
+    return round((tin * price.input + tout * price.output) / 1_000_000, 4)
+
+
+def script_hash(script: str) -> str:
+    return hashlib.sha1(script.strip().encode("utf-8")).hexdigest()[:12]
+
+
+def word_count(text: str) -> int:
+    return len(re.findall(r"[\w'’-]+", text))
+
+
+# --- context -------------------------------------------------------------------------
+
+@dataclass
+class StoryContext:
+    project: Project
+    mode: ModeDefinition
+    style: Style
+    cast: list[tuple[CastMember, Character]]   # character at the version kept by the project
+    places: list[Place] = field(default_factory=list)   # library of sets
+
+    @property
+    def place_slugs(self) -> list[str]:
+        return [p.slug for p in self.places]
+
+    @property
+    def slugs(self) -> list[str]:
+        return [m.slug for m, _ in self.cast]
+
+    @property
+    def hook_range(self) -> tuple[float, float]:
+        return tuple(self.mode.hook.duration_s)  # type: ignore[return-value]
+
+    @property
+    def scene_range(self) -> tuple[float, float]:
+        return tuple(self.mode.rhythms[self.project.settings.rhythm].scene_duration_s)  # type: ignore[return-value]
+
+    def option(self, field: str) -> str:
+        value = getattr(self.project.settings, field)
+        return self.mode.options.get(field, {}).get(value, value)
+
+    @property
+    def no_dialogue(self) -> bool:
+        return self.project.settings.dialogue_density == "aucun"
+
+
+def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = True,
+          with_hook: bool = False, with_places: bool = False) -> str:
+    """Everything the agent needs to know about the project, in French (the mode's language)."""
+    p, mode = ctx.project, ctx.mode
+    rhythm = mode.rhythms[p.settings.rhythm]
+    lang = mode.options.get("language", {}).get(p.language, p.language)
+    lines = [
+        "## Projet",
+        f"Titre : {p.title}",
+        f"Durée cible : au moins {p.target_duration_s} s (format vertical 9:16).",
+        f"Langue des répliques : {lang}.",
+        f"Ton : {ctx.option('tone')} · Public : {ctx.option('audience')} · Dialogues : {ctx.option('dialogue_density')}.",
+        f"Style visuel : {ctx.style.name}. Le style est ajouté automatiquement aux prompts : ne le décris pas.",
+        f"Rythme « {rhythm.name} » : scènes de {rhythm.scene_duration_s[0]:g} à {rhythm.scene_duration_s[1]:g} s ; "
+        f"caméra : {rhythm.camera} ; mouvements : {rhythm.motion} ; dialogues : {rhythm.dialogues} ; "
+        f"transitions : {rhythm.transitions}.",
+        "",
+        f"Accroche (scène 1, {ctx.hook_range[0]:g} à {ctx.hook_range[1]:g} s) :",
+        *[f"- {r}" for r in mode.hook.rules],
+        "Fin :",
+        *[f"- {r}" for r in mode.ending.rules],
+        "Dialogues :",
+        *[f"- {r}" for r in mode.dialogue.rules],
+        "",
+        "## Casting (identifiants entre crochets, à reprendre tels quels)",
+    ]
+    if not ctx.cast:
+        lines.append("(aucun personnage au casting)")
+    for m, c in ctx.cast:
+        parts = [f"- [{m.slug}] {c.name}"]
+        if m.role:
+            parts.append(f"Rôle dans ce film : {m.role}.")
+        if c.description:
+            parts.append(f"Apparence : {c.description}.")
+        if c.outfit:
+            parts.append(f"Tenue : {c.outfit}.")
+        if c.colors:
+            parts.append(f"Couleurs : {', '.join(c.colors)}.")
+        if c.personality:
+            parts.append(f"Personnalité : {c.personality}.")
+        lang = c.voice.language.split("-")[0]
+        if lang != p.language:
+            parts.append(f"Parle {VOICE_LANGUAGES.get(c.voice.language, c.voice.language)} : ses répliques sont "
+                         "dans cette langue (quelques mots de la langue du projet, avec son accent, sont possibles).")
+        if c.voice.notes:
+            parts.append(f"Voix : {c.voice.notes}.")
+        lines.append(" ".join(parts))
+    if with_places and ctx.places:
+        lines += ["", "## Lieux déjà créés par l'auteur (identifiants entre crochets)",
+                  "Leurs images guident le décor sans le figer : on peut recadrer, agrandir, ajouter du mobilier."]
+        for pl in ctx.places:
+            text = f"- [{pl.slug}] {pl.name}"
+            if pl.description:
+                text += f" : {pl.description}"
+            if pl.notes:
+                text += f" (notes : {pl.notes})"
+            lines.append(text)
+    lines += ["", "## Pseudo-scénario", p.script.strip() or "(vide)"]
+
+    answered = [q for q in (p.analysis.questions if p.analysis else []) if q.answer.strip()]
+    if with_answers and answered:
+        lines += ["", "## Précisions de l'auteur"]
+        lines += [f"- {q.question} → {q.answer.strip()}" for q in answered]
+    b = p.bible
+    if with_bible and (b.locations or b.palette or b.mood):
+        lines += ["", "## Bible (validée par l'auteur)"]
+        lines += [f"- Lieu « {loc.name} » : {loc.description}" for loc in b.locations]
+        if b.palette:
+            lines.append(f"Palette : {', '.join(b.palette)}")
+        if b.mood:
+            lines.append(f"Ambiance : {b.mood}")
+    chosen = chosen_hook(p)
+    if with_hook and chosen:
+        lines += ["", "## Accroche choisie par l'auteur",
+                  f"{chosen.title} — première image : {chosen.opening_image} ; action : {chosen.action}"
+                  + (f" ; réplique de [{chosen.speaker}] : « {chosen.line} »" if chosen.line else "")]
+    return "\n".join(lines)
+
+
+def chosen_hook(p: Project) -> HookVariant | None:
+    return next((v for v in p.hook.variants if v.id == p.hook.chosen), None)
+
+
+# --- step 1: analysis + questions ----------------------------------------------------------
+
+class CharacterFound(BaseModel):
+    name: str = Field(description="Nom du personnage tel qu'il apparaît dans le pseudo-scénario")
+    cast_slug: str | None = Field(description="Identifiant du casting s'il s'agit de ce personnage, sinon null")
+    role: str = Field(description="Son rôle dans l'histoire, en quelques mots")
+
+
+class QuestionOut(BaseModel):
+    question: str
+    why: str = Field(description="Pourquoi c'est important pour le film, en une phrase")
+    suggestions: list[str] = Field(description="2 à 4 réponses possibles, courtes")
+
+
+class AnalysisOut(BaseModel):
+    logline: str = Field(description="L'histoire du film en une ou deux phrases")
+    characters: list[CharacterFound]
+    questions: list[QuestionOut]
+
+
+ANALYZE_TASK = f"""## Ta tâche : analyse (étape 1)
+1. Résume en une ou deux phrases le film que tu en tirerais (logline).
+2. Liste les personnages nommés ou clairement présents dans le pseudo-scénario. Si l'un d'eux
+   correspond à un personnage du casting, mets son identifiant dans cast_slug, sinon null.
+   Ne liste pas les personnages du casting absents du pseudo-scénario : ils auront quand même un rôle.
+3. Pose au plus {MAX_QUESTIONS} questions, seulement sur ce qui manque vraiment pour écrire le film
+   (la chute, une relation entre personnages, un lieu, une intention). Aucune question si tout est clair.
+   Chaque question propose 2 à 4 réponses courtes. Écris tout en français."""
+
+
+def check_analysis(ctx: StoryContext):
+    def check(a: AnalysisOut) -> list[str]:
+        problems = []
+        for ch in a.characters:
+            if ch.cast_slug is not None and ch.cast_slug not in ctx.slugs:
+                problems.append(f"cast_slug inconnu pour {ch.name} : {ch.cast_slug} (casting : {ctx.slugs or 'vide'})")
+        if len(a.questions) > MAX_QUESTIONS:
+            problems.append(f"{len(a.questions)} questions : {MAX_QUESTIONS} au maximum")
+        if not a.logline.strip():
+            problems.append("logline vide")
+        return problems
+    return check
+
+
+def _mock_analysis(ctx: StoryContext) -> AnalysisOut:
+    return AnalysisOut(
+        logline=f"(simulation) {ctx.project.title} : une histoire courte qui finit sur un gag.",
+        characters=[CharacterFound(name=c.name, cast_slug=m.slug, role=m.role or "personnage principal")
+                    for m, c in ctx.cast],
+        questions=[QuestionOut(question="Comment l'histoire se termine-t-elle ?",
+                               why="La chute décide de tout le découpage.",
+                               suggestions=["Un gag", "Un retournement", "Une fin tendre"])],
+    )
+
+
+def analyze(llm: LLMClient, ctx: StoryContext) -> Analysis:
+    out = llm.structured(output_model=AnalysisOut, system=ctx.mode.system_prompt,
+                         user=brief(ctx, with_answers=False, with_bible=False) + "\n\n" + ANALYZE_TASK,
+                         purpose="analyze", project_id=ctx.project.id, check=check_analysis(ctx),
+                         mock_answer=lambda: _mock_analysis(ctx))
+    previous = {q.question: q.answer for q in (ctx.project.analysis.questions if ctx.project.analysis else [])}
+    return Analysis(
+        logline=out.logline.strip(),
+        characters=[StoryCharacter(name=c.name, cast_slug=c.cast_slug, role=c.role) for c in out.characters],
+        questions=[Question(id=f"q{i + 1}", question=q.question, why=q.why, suggestions=q.suggestions,
+                            answer=previous.get(q.question, "")) for i, q in enumerate(out.questions)],
+        script_hash=script_hash(ctx.project.script),
+    )
+
+
+# --- step 3: bible --------------------------------------------------------------------------
+
+class LocationOut(BaseModel):
+    place_slug: str | None = Field(description="Identifiant d'un lieu déjà créé par l'auteur, s'il s'agit de lui, sinon null")
+    name: str = Field(description="Nom court du lieu, en français")
+    description: str = Field(description="Description visuelle en anglais, réutilisable telle quelle dans un prompt d'image")
+    ambience: str = Field(description="Fond sonore continu du lieu, en anglais, quelques mots (room tone, bruits lointains)")
+
+
+class BibleOut(BaseModel):
+    locations: list[LocationOut]
+    palette: list[str] = Field(description="4 à 6 couleurs au format hexadécimal #rrggbb")
+    mood: str = Field(description="Ambiance générale (lumière, atmosphère), en français, une ou deux phrases")
+
+
+BIBLE_TASK = """## Ta tâche : bible visuelle (étape 3)
+Propose les lieux du film (1 à 5, chacun décrit en anglais : décor, époque, matières, lumière).
+Si l'histoire se passe dans un lieu déjà créé par l'auteur, reprends-le (place_slug) et garde son
+nom ; complète sa description si besoin (agencement, mobilier utile aux scènes). Propose ensuite
+une palette de 4 à 6 couleurs (#rrggbb) cohérente avec le style et les couleurs des personnages,
+et l'ambiance générale. Les lieux servent ensuite à toutes les images : sois précis et constant.
+Pour chaque lieu, donne aussi son fond sonore continu, en anglais (ex. « warm bakery room tone, oven
+crackle, muffled street crowd outside ») : il passe sous les dialogues de toutes ses scènes."""
+
+
+def check_bible(ctx: StoryContext):
+    def check(b: BibleOut) -> list[str]:
+        problems = [f"place_slug inconnu : {loc.place_slug}" for loc in b.locations
+                    if loc.place_slug is not None and loc.place_slug not in ctx.place_slugs]
+        return problems + _check_bible_shape(b)
+    return check
+
+
+def _check_bible_shape(b: BibleOut) -> list[str]:
+    problems = []
+    if not 1 <= len(b.locations) <= 6:
+        problems.append(f"{len(b.locations)} lieux : entre 1 et 5 attendus")
+    names = [loc.name.strip().lower() for loc in b.locations]
+    if len(set(names)) != len(names):
+        problems.append("deux lieux portent le même nom")
+    bad = [c for c in b.palette if not HEX.match(c.strip())]
+    if bad:
+        problems.append(f"couleurs hors format #rrggbb : {', '.join(bad)}")
+    if not 3 <= len(b.palette) <= 8:
+        problems.append(f"{len(b.palette)} couleurs : 4 à 6 attendues")
+    return problems
+
+
+def _mock_bible(ctx: StoryContext) -> BibleOut:
+    return BibleOut(
+        locations=[LocationOut(place_slug=pl.slug, name=pl.name, description=pl.description or pl.name,
+                               ambience="quiet room tone") for pl in ctx.places[:2]]
+        or [LocationOut(place_slug=None, name="Place du village", description="cobblestone village square, morning light",
+                        ambience="birds, distant chatter"),
+            LocationOut(place_slug=None, name="Intérieur", description="cozy wooden interior, warm candle light",
+                        ambience="soft fire crackle")],
+        palette=["#2b2d42", "#8d99ae", "#edf2f4", "#ef233c", "#d90429"],
+        mood="(simulation) Lumière chaude du matin, ambiance de comédie.",
+    )
+
+
+def propose_bible(llm: LLMClient, ctx: StoryContext) -> Bible:
+    out = llm.structured(output_model=BibleOut, system=ctx.mode.system_prompt,
+                         user=brief(ctx, with_bible=False, with_places=True) + "\n\n" + BIBLE_TASK,
+                         purpose="bible", project_id=ctx.project.id, check=check_bible(ctx),
+                         mock_answer=lambda: _mock_bible(ctx))
+    return Bible(locations=[Location(name=loc.name.strip(), description=loc.description.strip(),
+                                     place=loc.place_slug, ambience=loc.ambience.strip()) for loc in out.locations],
+                 palette=[c.strip().lower() for c in out.palette], mood=out.mood.strip())
+
+
+# --- step 4a: hooks ---------------------------------------------------------------------------
+
+class HookOut(BaseModel):
+    title: str = Field(description="Titre court de la variante, en français")
+    opening_image: str = Field(description="Ce que montre la toute première image, en français")
+    action: str = Field(description="Le mouvement dès la première seconde, en français")
+    line: str | None = Field(description="Réplique courte et intrigante, ou null")
+    speaker: str | None = Field(description="Identifiant du personnage qui dit la réplique, ou null")
+    characters: list[str] = Field(description="Identifiants des personnages du casting visibles")
+    why: str = Field(description="Pourquoi le spectateur reste : question, surprise, conflit ou gag")
+
+
+class HooksOut(BaseModel):
+    variants: list[HookOut]
+
+
+def hooks_task(ctx: StoryContext) -> str:
+    lo, hi = ctx.hook_range
+    max_words = int(WORDS_PER_SECOND * hi)
+    return f"""## Ta tâche : accroche (étape 4)
+Propose exactement {ctx.mode.hook.variants} variantes différentes pour la scène d'ouverture
+({lo:g} à {hi:g} s), en respectant les règles d'accroche. Varie les ressorts (question, surprise,
+conflit, gag visuel). Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
+
+
+def check_hooks(ctx: StoryContext):
+    def check(h: HooksOut) -> list[str]:
+        problems = []
+        n = ctx.mode.hook.variants
+        if len(h.variants) != n:
+            problems.append(f"{len(h.variants)} variantes : {n} attendues")
+        max_words = WORDS_PER_SECOND * ctx.hook_range[1]
+        # Same one-word tolerance as check_breakdown, which re-checks this line as scene 1.
+        tolerated = max_words + 1
+        for i, v in enumerate(h.variants, 1):
+            unknown = [s for s in v.characters if s not in ctx.slugs]
+            if unknown:
+                problems.append(f"variante {i} : personnages hors casting {unknown}")
+            if v.line:
+                if ctx.no_dialogue:
+                    problems.append(f"variante {i} : pas de réplique quand les dialogues sont « aucun »")
+                if word_count(v.line) > tolerated:
+                    problems.append(f"variante {i} : réplique de {word_count(v.line)} mots, {int(max_words)} au plus")
+                if v.speaker not in ctx.slugs:
+                    problems.append(f"variante {i} : speaker doit être un identifiant du casting")
+        return problems
+    return check
+
+
+def _mock_hooks(ctx: StoryContext) -> HooksOut:
+    who = ctx.slugs[:1]
+    line = None if ctx.no_dialogue or not who else "Qui a volé le pain ?"
+    return HooksOut(variants=[
+        HookOut(title=f"Variante {i + 1} (simulation)", opening_image="Gros plan sur un visage surpris",
+                action="La caméra recule brusquement", line=line, speaker=who[0] if line else None,
+                characters=who, why="Une question immédiate")
+        for i in range(ctx.mode.hook.variants)])
+
+
+def propose_hooks(llm: LLMClient, ctx: StoryContext) -> list[HookVariant]:
+    out = llm.structured(output_model=HooksOut, system=ctx.mode.system_prompt,
+                         user=brief(ctx) + "\n\n" + hooks_task(ctx), purpose="hooks", project_id=ctx.project.id,
+                         check=check_hooks(ctx), mock_answer=lambda: _mock_hooks(ctx))
+    return [HookVariant(id=f"h{i + 1}", title=v.title, opening_image=v.opening_image, action=v.action,
+                        line=(v.line or "").strip() or None, speaker=v.speaker if v.line else None,
+                        characters=v.characters, why=v.why) for i, v in enumerate(out.variants)]
+
+
+# --- step 4b: breakdown ----------------------------------------------------------------------
+
+class DialogueOut(BaseModel):
+    character: str = Field(description="Identifiant du personnage qui parle")
+    line: str = Field(description="La réplique, dans la langue du projet, sans guillemets")
+    emotion: str = Field(description="Émotion en un mot anglais (neutral, angry, happy, sad, surprised...)")
+
+
+class SceneOut(BaseModel):
+    summary: str = Field(description="Ce qui se passe, en français, une ou deux phrases")
+    script_excerpt: str = Field(description="Passage du pseudo-scénario couvert par la scène (peut être vide)")
+    location: str = Field(description="Nom exact d'un lieu de la bible")
+    characters: list[str] = Field(description="Identifiants des personnages du casting visibles")
+    duration_s: float
+    continues_previous: bool = Field(description="Vrai si le plan continue la scène précédente sans coupure "
+                                                 "(départ sur sa dernière image, pas d'image à dessiner)")
+    image_prompt: str = Field(description="Image de départ, en anglais : sujet, personnages nommés, pose, décor, cadrage, "
+                                          "lumière ; vide si continues_previous")
+    end_image_prompt: str = Field(description="Image de fin imposée, en anglais (cadrage où la caméra doit arriver), "
+                                              "ou chaîne vide (le plus souvent)")
+    animation_prompt: str = Field(description="Mouvement des personnages et de la caméra, en anglais ; se termine par 'no background music'")
+    camera: str = Field(description="Valeur de plan et mouvement de caméra, en anglais, quelques mots (ex. 'wide shot, tracking shot following Léna')")
+    dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
+    sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
+    ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
+
+
+class BreakdownOut(BaseModel):
+    scenes: list[SceneOut]
+    caption: str = Field(description="Légende TikTok, en français, une ou deux phrases")
+    hashtags: list[str] = Field(description="5 à 8 hashtags sans le #")
+
+
+SOUND_RULE = """- Son (en anglais) : `ambience` est le fond sonore continu de la scène, présent même dans les
+  silences (celui du lieu de la bible, adapté : foule plus forte, pluie, cloches lointaines) ;
+  `sfx` liste les bruits ponctuels de l'action (porte, chute, pas). Pas de musique."""
+
+MAX_CHAINED = 2
+
+
+def breakdown_task(ctx: StoryContext) -> str:
+    lo, hi = ctx.scene_range
+    hlo, hhi = ctx.hook_range
+    target = ctx.project.target_duration_s
+    cast = ", ".join(f"[{s}]" for s in ctx.slugs) or "(aucun)"
+    return f"""## Ta tâche : découpage en scènes (étape 4)
+Écris le film complet, scène par scène, dans l'ordre.
+- La scène 1 est l'accroche choisie ({hlo:g} à {hhi:g} s). Les autres durent de {lo:g} à {hi:g} s.
+- Durée totale : au moins {target} s, au plus {math.ceil(target * 1.25)} s.
+- Chaque personnage du casting ({cast}) apparaît dans au moins une scène, avec un rôle qui sert
+  l'histoire, même si le pseudo-scénario ne le nomme pas. Un personnage hors casting peut apparaître
+  en figurant décrit dans le prompt, mais pas dans `characters`.
+- `characters` ne contient que des identifiants du casting ; `location` reprend le nom exact d'un lieu de la bible.
+- Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
+  référence sont fournies au modèle). Pas de texte dans l'image.
+- Le prompt d'animation décrit seulement le mouvement et la caméra.
+- Caméra : évite l'enchaînement de plans fixes à hauteur de taille. Varie les valeurs de plan (large,
+  moyen, rapproché, gros plan, plongée, contre-plongée) et fais bouger la caméra : au plus un tiers
+  de plans fixes. Les mouvements suivent l'action : travelling qui suit un personnage qui marche
+  (tracking shot), travelling latéral (truck), travelling avant / arrière (dolly in / out),
+  panoramique (pan), arc autour d'un personnage (orbit), descente (crane down). Écris le mouvement
+  dans `camera` et dans le prompt d'animation : d'où part la caméra, où elle va, ce qu'elle révèle.
+  Mets « static » seulement pour un plan vraiment fixe. Pour un travelling, l'image de départ
+  cadre le point de départ du mouvement, avec de la place autour.
+- Plans enchaînés : quand l'action continue dans le même lieu (un personnage traverse la pièce,
+  la caméra le suit puis découvre un autre personnage), mets continues_previous à vrai : la scène
+  démarre sur la dernière image de la précédente, sans coupure et sans image à dessiner
+  (laisse image_prompt vide). Seulement si ses personnages sont déjà dans la scène précédente,
+  et pas plus de 2 scènes enchaînées d'affilée. Jamais pour la scène 1.
+- Image de fin : seulement quand le mouvement doit arriver sur un cadrage précis (un zoom qui
+  finit sur une fenêtre où l'on voit un personnage, une révélation), décris ce dernier cadrage dans
+  end_image_prompt et nomme les personnages visibles. Sinon laisse-le vide : chaque image de fin
+  coûte une image de plus.
+- De préférence un seul personnage parle par scène, deux au plus (une question et sa réponse) ; les
+  répliques d'une scène font au plus {WORDS_PER_SECOND:g} mots par seconde de scène. Un personnage absent
+  de `characters` parle hors champ (voix off, il n'est pas dessiné).
+  Un échange devient une suite de plans (champ / contrechamp). Chaque personnage parle la langue indiquée au casting.
+{"- Aucun dialogue dans ce film (narration visuelle)." if ctx.no_dialogue else ""}
+{SOUND_RULE if ctx.project.settings.sfx else "- Pas de son d'ambiance : laisse sfx et ambience vides."}
+- Termine sur une chute. Donne aussi la légende TikTok et les hashtags."""
+
+
+def check_breakdown(ctx: StoryContext):
+    lo, hi = ctx.scene_range
+    hlo, hhi = ctx.hook_range
+    target = ctx.project.target_duration_s
+    locations = {loc.name.strip().lower() for loc in ctx.project.bible.locations}
+
+    def check(b: BreakdownOut) -> list[str]:
+        problems = []
+        if len(b.scenes) < 2:
+            return ["il faut au moins deux scènes (l'accroche puis la suite)"]
+        total = sum(s.duration_s for s in b.scenes)
+        if total < target:
+            problems.append(f"durée totale {total:g} s, il faut au moins {target} s")
+        if total > target * 1.25 + 0.01:
+            problems.append(f"durée totale {total:g} s, {math.ceil(target * 1.25)} s au plus")
+        seen: set[str] = set()
+        for i, s in enumerate(b.scenes, 1):
+            dlo, dhi = (hlo, hhi) if i == 1 else (lo, hi)
+            if not dlo - 0.01 <= s.duration_s <= dhi + 0.01:
+                problems.append(f"scène {i} : {s.duration_s:g} s, attendu entre {dlo:g} et {dhi:g} s")
+            unknown = [c for c in s.characters if c not in ctx.slugs]
+            if unknown:
+                problems.append(f"scène {i} : personnages hors casting {unknown}")
+            seen.update(s.characters)
+            if locations and s.location.strip().lower() not in locations:
+                problems.append(f"scène {i} : lieu « {s.location} » absent de la bible")
+            speakers = {d.character for d in s.dialogues}
+            if len(speakers) > 2:
+                problems.append(f"scène {i} : {len(speakers)} personnages parlent, deux au plus")
+            if speakers - set(ctx.slugs):
+                problems.append(f"scène {i} : {sorted(speakers - set(ctx.slugs))} parlent sans être au casting")
+            if s.dialogues and ctx.no_dialogue:
+                problems.append(f"scène {i} : pas de dialogue dans ce film")
+            words = sum(word_count(d.line) for d in s.dialogues)
+            if words > WORDS_PER_SECOND * s.duration_s + 1:
+                problems.append(f"scène {i} : {words} mots pour {s.duration_s:g} s, "
+                                f"{int(WORDS_PER_SECOND * s.duration_s)} au plus")
+            if s.continues_previous:
+                prev = b.scenes[i - 2] if i > 1 else None
+                if prev is None:
+                    problems.append("scène 1 : l'accroche ne peut pas continuer une scène précédente")
+                else:
+                    new = set(s.characters) - set(prev.characters)
+                    if new:
+                        problems.append(f"scène {i} enchaînée : {sorted(new)} absents de la scène {i - 1}")
+                    if s.location.strip().lower() != prev.location.strip().lower():
+                        problems.append(f"scène {i} enchaînée : lieu différent de la scène {i - 1}")
+                    run = 1
+                    while i - 1 - run >= 1 and b.scenes[i - 1 - run].continues_previous:
+                        run += 1
+                    if run > MAX_CHAINED:
+                        problems.append(f"scène {i} : plus de {MAX_CHAINED} scènes enchaînées d'affilée")
+            elif not s.image_prompt.strip():
+                problems.append(f"scène {i} : prompt d'image vide")
+            if not s.animation_prompt.strip():
+                problems.append(f"scène {i} : prompt d'animation vide")
+        missing = [slug for slug in ctx.slugs if slug not in seen]
+        if missing:
+            problems.append(f"personnages du casting absents du film : {missing}")
+        return problems
+    return check
+
+
+def _mock_breakdown(ctx: StoryContext) -> BreakdownOut:
+    lo, hi = ctx.scene_range
+    hook_s = ctx.hook_range[1]
+    n = max(1, math.ceil((ctx.project.target_duration_s - hook_s) / hi - 1e-6))
+    durations = [hook_s] + [hi] * n
+    location = ctx.project.bible.locations[0].name if ctx.project.bible.locations else ""
+    scenes = []
+    for i, d in enumerate(durations):
+        who = [ctx.slugs[i % len(ctx.slugs)]] if ctx.slugs else []
+        talk = [] if ctx.no_dialogue or not who else [DialogueOut(character=who[0], line="Bonjour !", emotion="happy")]
+        scenes.append(SceneOut(
+            summary=f"(simulation) Scène {i + 1}", script_excerpt="", location=location, characters=who,
+            duration_s=d, continues_previous=False, end_image_prompt="",
+            image_prompt=f"medium shot of {', '.join(who) or 'a village'}, morning light",
+            animation_prompt="gentle push-in, natural movements, no background music", camera="medium shot, slow push-in",
+            dialogues=talk, sfx="door creak" if ctx.project.settings.sfx else "",
+            ambience="birds, distant crowd" if ctx.project.settings.sfx else ""))
+    return BreakdownOut(scenes=scenes, caption="(simulation) Une histoire courte.", hashtags=["animation", "cartoon"])
+
+
+def _video_defaults(cfg: AppConfig, talking: bool) -> dict:
+    """Talking scenes default to Seedance native voice (the author's choice after the voice
+    bench); silent ones to the self-hosted Wan 2.2. Editable per scene at step 5."""
+    video = cfg.providers.get("video", {})
+    ltx = video.get("ltx25_selfhosted")
+    if ltx is not None and ltx.endpoint_id:       # validated 17 Nov 2026: voice and sounds, a few cents
+        return {"video_provider": "ltx25_selfhosted", "voice_method": "native", "lipsync_method": "native"}
+    if talking and "seedance15_pro" in video:
+        return {"video_provider": "seedance15_pro", "voice_method": "native", "lipsync_method": "native"}
+    default = "wan22_selfhosted" if "wan22_selfhosted" in video else next(iter(video), "wan22_selfhosted")
+    return {"video_provider": default, "voice_method": "tts", "lipsync_method": "none"}
+
+
+def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig) -> tuple[list[Scene], str, list[str]]:
+    out = llm.structured(output_model=BreakdownOut, system=ctx.mode.system_prompt,
+                         user=brief(ctx, with_hook=True) + "\n\n" + breakdown_task(ctx), purpose="breakdown",
+                         project_id=ctx.project.id, check=check_breakdown(ctx),
+                         mock_answer=lambda: _mock_breakdown(ctx))
+    ambience = {loc.name.strip().lower(): loc.ambience for loc in ctx.project.bible.locations}
+    scenes = []
+    for i, s in enumerate(out.scenes):
+        scenes.append(Scene(
+            use_last_image=s.continues_previous and i > 0, end_image_prompt=s.end_image_prompt.strip(),
+            ambience=s.ambience.strip() or ambience.get(s.location.strip().lower(), ""),
+            project_id=ctx.project.id, order=i, is_hook=i == 0, summary=s.summary.strip(),
+            script_excerpt=s.script_excerpt.strip(), location=s.location.strip(), characters=s.characters,
+            duration_s=s.duration_s, image_prompt=s.image_prompt.strip(), animation_prompt=s.animation_prompt.strip(),
+            camera=s.camera.strip(), sfx=s.sfx.strip(),
+            dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)
+                       for d in s.dialogues],
+            **_video_defaults(cfg, bool(s.dialogues)),
+        ))
+    hashtags = [h.strip().lstrip("#") for h in out.hashtags if h.strip()]
+    return scenes, out.caption.strip(), hashtags

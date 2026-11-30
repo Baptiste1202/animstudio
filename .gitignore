@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Generated media and local data (never in git)
+storage/
+output/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/

@@ -1,0 +1,146 @@
+"""Step 6: the video prompt of a scene, from its animation prompt, camera, dialogues and sounds.
+
+- Models with native audio (Seedance) get the lines to say, with the language and the voice
+  description of each speaker, and the sound effects: the voice and the lips come together.
+- Other models (Wan) get the motion only; a speaking character just moves their mouth: the voice
+  and the lip sync are added at step 7.
+- Several lines are said in order ("First, ... Then, ..."). A speaker who is not among the scene's
+  visible characters is off-screen: a voice-over, nobody on screen moves their lips for it.
+"""
+
+from __future__ import annotations
+
+from animstudio.core.catalog import Style
+from animstudio.core.config import ProviderConfig
+from animstudio.core.schemas import Character, Project, Scene
+from animstudio.providers import specs
+
+# How the video model is told which language and accent to use.
+LANGUAGE_PROMPTS = {
+    "fr-FR": "French",
+    "en-US": "English with an American accent",
+    "en-GB": "English with a British accent",
+    "es-ES": "Spanish",
+    "de-DE": "German",
+    "it-IT": "Italian",
+}
+
+
+def native_audio(pcfg: ProviderConfig, project: Project, scene: Scene) -> bool:
+    """Generate the sound with the video: lines said by the model, or sound effects."""
+    if not specs.video_capabilities(pcfg).native_audio:
+        return False
+    talks = bool(scene.dialogues) and scene.voice_method in ("native", "native_vc")
+    return talks or (project.settings.sfx and bool(scene.sfx.strip() or scene.ambience.strip()))
+
+
+def video_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style,
+                 pcfg: ProviderConfig) -> tuple[str, bool]:
+    """(prompt, generate_audio) for one scene and one video model."""
+    audio = native_audio(pcfg, project, scene)
+    if pcfg.kind in specs.LTX_KINDS:
+        return ltx_prompt(project, scene, characters, style, audio), audio
+    parts = [scene.animation_prompt.strip().rstrip(".") + "."]
+    if scene.camera.strip():
+        parts.append(f"Camera: {scene.camera.strip().rstrip('.')}.")
+    lines = scene.dialogues
+    for i, d in enumerate(lines):
+        char = characters.get(d.character)
+        name = char.name if char else d.character
+        lead = ("First, " if i == 0 else "Then, ") if len(lines) > 1 else ""
+        visible = d.character in scene.characters
+        if audio and scene.voice_method in ("native", "native_vc"):
+            lang = LANGUAGE_PROMPTS.get(char.voice.language if char else "fr-FR", "French")
+            voice = f", {char.voice.notes.strip().rstrip('.')}" if char and char.voice.notes.strip() else ""
+            if visible:
+                parts.append(f'{lead}{name} says in {lang} ({d.emotion}{voice}), lips in sync: "{d.line.strip()}"')
+            else:
+                parts.append(f'{lead}off-screen, the voice of {name} (not visible) says in {lang} ({d.emotion}{voice}): '
+                             f'"{d.line.strip()}" (voice-over: nobody on screen moves their lips for it)')
+        elif visible:
+            parts.append(f"{lead}{name} is talking ({d.emotion}), mouth moving naturally.")
+    # Native audio gives a line to whoever is on screen: say who stays silent.
+    speakers = {d.character for d in lines}
+    silent = [characters[s].name if s in characters else s for s in scene.characters if s not in speakers]
+    if lines and silent:
+        parts.append(f"{' and '.join(silent)} {'does' if len(silent) == 1 else 'do'} not speak: mouth closed, "
+                     "no lip movement.")
+    if audio:
+        if project.settings.sfx and scene.ambience.strip():
+            parts.append(f"Background ambience all along, quieter than the voices: {scene.ambience.strip().rstrip('.')}.")
+        if project.settings.sfx and scene.sfx.strip():
+            parts.append(f"Sound effects: {scene.sfx.strip().rstrip('.')}.")
+        if not scene.dialogues:
+            parts.append("No dialogue, no voice.")
+        parts.append("No background music.")
+    if style.video_suffix.strip():
+        parts.append(style.video_suffix.strip().rstrip(".") + ".")
+    # Models with speech tend to burn the quoted line as a caption: subtitles are added at editing.
+    parts.append("No subtitles, no captions, no on-screen text.")
+    return " ".join(parts), audio
+
+
+# --- LTX-2.5 -----------------------------------------------------------------------------------
+# LTX-2.5 (distilled, guidance 1) ignores the negative prompt and renders what it reads: a quoted
+# line or the word "subtitles" comes out as burnt-in captions, a word in parentheses ("happy") as
+# on-screen text, "dramatic rim light" or "expressive acting" as hard shadows and grimaces (tested
+# on 17 Nov 2026). Its prompt is plain prose: no quotes, no parentheses, no mention of text.
+
+EMOTION_ADVERBS = {
+    "neutral": "calmly", "happy": "cheerfully", "angry": "angrily", "sad": "sadly", "surprised": "in surprise",
+    "smug": "smugly", "excited": "excitedly", "scared": "fearfully", "tired": "wearily", "ironic": "ironically",
+}
+LTX_DEFAULT_STYLE = "Animated film look, stable textures, the lighting and colors of the first frame kept as they are"
+
+
+def _clean(text: str) -> str:
+    """No quotes or parentheses: LTX tends to draw them as text on screen."""
+    for ch in '"«»“”()[]':
+        text = text.replace(ch, "")
+    return " ".join(text.split()).strip().rstrip(".")
+
+
+def _without(text: str, words: tuple[str, ...]) -> str:
+    """Drop the sentences of an animation prompt that ask for no music / no subtitles: LTX reads the
+    nouns, not the negation."""
+    keep = [s for s in text.split(".") if s.strip() and not any(w in s.lower() for w in words)]
+    return ". ".join(s.strip() for s in keep)
+
+
+def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style, audio: bool) -> str:
+    parts = []
+    motion = _clean(_without(scene.animation_prompt, ("music", "subtitle", "caption", "text")))
+    if motion:
+        parts.append(motion + ".")
+    if scene.camera.strip():
+        parts.append(f"The camera: {_clean(scene.camera)}.")
+    lines = scene.dialogues
+    for i, d in enumerate(lines):
+        char = characters.get(d.character)
+        name = char.name if char else d.character
+        lead = ("First, " if i == 0 else "Then, ") if len(lines) > 1 else ""
+        how = EMOTION_ADVERBS.get(d.emotion.strip().lower(), "with a " + _clean(d.emotion) + " tone")
+        line = _clean(d.line)
+        line += "" if line[-1:] in "!?…" else "."
+        if audio and scene.voice_method in ("native", "native_vc"):
+            lang = LANGUAGE_PROMPTS.get(char.voice.language if char else "fr-FR", "French")
+            voice = f" {name} has a voice that is {_clean(char.voice.notes)}." if char and char.voice.notes.strip() else ""
+            if d.character in scene.characters:
+                parts.append(f"{lead}{name} speaks {how} in {lang}, lips moving with the words: {line}{voice}")
+            else:
+                parts.append(f"{lead}{name}, who is not on screen, is heard speaking {how} in {lang}: {line}{voice}")
+        elif d.character in scene.characters:
+            parts.append(f"{lead}{name} talks {how}, mouth moving naturally.")
+    silent = [characters[s].name if s in characters else s for s in scene.characters
+              if s not in {d.character for d in lines}]
+    if lines and silent:
+        parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed.")
+    if scene.characters:
+        parts.append("Every face keeps the look of the first frame, with natural, relaxed expressions and calm eyes.")
+    if audio and project.settings.sfx:
+        if scene.ambience.strip():
+            parts.append(f"Background sound: {_clean(scene.ambience)}.")
+        if scene.sfx.strip():
+            parts.append(f"Sounds: {_clean(scene.sfx)}.")
+    parts.append((style.video_suffix_ltx.strip() or LTX_DEFAULT_STYLE).rstrip(".") + ".")
+    return " ".join(parts)

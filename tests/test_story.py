@@ -1,0 +1,149 @@
+"""Scenario agent: checks on the agent's answers and the step 1-4 endpoints (mock client)."""
+
+from animstudio.core.catalog import load_mode, load_styles
+from animstudio.core.schemas import Bible, CastMember, Character, Location, Project
+from animstudio.pipeline import story
+
+
+def _ctx(root, cast_slugs=("lena", "macron"), **settings):
+    mode = load_mode(root, "dessin_anime")
+    style = load_styles(root)[0]
+    p = Project(slug="t", title="Test", script="Léna vend du pain, le roi arrive.")
+    p.settings = p.settings.model_copy(update=settings)
+    p.bible = Bible(locations=[Location(name="Boulangerie", description="bakery")])
+    cast = [(CastMember(character_id=s, slug=s, character_version=1), Character(slug=s, name=s.title()))
+            for s in cast_slugs]
+    return story.StoryContext(project=p, mode=mode, style=style, cast=cast)
+
+
+def _scene(**kw):
+    base = dict(summary="s", script_excerpt="", location="Boulangerie", characters=["lena"], duration_s=8,
+                image_prompt="img", animation_prompt="anim", camera="static", dialogues=[], sfx="",
+                continues_previous=False, ambience="", end_image_prompt="")
+    return story.SceneOut(**{**base, **kw})
+
+
+def test_breakdown_check_catches_rule_breaks(root):
+    ctx = _ctx(root)
+    check = story.check_breakdown(ctx)
+    good = story.BreakdownOut(scenes=[_scene(duration_s=4), *[_scene() for _ in range(6)],
+                                      _scene(characters=["macron"])], caption="c", hashtags=[])
+    assert check(good) == []
+    bad = story.BreakdownOut(scenes=[
+        _scene(duration_s=6),                                                     # hook too long
+        _scene(characters=["inconnu"], location="Lune"),                          # not cast, not in bible
+        _scene(characters=["lena", "macron"], dialogues=[
+            story.DialogueOut(character="trump", line="Hi", emotion="happy"),
+            story.DialogueOut(character="lena", line="Bonjour", emotion="happy"),
+            story.DialogueOut(character="macron", line="un deux trois quatre cinq six sept huit neuf dix "
+                                                      "onze douze treize quatorze quinze seize dix-sept dix-huit "
+                                                      "dix-neuf vingt vingt-et-un", emotion="angry")]),
+    ], caption="c", hashtags=[])
+    problems = " | ".join(check(bad))
+    for expected in ("au moins 60 s", "scène 1 : 6 s", "hors casting", "absent de la bible",
+                     "3 personnages parlent", "parlent sans être au casting", "mots pour 8 s"):
+        assert expected in problems, expected
+
+
+def test_every_cast_member_must_appear(root):
+    ctx = _ctx(root)
+    scenes = [_scene(duration_s=4)] + [_scene() for _ in range(7)]
+    problems = story.check_breakdown(ctx)(story.BreakdownOut(scenes=scenes, caption="", hashtags=[]))
+    assert problems == ["personnages du casting absents du film : ['macron']"]
+
+
+def test_hook_line_tolerates_one_extra_word(root):
+    ctx = _ctx(root)   # hook of 4 s at most: 10 words, 11 tolerated
+
+    def hooks(line):
+        return story.HooksOut(variants=[
+            story.HookOut(title="t", opening_image="o", action="a", line=line, speaker="lena",
+                          characters=["lena"], why="w") for _ in range(ctx.mode.hook.variants)])
+    eleven = "un deux trois quatre cinq six sept huit neuf dix onze"
+    assert story.check_hooks(ctx)(hooks(eleven)) == []
+    assert "réplique de 12 mots, 10 au plus" in " ".join(story.check_hooks(ctx)(hooks(eleven + " douze")))
+
+
+def test_no_dialogue_setting(root):
+    ctx = _ctx(root, dialogue_density="aucun")
+    hooks = story._mock_hooks(ctx)
+    assert all(v.line is None for v in hooks.variants) and story.check_hooks(ctx)(hooks) == []
+    assert story.check_breakdown(ctx)(story._mock_breakdown(ctx)) == []
+    assert "pas de dialogue" in " ".join(story.check_breakdown(ctx)(story.BreakdownOut(
+        scenes=[_scene(duration_s=4, dialogues=[story.DialogueOut(character="lena", line="Ah", emotion="x")])]
+        + [_scene(characters=["lena", "macron"]) for _ in range(7)], caption="", hashtags=[])))
+
+
+def test_brief_lists_cast_roles_answers_and_bible(root):
+    ctx = _ctx(root)
+    ctx.cast[1][0].role = "le roi tyrannique"
+    from animstudio.core.schemas import Analysis, Question
+    ctx.project.analysis = Analysis(questions=[Question(id="q1", question="La fin ?", answer="Il glisse")])
+    text = story.brief(ctx)
+    assert "[macron] Macron Rôle dans ce film : le roi tyrannique." in text
+    assert "La fin ? → Il glisse" in text and "Lieu « Boulangerie »" in text
+    assert "[macron]" in story.breakdown_task(ctx)
+
+
+def test_story_steps_end_to_end(client):
+    for name in ("Léna", "Macron"):
+        client.post("/api/characters", json={"name": name})
+    pid = client.post("/api/projects", json={"title": "La boulangère", "script": "Court."}).json()["id"]
+    assert client.post(f"/api/projects/{pid}/story/analyze", json={}).status_code == 400   # nothing to read
+    client.patch(f"/api/projects/{pid}", json={"script": "Léna, boulangère, tient tête au roi qui veut son pain."})
+    client.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    p = client.post(f"/api/projects/{pid}/cast", json={"slug": "macron", "role": "le roi"}).json()
+    assert [m["role"] for m in p["cast"]] == ["", "le roi"]
+    p = client.patch(f"/api/projects/{pid}/cast/lena", json={"role": "héroïne"}).json()
+    assert p["cast"][0]["role"] == "héroïne"
+
+    est = client.get(f"/api/projects/{pid}/story/estimates").json()
+    assert 0 < est["estimate_usd"]["breakdown"] < 0.5
+
+    r = client.post(f"/api/projects/{pid}/story/analyze", json={}).json()
+    a = r["project"]["analysis"]
+    assert r["mock"] and r["cost_usd"] == 0 and r["project"]["current_step"] == 2
+    assert {c["cast_slug"] for c in a["characters"]} == {"lena", "macron"} and a["questions"][0]["id"] == "q1"
+    p = client.patch(f"/api/projects/{pid}", json={"answers": {"q1": " Un gag "}}).json()
+    assert p["analysis"]["questions"][0]["answer"] == "Un gag"
+
+    p = client.post(f"/api/projects/{pid}/story/bible", json={}).json()["project"]
+    assert p["bible"]["locations"] and p["current_step"] == 3
+    p = client.patch(f"/api/projects/{pid}", json={"bible": {**p["bible"], "mood": "Aube froide"}}).json()
+    assert p["bible"]["mood"] == "Aube froide"
+
+    assert client.post(f"/api/projects/{pid}/story/breakdown", json={}).status_code == 400    # no hook chosen
+    p = client.post(f"/api/projects/{pid}/story/hooks", json={}).json()["project"]
+    assert len(p["hook"]["variants"]) == 3
+    assert client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": "zz"}).status_code == 400
+    client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": "h2"})
+
+    p = client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["project"]
+    scenes = p["scenes"]
+    assert scenes[0]["is_hook"] and sum(s["duration_s"] for s in scenes) >= 60
+    assert {"lena", "macron"} <= {c for s in scenes for c in s["characters"]}
+    assert scenes[0]["video_provider"] == "ltx25_selfhosted" and scenes[0]["voice_method"] == "native"
+    assert p["caption"] and p["hashtags"]
+    assert client.post(f"/api/projects/{pid}/story/breakdown", json={}).status_code == 409    # would replace
+    again = client.post(f"/api/projects/{pid}/story/breakdown", json={"replace": True}).json()["project"]
+    assert len(again["scenes"]) == len(scenes) and again["scenes"][0]["id"] != scenes[0]["id"]
+    sid = again["scenes"][1]["id"]
+    p = client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"location": "Intérieur", "validated": True}).json()
+    assert p["scenes"][1]["location"] == "Intérieur" and p["scenes"][1]["validated"]
+
+
+def test_chained_shots_rules(root):
+    ctx = _ctx(root)
+    check = story.check_breakdown(ctx)
+    scenes = [_scene(duration_s=4), _scene(), _scene(continues_previous=True, image_prompt=""),
+              _scene(continues_previous=True, image_prompt=""), *[_scene() for _ in range(3)],
+              _scene(characters=["macron"])]
+    assert check(story.BreakdownOut(scenes=scenes, caption="", hashtags=[])) == []
+    bad = [_scene(duration_s=4, continues_previous=True), _scene(), _scene(continues_previous=True),
+           _scene(continues_previous=True), _scene(continues_previous=True),
+           _scene(characters=["lena", "macron"], continues_previous=True), _scene(location="Rue", continues_previous=True),
+           _scene(image_prompt="")]
+    problems = " | ".join(check(story.BreakdownOut(scenes=bad, caption="", hashtags=[])))
+    for expected in ("accroche ne peut pas", "plus de 2 scènes enchaînées", "['macron'] absents de la scène 5",
+                     "lieu différent", "scène 8 : prompt d'image vide"):
+        assert expected in problems, expected

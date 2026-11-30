@@ -1,0 +1,42 @@
+# Styles visuels (modifiables depuis l'interface).
+# image_suffix : ajouté à chaque prompt d'image ; video_suffix : ajouté à chaque prompt d'animation ;
+# negative : envoyé seulement aux modèles qui tiennent compte d'un prompt négatif
+# (sans effet sur Wan 2.2 auto-hébergé en 4 étapes LightX2V).
+styles:
+  - id: illustratif_2d
+    name: "2D illustratif"
+    image_suffix: "2D illustrated cartoon, clean bold outlines, flat cel shading, vibrant colors, storybook illustration quality"
+    video_suffix: "2D cartoon animation, smooth cel-animated motion, consistent line art"
+    negative: "photorealistic, 3D render, blurry, low quality, extra fingers, deformed hands, text, watermark"
+
+  - id: 3d_stylise
+    name: "3D stylisé (film d'animation)"
+    image_suffix: "stylized 3D animated feature film still, soft global illumination, expressive characters, rich detail"
+    video_suffix: "3D animated feature film motion, expressive squash and stretch, cinematic lighting"
+    negative: "photorealistic, live action, uncanny, blurry, low poly, text, watermark"
+
+  - id: peinture_arcane
+    name: "Peinture style « arcane »"
+    image_suffix: "non-photorealistic painterly 3D animation still, 2D-3D hybrid, 3D-modeled characters with hand-painted brushstroke textures on skin, hair and clothing, painted matte-painting background with visible brushwork, angular stylized faces with sharp cheekbones and strong jawlines, slightly elongated proportions, expressive eyes with painted highlights, thin hand-drawn ink linework on silhouettes and facial features, dramatic rim lighting, high-contrast chiaroscuro, saturated colored light pools against deep shadows, soft painted bokeh, cinematic composition, concept-art quality"
+    video_suffix: "painterly 3D animation with hand-painted textures locked to surfaces, no texture flicker, stable brushstrokes, painted background parallax, subtle stepped animation timing, expressive facial acting, dramatic rim light kept consistent; any dust, smoke or light effect already in the scene is drawn as 2D hand-drawn effects; no added explosions, sparks or flashes"
+    video_suffix_ltx: "Painterly 3D animation with hand-painted textures and stable brushstrokes, the lighting and colors of the first frame kept as they are, soft and even on the faces"
+    negative: "photorealistic, live action, photograph, glossy plastic CGI, smooth airbrushed skin, flat vector, cel-shaded anime, chibi, big round eyes, low poly, blurry, texture flicker, morphing face, extra fingers, deformed hands, text, watermark"
+
+  - id: peinture_versailles
+    name: "Peinture « arcane » — Versailles XVIIIe"
+    image_suffix: "non-photorealistic painterly 3D animation still, 2D-3D hybrid, 3D-modeled characters with hand-painted brushstroke textures, painted background like an 18th-century French oil painting, angular stylized faces with sharp cheekbones, expressive eyes with painted highlights, thin hand-drawn ink linework on silhouettes, dramatic rim lighting, chiaroscuro, palette of warm ochre, cream, muted gold, powder blue and soft rose for the court, mud brown, slate grey and burnt sienna for the common people, candlelight and oven-glow highlights, visible canvas texture, cinematic composition"
+    video_suffix: "painterly 3D animation with hand-painted textures locked to surfaces, no texture flicker, stable brushstrokes, painted background parallax, subtle stepped animation timing, expressive facial acting, warm rim light kept consistent; any flour dust, candle flame or smoke already in the scene is drawn as 2D hand-drawn effects; no added explosions, sparks or flashes"
+    video_suffix_ltx: "Painterly 3D animation like an 18th-century oil painting, hand-painted textures and stable brushstrokes, the warm lighting and colors of the first frame kept as they are, soft on the faces"
+    negative: "photorealistic, live action, photograph, glossy plastic CGI, smooth airbrushed skin, flat vector, cel-shaded anime, big round eyes, modern objects, modern clothing, neon colors, blurry, texture flicker, morphing face, extra fingers, deformed hands, text, watermark"
+
+  - id: aquarelle_2d
+    name: "2D aquarelle"
+    image_suffix: "watercolor illustration, soft washes, paper texture, delicate ink lines, pastel palette"
+    video_suffix: "gentle watercolor animation, soft bleeding colors, paper texture preserved"
+    negative: "photorealistic, 3D render, harsh lines, oversaturated, text, watermark"
+
+  - id: anime
+    name: "Anime"
+    image_suffix: "anime style, crisp cel shading, expressive eyes, detailed background art, vibrant palette"
+    video_suffix: "anime animation, dynamic cel-shaded motion, consistent character design"
+    negative: "photorealistic, 3D render, blurry, text, watermark"

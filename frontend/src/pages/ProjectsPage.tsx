@@ -1,0 +1,41 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { api, usd } from "../api";
+
+export default function ProjectsPage() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const projects = useQuery({ queryKey: ["projects"], queryFn: api.projects });
+  const [title, setTitle] = useState("");
+
+  const create = useMutation({
+    mutationFn: () => api.createProject(title),
+    onSuccess: (p) => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      navigate(`/projets/${p.id}`);
+    },
+  });
+
+  return (
+    <div className="stack">
+      <h1>Projets</h1>
+      <form className="card row" onSubmit={(e) => { e.preventDefault(); if (title.trim()) create.mutate(); }}>
+        <input placeholder="Titre du nouveau dessin animé" value={title} onChange={(e) => setTitle(e.target.value)}
+               style={{ flex: 1, minWidth: 200 }} />
+        <button className="primary" disabled={!title.trim() || create.isPending}>Créer</button>
+      </form>
+      {create.error && <p className="error">{create.error.message}</p>}
+      {projects.isLoading && <p className="muted">Chargement…</p>}
+      {projects.data?.length === 0 && <p className="muted">Aucun projet pour l'instant.</p>}
+      <div className="grid">
+        {projects.data?.map((p) => (
+          <Link key={p.id} to={`/projets/${p.id}`} className="card" style={{ textDecoration: "none", color: "inherit" }}>
+            <h3>{p.title}</h3>
+            <p className="muted">Étape {p.current_step} / 7 · {p.target_duration_s} s · {usd(p.spent_usd)}</p>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,9 @@
+runpod>=1.7.0
+chatterbox-tts==0.1.7
+# Demucs is installed with --no-deps in the Dockerfile (its pins clash with chatterbox's torch);
+# these are its runtime dependencies.
+dora-search
+einops
+julius
+lameenc
+openunmix

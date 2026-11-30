@@ -1,0 +1,20 @@
+{
+ "s13": {
+  "prompt": "Léna speaks to camera, then raises an eyebrow with a wry smile. Camera slowly pushes in. Natural movements, no background music. Camera: close-up, slow dolly in. Léna says in French (happy, young woman, warm and strong voice, working-class Parisian accent), lips in sync: \"En 1789, on appelait ça la Grande Peur. Aujourd'hui, on appelle ça… lundi.\" Background ambience all along, quieter than the voices: quiet night bakery, distant cricket. Sound effects: candle flame flicker. No background music. painterly 3D animation with hand-painted textures locked to surfaces, no texture flicker, stable brushstrokes, painted background parallax, subtle stepped animation timing, expressive facial acting, dramatic rim light kept consistent; any dust, smoke or light effect already in the scene is drawn as 2D hand-drawn effects; no added explosions, sparks or flashes. No subtitles, no captions, no on-screen text.",
+  "image": "projects/prj_4374cadd4d/scenes/scn_1f75ccc8c4/image_v1.png",
+  "duration": 6.0,
+  "video": "projects/prj_4374cadd4d/scenes/scn_1f75ccc8c4/video_v1.mp4"
+ },
+ "s03": {
+  "prompt": "Macron stands at the window watching, then slowly turns his head and body toward the camera with a calm faint smile and speaks. Camera starts wide and glides in slowly as he turns. Natural movements, no background music. Camera: medium shot, slow dolly in as he turns to camera. Macron says in French (neutral, solemn, slightly arrogant presidential voice, measured delivery, mid-low pitch, speaks like a king addressing his subjects), lips in sync: \"Un peuple en colère se révolte. Mais un peuple qui a peur… fait des courses.\" Background ambience all along, quieter than the voices: echoing mirrored gallery, muffled crowd outside, faint courtiers murmur. Sound effects: muffled crowd chants through glass. No background music. painterly 3D animation with hand-painted textures locked to surfaces, no texture flicker, stable brushstrokes, painted background parallax, subtle stepped animation timing, expressive facial acting, dramatic rim light kept consistent; any dust, smoke or light effect already in the scene is drawn as 2D hand-drawn effects; no added explosions, sparks or flashes. No subtitles, no captions, no on-screen text.",
+  "image": "projects/prj_4374cadd4d/scenes/scn_9822c5ad9f/image_v2.png",
+  "duration": 6.0,
+  "video": "projects/prj_4374cadd4d/scenes/scn_9822c5ad9f/video_v1.mp4"
+ },
+ "s13b": {
+  "prompt": "A young baker woman in a white linen cap stands in her dark bakery at night, holding a candle. She looks at the camera with a warm, tired, friendly smile and speaks calmly in French with a Parisian accent, her lips moving with the words: En 1789, on appelait ça la Grande Peur. Aujourd'hui, on appelle ça… lundi. Then she shrugs softly. Her face stays relaxed and natural, gentle eyes, soft warm candlelight on her face. The camera stays at medium distance with a very slow push-in. Quiet bakery ambience with a distant cricket. Painterly 3D animation with hand-painted textures, stable brushstrokes.",
+  "image": "projects/prj_4374cadd4d/scenes/scn_1f75ccc8c4/image_v1.png",
+  "duration": 6.0,
+  "video": "projects/prj_4374cadd4d/scenes/scn_1f75ccc8c4/video_v1.mp4"
+ }
+}

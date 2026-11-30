@@ -1,0 +1,329 @@
+"""Domain models: characters, projects, scenes, versions, costs.
+
+Projects and scenes are stored as JSON documents in SQLite (one row per scene, so that
+parallel generations never overwrite each other). Characters live on disk in the
+library (storage/library/characters/<slug>/character.json).
+
+Timecodes (`start_s`) and a separate audio description per scene are kept from day one:
+the Phase 2 "sung clip" mode will drive the timeline from a song instead of the scenes.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from datetime import datetime, timezone
+from enum import StrEnum
+from typing import Literal
+from uuid import uuid4
+
+from pydantic import BaseModel, Field
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid4().hex[:10]}"
+
+
+def slugify(text: str, max_len: int = 48) -> str:
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")
+    return (slug[:max_len].strip("-")) or "sans-nom"
+
+
+class Status(StrEnum):
+    DRAFT = "draft"
+    PENDING = "pending"
+    RUNNING = "running"
+    READY = "ready"
+    VALIDATED = "validated"
+    FAILED = "failed"
+
+
+# --- Characters ---------------------------------------------------------------------
+
+# Languages a character's voice can speak (BCP 47 code -> French label for prompts and the UI).
+VOICE_LANGUAGES = {
+    "fr-FR": "français",
+    "en-US": "anglais américain",
+    "en-GB": "anglais britannique",
+    "es-ES": "espagnol",
+    "de-DE": "allemand",
+    "it-IT": "italien",
+}
+
+
+class Voice(BaseModel):
+    provider: str = "minimax"
+    voice_id: str = ""
+    language: str = "fr-FR"        # key of VOICE_LANGUAGES
+    # Minimax settings (used when the line is synthesized by Minimax, not by a video model)
+    speed: float = Field(1.0, ge=0.5, le=2.0)
+    pitch: int = Field(0, ge=-12, le=12)  # semitones
+    emotion: str = "neutral"
+    # Storage key of a short sample of this voice, used as the target of voice conversion
+    # (Seedance native audio) and as the reference for voice cloning.
+    reference_audio: str | None = None
+    reference_note: str = ""       # where the reference comes from ("Episode 2, scène 3")
+    notes: str = ""
+
+
+class Character(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("chr"))
+    slug: str
+    name: str
+    description: str = ""          # visual description used in image prompts
+    outfit: str = ""
+    colors: list[str] = Field(default_factory=list)
+    personality: str = ""
+    voice: Voice = Field(default_factory=Voice)
+    # Final images, already in the series style: sent with every scene (UI: "images finales").
+    reference_images: list[str] = Field(default_factory=list)
+    # Source images (photos, drawings in another style): only used to generate final images in
+    # the chosen style, never sent with scenes (UI: "images de référence").
+    source_images: list[str] = Field(default_factory=list)
+    source: Literal["import", "generated"] = "generated"
+    tags: list[str] = Field(default_factory=list)
+    version: int = 1
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+# --- Places ---------------------------------------------------------------------------
+
+class Place(BaseModel):
+    """A set (bakery, Hall of Mirrors, street). Its images are a guide, not a fixed backdrop:
+    scene images may reframe it, widen it, add furniture or props."""
+
+    id: str = Field(default_factory=lambda: new_id("plc"))
+    slug: str
+    name: str
+    description: str = ""          # visual description, in English, reused in image prompts
+    notes: str = ""                # author's notes (what may change, era, mood)
+    images: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+
+
+# --- Projects -----------------------------------------------------------------------
+
+class ProjectSettings(BaseModel):
+    rhythm: str = "equilibre"
+    tone: str = "humoristique"
+    audience: str = "tout_public"
+    dialogue_density: str = "peu"
+    subtitles: bool = True
+    ai_label: bool = True          # "Contenu généré par IA" burnt into the video
+    sfx: bool = True               # sound effects (MMAudio or native audio)
+
+
+class CastMember(BaseModel):
+    character_id: str
+    slug: str
+    character_version: int
+    role: str = ""                 # role in this project, given to the scenario agent ("the tyrant king")
+    # Copy of the character (json + images) at the version used by this project.
+    snapshot_dir: str | None = None
+
+
+class Location(BaseModel):
+    name: str
+    description: str = ""
+    place: str | None = None       # slug of a library place (its images guide the scene images)
+    ambience: str = ""             # continuous background sound of the place, in English
+
+
+class Bible(BaseModel):
+    locations: list[Location] = Field(default_factory=list)
+    palette: list[str] = Field(default_factory=list)
+    mood: str = ""
+
+
+class HookVariant(BaseModel):
+    id: str
+    title: str
+    opening_image: str             # what the very first frame shows
+    action: str                    # movement in the first second
+    line: str | None = None        # optional short, intriguing line
+    speaker: str | None = None     # slug of the character saying the line
+    characters: list[str] = Field(default_factory=list)
+    why: str = ""                  # why it hooks (question, surprise, conflict, gag)
+
+
+class Hook(BaseModel):
+    variants: list[HookVariant] = Field(default_factory=list)
+    chosen: str | None = None
+
+
+class StoryCharacter(BaseModel):
+    """A character found in the pseudo-script by the analysis (step 1)."""
+    name: str
+    cast_slug: str | None = None   # matching cast member, None if not cast
+    role: str = ""
+
+
+class Question(BaseModel):
+    """A clarification question (step 2); the author answers it or skips it."""
+    id: str
+    question: str
+    why: str = ""
+    suggestions: list[str] = Field(default_factory=list)
+    answer: str = ""
+
+
+class Analysis(BaseModel):
+    logline: str = ""
+    characters: list[StoryCharacter] = Field(default_factory=list)
+    questions: list[Question] = Field(default_factory=list)
+    script_hash: str = ""          # script analysed, to flag a stale analysis
+
+
+class Music(BaseModel):
+    source: Literal["none", "generated", "upload"] = "none"
+    prompt: str = ""
+    path: str | None = None
+
+
+class DialogueLine(BaseModel):
+    character: str                 # character slug
+    line: str
+    emotion: str = "neutral"
+
+
+VoiceMethod = Literal["tts", "native", "native_vc"]
+LipSyncMethod = Literal["none", "infinitetalk_image", "infinitetalk_dub", "native"]
+
+
+class Clip(BaseModel):
+    """One generated video piece. A scene longer than the model's clip length is made of
+    several clips chained by their last frame."""
+
+    index: int
+    provider: str
+    prompt: str = ""
+    duration_s: float
+    start_image: str | None = None
+    end_image: str | None = None
+    status: Status = Status.PENDING
+    job_id: str | None = None
+    path: str | None = None
+    cost_usd: float = 0.0
+
+
+class SceneAudio(BaseModel):
+    voice_paths: list[str] = Field(default_factory=list)
+    native_path: str | None = None     # audio track generated with the video (Seedance)
+    sfx_path: str | None = None
+    mix_path: str | None = None
+
+
+class Version(BaseModel):
+    n: int
+    kind: Literal["image", "end_image", "animation_prompt", "video", "voice", "sfx"]
+    created_at: datetime = Field(default_factory=utc_now)
+    prompt: str = ""
+    path: str | None = None
+    provider: str | None = None
+    cost_usd: float = 0.0
+    note: str = ""
+
+
+class Scene(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("scn"))
+    project_id: str
+    order: int
+    is_hook: bool = False
+    start_s: float = 0.0               # computed from the order and the durations
+    summary: str = ""
+    script_excerpt: str = ""
+    passage_ids: list[int] = Field(default_factory=list)
+    characters: list[str] = Field(default_factory=list)       # slugs
+    location: str = ""                 # name of a bible location
+    validated: bool = False            # step 4 (breakdown)
+
+    image_prompt: str = ""
+    image_status: Status = Status.DRAFT
+    image_path: str | None = None
+    image_error: str = ""
+    image_validated: bool = False
+
+    animation_prompt: str = ""
+    # Full video prompt written by the author at step 6; replaces the one built from the scene.
+    video_prompt_override: str = ""
+    camera: str = ""
+    dialogues: list[DialogueLine] = Field(default_factory=list)
+    sfx: str = ""
+    ambience: str = ""                 # continuous background sound (room tone), in English
+    duration_s: float = 5.0
+    # Chained shot: the start image is the last frame of the previous scene's current video
+    # (taken at step 6, free): one continuous camera move across a cut, no image to generate.
+    use_last_image: bool = False
+    # Optional last frame: the video moves from the start image to this one (a reveal, a framing
+    # to land on). Drawn like the start image, with the start image as an extra reference.
+    end_image_prompt: str = ""
+    end_location: str = ""             # bible location of the end image ("": the scene's location)
+    end_image_path: str | None = None
+    end_image_status: Status = Status.DRAFT
+    end_image_error: str = ""
+    video_provider: str = "wan22_selfhosted"
+    voice_method: VoiceMethod = "tts"
+    lipsync_method: LipSyncMethod = "infinitetalk_dub"
+    animation_validated: bool = False
+
+    clips: list[Clip] = Field(default_factory=list)
+    audio: SceneAudio = Field(default_factory=SceneAudio)
+    video_status: Status = Status.DRAFT
+    video_path: str | None = None
+    video_error: str = ""
+    video_validated: bool = False
+    versions: list[Version] = Field(default_factory=list)
+
+    @property
+    def speakers(self) -> set[str]:
+        return {d.character for d in self.dialogues}
+
+
+class Project(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("prj"))
+    slug: str
+    title: str
+    mode: str = "dessin_anime"
+    style: str = "illustratif_2d"
+    settings: ProjectSettings = Field(default_factory=ProjectSettings)
+    target_duration_s: int = 60
+    language: str = "fr"
+    script: str = ""
+    cast: list[CastMember] = Field(default_factory=list)
+    analysis: Analysis | None = None
+    bible: Bible = Field(default_factory=Bible)
+    hook: Hook = Field(default_factory=Hook)
+    music: Music = Field(default_factory=Music)
+    caption: str = ""
+    hashtags: list[str] = Field(default_factory=list)
+    budget_usd: float | None = None
+    current_step: int = 1
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
+    scenes: list[Scene] = Field(default_factory=list)   # filled from the scenes table
+
+
+# --- Costs --------------------------------------------------------------------------
+
+class CostEntry(BaseModel):
+    id: int | None = None
+    at: datetime = Field(default_factory=utc_now)
+    project_id: str | None = None
+    scene_id: str | None = None
+    step: str                      # e.g. "llm:breakdown", "image", "video", "tts", "lipsync", "sfx"
+    provider: str
+    model: str
+    units: float = 0.0
+    unit_label: str = ""           # "tokens", "s", "image", "1k chars", "gpu-s"
+    usd: float = 0.0
+    estimated: bool = False        # True when computed from a unit price, not returned by the API
+    request_id: str = ""
+    note: str = ""

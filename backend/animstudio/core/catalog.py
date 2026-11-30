@@ -1,0 +1,115 @@
+"""Editable YAML catalogs: visual styles (styles.yaml) and modes (modes/<id>.yaml)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field
+
+from animstudio.core.storage import check_key
+
+
+class Style(BaseModel):
+    id: str
+    name: str
+    image_suffix: str = ""
+    video_suffix: str = ""
+    # Style text for LTX-2.5: it renders literally what it reads (lighting words become harsh
+    # shadows, "expressive acting" becomes grimaces), so it gets a calmer description.
+    video_suffix_ltx: str = ""
+    negative: str = ""
+
+
+class RhythmPreset(BaseModel):
+    name: str
+    scene_duration_s: tuple[float, float]
+    camera: str
+    motion: str
+    dialogues: str
+    transitions: str
+    music_bpm: tuple[int, int]
+
+
+class HookRules(BaseModel):
+    duration_s: tuple[float, float] = (3, 4)
+    variants: int = 3
+    rules: list[str] = Field(default_factory=list)
+
+
+class RuleList(BaseModel):
+    rules: list[str] = Field(default_factory=list)
+
+
+class ModeDefinition(BaseModel):
+    id: str
+    name: str
+    description: str = ""
+    allowed_styles: list[str] = Field(default_factory=list)
+    defaults: dict = Field(default_factory=dict)
+    options: dict[str, dict[str, str]] = Field(default_factory=dict)
+    rhythms: dict[str, RhythmPreset]
+    hook: HookRules = Field(default_factory=HookRules)
+    ending: RuleList = Field(default_factory=RuleList)
+    dialogue: RuleList = Field(default_factory=RuleList)
+    video: dict = Field(default_factory=dict)
+    system_prompt: str
+
+
+class CatalogError(ValueError):
+    pass
+
+
+def styles_path(root: Path) -> Path:
+    return root / "styles.yaml"
+
+
+def load_styles(root: Path) -> list[Style]:
+    raw = yaml.safe_load(styles_path(root).read_text(encoding="utf-8")) or {}
+    return [Style.model_validate(s) for s in raw.get("styles", [])]
+
+
+STYLES_HEADER = """\
+# Styles visuels (modifiables depuis l'interface).
+# image_suffix : ajouté à chaque prompt d'image ; video_suffix : ajouté à chaque prompt d'animation ;
+# negative : envoyé seulement aux modèles qui tiennent compte d'un prompt négatif
+# (sans effet sur Wan 2.2 auto-hébergé en 4 étapes LightX2V).
+# Les images de référence de chaque style (planches) sont dans storage/library/styles/<id>/.
+"""
+
+
+def save_styles(root: Path, styles: list[Style]) -> None:
+    """Rewrite styles.yaml from the UI. Comments other than the header are not kept."""
+    ids = [s.id for s in styles]
+    if len(ids) != len(set(ids)):
+        raise CatalogError("deux styles ont le même identifiant")
+    data = {"styles": [s.model_dump() for s in styles]}
+    body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
+    styles_path(root).write_text(STYLES_HEADER + body, encoding="utf-8")
+
+
+def mode_path(root: Path, mode_id: str) -> Path:
+    return root / "modes" / f"{check_key(mode_id)}.yaml"
+
+
+def list_modes(root: Path) -> list[ModeDefinition]:
+    return [load_mode(root, p.stem) for p in sorted((root / "modes").glob("*.yaml"))]
+
+
+def load_mode(root: Path, mode_id: str) -> ModeDefinition:
+    p = mode_path(root, mode_id)
+    if not p.is_file():
+        raise CatalogError(f"mode inconnu : {mode_id}")
+    return ModeDefinition.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")))
+
+
+def save_mode_text(root: Path, mode_id: str, text: str) -> ModeDefinition:
+    """Validate then save the raw YAML edited in the UI (keeps the user's comments)."""
+    try:
+        mode = ModeDefinition.model_validate(yaml.safe_load(text))
+    except Exception as e:  # yaml or pydantic error: shown to the user as is
+        raise CatalogError(f"YAML invalide : {e}") from e
+    if mode.id != mode_id:
+        raise CatalogError("l'identifiant du mode ne peut pas changer")
+    mode_path(root, mode_id).write_text(text, encoding="utf-8")
+    return mode

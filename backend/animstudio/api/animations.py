@@ -1,0 +1,248 @@
+"""Step 6 endpoints: video models and prices, prompt preview, background animation of scenes
+from their start image, choice of the current version. Same pattern as the scene images:
+asyncio tasks, the UI polls the project while some scene is "running"."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import zlib
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
+
+from animstudio.api.deps import ctx
+from animstudio.api.projects import get_project
+from animstudio.context import AppContext
+from animstudio.core import media
+from animstudio.core.budget import guard
+from animstudio.core.catalog import CatalogError, load_styles
+from animstudio.core.repository import NotFound
+from animstudio.core.schemas import Character, Project, Scene, Status, Version
+from animstudio.pipeline.animation import video_prompt
+from animstudio.providers import specs
+from animstudio.providers.base import VideoRequest
+from animstudio.providers.registry import ProviderRegistry
+
+router = APIRouter(prefix="/api/projects/{project_id}/videos", tags=["videos"])
+log = logging.getLogger(__name__)
+
+RESOLUTIONS = {"480p": "480p (brouillon)", "720p": "720p (final)"}
+_tasks: set[asyncio.Task] = set()
+
+
+def _characters(c: AppContext, project: Project) -> dict[str, Character]:
+    out = {}
+    for m in project.cast:
+        out[m.slug] = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
+    return out
+
+
+def _style(c: AppContext, project: Project):
+    style = next((s for s in load_styles(c.root) if s.id == project.style), None)
+    if style is None:
+        raise CatalogError(f"style inconnu : {project.style}")
+    return style
+
+
+def _seed(project: Project) -> int:
+    """Same seed for the whole project: helps a native-audio model keep each voice stable."""
+    return zlib.crc32(project.id.encode()) % 2_000_000_000
+
+
+def _request(c: AppContext, project: Project, scene: Scene, resolution: str,
+             chars: dict[str, Character] | None = None) -> VideoRequest:
+    pcfg = c.cfg.provider("video", scene.video_provider)
+    prompt, audio = video_prompt(project, scene, chars if chars is not None else _characters(c, project),
+                                 _style(c, project), pcfg)
+    caps = specs.video_capabilities(pcfg)
+    if scene.video_prompt_override.strip():
+        prompt = scene.video_prompt_override.strip()
+    return VideoRequest(prompt=prompt, image=scene.image_path or "", duration_s=scene.duration_s,
+                        last_image=scene.end_image_path if caps.last_image else None,
+                        resolution=resolution, generate_audio=audio, seed=_seed(project),
+                        camera_fixed=caps.camera_fixed and "static" in scene.camera.lower())
+
+
+def _estimate(c: AppContext, req: VideoRequest, provider_id: str) -> float:
+    pcfg = c.cfg.provider("video", provider_id)
+    return specs.video_cost(pcfg, req)
+
+
+@router.get("/options")
+def options(project_id: str, c: AppContext = Depends(ctx)):
+    """Video models, and the price of each scene with its current model, per resolution."""
+    project = c.repo.get_project(project_id)
+    chars = _characters(c, project)
+    models = []
+    for pid, pcfg in c.cfg.providers.get("video", {}).items():
+        reason = None if c.cfg.mock else c.providers.unavailable_reason("video", pid)
+        caps = specs.video_capabilities(pcfg)
+        models.append({"id": pid, "label": pcfg.label, "available": reason is None, "reason": reason,
+                       "native_audio": caps.native_audio, "resolutions": caps.resolutions,
+                       "last_image": caps.last_image,
+                       "deprecated": pcfg.deprecated, "cold_start_usd": specs.cold_start_cost(pcfg)})
+    estimates = {}
+    for s in project.scenes:
+        estimates[s.id] = {r: _estimate(c, _request(c, project, s, r, chars), s.video_provider) for r in RESOLUTIONS}
+    return {"models": models, "resolutions": [{"id": k, "label": v} for k, v in RESOLUTIONS.items()],
+            "estimates": estimates, "mock": c.cfg.mock}
+
+
+@router.get("/preview/{scene_id}")
+def preview(project_id: str, scene_id: str, resolution: str = Query("480p"), c: AppContext = Depends(ctx)):
+    project = c.repo.get_project(project_id, with_scenes=False)
+    scene = c.repo.get_scene(scene_id)
+    req = _request(c, project, scene, resolution)
+    pcfg = c.cfg.provider("video", scene.video_provider)
+    auto = video_prompt(project, scene, _characters(c, project), _style(c, project), pcfg)[0]
+    return {"prompt": req.prompt, "auto_prompt": auto, "custom": bool(scene.video_prompt_override.strip()),
+            "generate_audio": req.generate_audio, "model": pcfg.label, "last_image": bool(req.last_image),
+            "last_image_supported": specs.video_capabilities(pcfg).last_image,
+            "clips": specs.split_clips(pcfg, scene.duration_s), "estimate_usd": _estimate(c, req, scene.video_provider)}
+
+
+class Generate(BaseModel):
+    scene_ids: list[str] | None = None     # None: every scene with an image and no video yet
+    resolution: str = "480p"
+    confirmed: bool = False
+
+
+@router.post("/generate")
+async def generate(project_id: str, body: Generate, c: AppContext = Depends(ctx)):
+    project = c.repo.get_project(project_id)
+    if body.resolution not in RESOLUTIONS:
+        raise CatalogError(f"résolution inconnue : {body.resolution}")
+    if body.scene_ids is None:
+        scenes = []
+        for s in project.scenes:                  # in film order: a chained scene follows its predecessor
+            if not s.video_path and s.video_status != Status.RUNNING and _start_ready(project, s, scenes):
+                scenes.append(s)
+    else:
+        wanted = set(body.scene_ids)
+        scenes = [s for s in project.scenes if s.id in wanted]
+    scenes = [s for s in scenes if s.video_status != Status.RUNNING]
+    if not scenes:
+        raise CatalogError("aucune scène à animer")
+    no_image = [s.order + 1 for s in scenes if not _start_ready(project, s, scenes)]
+    if no_image:
+        raise CatalogError(f"scènes sans image de départ : {', '.join(map(str, no_image))} (étape 5)")
+    chars = _characters(c, project)
+    estimate, cold = 0.0, {}
+    for s in scenes:
+        c.providers.get("video", s.video_provider)          # 503 if the model is not usable
+        pcfg = c.cfg.provider("video", s.video_provider)
+        if body.resolution not in specs.video_capabilities(pcfg).resolutions:
+            raise CatalogError(f"{pcfg.label} ne sait pas faire du {body.resolution} (scène {s.order + 1})")
+        estimate += _estimate(c, _request(c, project, s, body.resolution, chars), s.video_provider)
+        cold[s.video_provider] = specs.cold_start_cost(pcfg)
+    estimate = round(estimate + sum(cold.values()), 4)
+    guard(c.cfg, c.costs, project, estimate, body.confirmed)
+    for s in scenes:
+        s.video_status, s.video_error = Status.RUNNING, ""
+        c.repo.save_scene(s)
+    task = asyncio.create_task(_run_batch(c, project_id, [s.id for s in scenes], body.resolution))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return {"project": get_project(project_id, c), "started": len(scenes), "estimate_usd": estimate, "mock": c.cfg.mock}
+
+
+def _chained(s: Scene) -> bool:
+    return s.use_last_image and s.order > 0
+
+
+def _previous(project: Project, s: Scene) -> Scene | None:
+    return next((o for o in project.scenes if o.order == s.order - 1), None)
+
+
+def _start_ready(project: Project, s: Scene, batch: list[Scene]) -> bool:
+    """A start image exists, or will: a chained scene starts on the previous scene's video."""
+    if not _chained(s):
+        return bool(s.image_path)
+    prev = _previous(project, s)
+    return prev is not None and (bool(prev.video_path) or any(o.id == prev.id for o in batch))
+
+
+async def _run_batch(c: AppContext, project_id: str, scene_ids: list[str], resolution: str) -> None:
+    # Two jobs at a time: with a 1-worker self-hosted endpoint, the next job is already queued when
+    # the current one ends, so the worker never cools down (and is never paid to wait).
+    sem = asyncio.Semaphore(max(1, c.cfg.runpod.max_parallel_jobs))
+    project = c.repo.get_project(project_id)
+    wanted = set(scene_ids)
+    by_order = {s.order: s.id for s in project.scenes if s.id in wanted}
+    done = {sid: asyncio.Event() for sid in scene_ids}
+
+    async def one(sid: str):
+        scene = next(s for s in project.scenes if s.id == sid)
+        before = by_order.get(scene.order - 1)
+        if _chained(scene) and before:
+            await done[before].wait()           # outside the semaphore: waiting holds no slot
+        try:
+            async with sem:
+                await _animate_one(c, project_id, sid, resolution)
+        finally:
+            done[sid].set()
+    await asyncio.gather(*(one(sid) for sid in scene_ids))
+
+
+def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
+    """Chained scene: its start image becomes the last frame of the previous scene's current video."""
+    project = c.repo.get_project(project_id)
+    prev = _previous(project, scene)
+    if prev is None or not prev.video_path:
+        raise CatalogError(f"la scène {scene.order} n'a pas de vidéo : impossible d'enchaîner sur sa dernière image")
+    n = 1 + max((v.n for v in scene.versions if v.kind == "image"), default=0)
+    key = f"projects/{project_id}/scenes/{scene.id}/image_v{n}.png"
+    media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
+    scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image",
+                                  note=f"fin de la vidéo de la scène {prev.order + 1}"))
+    scene.image_path, scene.image_status, scene.image_error = key, Status.READY, ""
+    c.repo.save_scene(scene)
+    return scene
+
+
+async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution: str) -> None:
+    try:
+        project = c.repo.get_project(project_id, with_scenes=False)
+        scene = c.repo.get_scene(scene_id)
+        if _chained(scene):
+            scene = await asyncio.to_thread(_take_last_frame, c, project_id, scene)
+        req = _request(c, project, scene, resolution)
+        pcfg = c.cfg.provider("video", scene.video_provider)
+        n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)
+        provider = c.providers.get("video", scene.video_provider)
+        res = await provider.generate(req, f"projects/{project_id}/scenes/{scene_id}/video_v{n}.mp4")
+        ProviderRegistry.record(c.costs, res, "video", project_id=project_id, scene_id=scene_id,
+                                note=f"scène {scene.order + 1} · {pcfg.label} {resolution}"
+                                     + (" · son natif" if req.generate_audio else ""))
+        scene = c.repo.get_scene(scene_id)
+        scene.versions.append(Version(n=n, kind="video", prompt=req.prompt, path=res.key, provider=pcfg.label,
+                                      cost_usd=res.cost_usd, note=resolution + (" · son" if req.generate_audio else "")))
+        scene.video_path, scene.video_status, scene.video_error = res.key, Status.READY, ""
+        scene.video_validated = False
+        c.repo.save_scene(scene)
+    except Exception as e:                          # noqa: BLE001 - the error is shown on the scene
+        log.warning("scene video %s failed: %s", scene_id, e)
+        try:
+            scene = c.repo.get_scene(scene_id)
+        except NotFound:
+            return
+        scene.video_status, scene.video_error = Status.FAILED, str(e)[:500] or e.__class__.__name__
+        c.repo.save_scene(scene)
+
+
+class Current(BaseModel):
+    version: int
+
+
+@router.put("/scenes/{scene_id}/current")
+def set_current(project_id: str, scene_id: str, body: Current, c: AppContext = Depends(ctx)):
+    scene = c.repo.get_scene(scene_id)
+    if scene.project_id != project_id:
+        raise CatalogError("cette scène n'appartient pas à ce projet")
+    v = next((v for v in scene.versions if v.kind == "video" and v.n == body.version), None)
+    if v is None or not v.path:
+        raise CatalogError(f"version inconnue : {body.version}")
+    scene.video_path, scene.video_validated = v.path, False
+    c.repo.save_scene(scene)
+    return get_project(project_id, c)

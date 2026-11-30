@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "animstudio"
+version = "0.1.0"
+description = "Local web app that turns a pseudo-script into a vertical cartoon for TikTok"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.10",
+    "pyyaml>=6.0",
+    "python-dotenv>=1.0",
+    "sqlalchemy>=2.0.36",
+    "httpx>=0.28",
+    "anthropic>=2.8",
+    "pillow>=11.0",
+    "python-multipart>=0.0.12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3"]
+
+[project.scripts]
+animstudio = "animstudio.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+
+[tool.setuptools.package-data]
+animstudio = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

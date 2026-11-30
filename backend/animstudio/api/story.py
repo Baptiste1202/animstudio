@@ -1,0 +1,120 @@
+"""Scenario agent endpoints (steps 1 to 4). Each POST is one Claude call, logged in the
+costs; the answer is stored in the project and the updated project is returned."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from animstudio.api.deps import ctx
+from animstudio.api.projects import get_project
+from animstudio.context import AppContext
+from animstudio.core.budget import guard
+from animstudio.core.catalog import CatalogError, load_mode, load_styles
+from animstudio.core.repository import HookSceneProtected
+from animstudio.core.schemas import Hook, Project
+from animstudio.pipeline import story
+
+router = APIRouter(prefix="/api/projects/{project_id}/story", tags=["story"])
+
+MIN_SCRIPT_CHARS = 20
+
+
+def _context(c: AppContext, project: Project) -> story.StoryContext:
+    mode = load_mode(c.root, project.mode)
+    style = next((s for s in load_styles(c.root) if s.id == project.style), None)
+    if style is None:
+        raise CatalogError(f"style inconnu : {project.style}")
+    cast = []
+    for m in project.cast:
+        char = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
+        cast.append((m, char))
+    return story.StoryContext(project=project, mode=mode, style=style, cast=cast, places=c.places.list())
+
+
+def _run(c: AppContext, project_id: str, step: str, confirmed: bool, fn):
+    """Budget guard, call, cost of the call, updated project."""
+    project = c.repo.get_project(project_id)
+    if len(project.script.strip()) < MIN_SCRIPT_CHARS and not project.cast:
+        raise CatalogError("écris d'abord un pseudo-scénario (quelques phrases) ou choisis un casting")
+    guard(c.cfg, c.costs, project, story.estimate_usd(c.cfg, step), confirmed)
+    before = c.costs.total(project.id)
+    fn(project, _context(c, project))
+    return {"project": get_project(project_id, c), "cost_usd": round(c.costs.total(project.id) - before, 4),
+            "mock": c.cfg.mock}
+
+
+class Run(BaseModel):
+    confirmed: bool = False
+
+
+@router.get("/estimates")
+def estimates(project_id: str, c: AppContext = Depends(ctx)):
+    c.repo.get_project(project_id, with_scenes=False)
+    return {"estimate_usd": {s: story.estimate_usd(c.cfg, s) for s in story.TOKENS},
+            "model": c.cfg.llm.model, "mock": c.cfg.mock}
+
+
+@router.post("/analyze")
+def analyze(project_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """Step 1: logline, characters found (matched to the cast), clarification questions."""
+    def fn(project: Project, sc: story.StoryContext):
+        project.analysis = story.analyze(c.llm, sc)
+        project.current_step = max(project.current_step, 2)
+        c.repo.save_project(project)
+    return _run(c, project_id, "analyze", body.confirmed, fn)
+
+
+@router.post("/bible")
+def bible(project_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """Step 3: locations, palette, mood (replaces the current bible)."""
+    def fn(project: Project, sc: story.StoryContext):
+        project.bible = story.propose_bible(c.llm, sc)
+        project.current_step = max(project.current_step, 3)
+        c.repo.save_project(project)
+    return _run(c, project_id, "bible", body.confirmed, fn)
+
+
+@router.post("/hooks")
+def hooks(project_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """Step 4a: hook variants (replaces the previous ones and the choice)."""
+    def fn(project: Project, sc: story.StoryContext):
+        project.hook = Hook(variants=story.propose_hooks(c.llm, sc))
+        project.current_step = max(project.current_step, 4)
+        c.repo.save_project(project)
+    return _run(c, project_id, "hooks", body.confirmed, fn)
+
+
+class Choose(BaseModel):
+    variant_id: str
+
+
+@router.put("/hooks/chosen")
+def choose_hook(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
+    project = c.repo.get_project(project_id, with_scenes=False)
+    if body.variant_id not in {v.id for v in project.hook.variants}:
+        raise CatalogError(f"variante inconnue : {body.variant_id}")
+    project.hook.chosen = body.variant_id
+    c.repo.save_project(project)
+    return get_project(project_id, c)
+
+
+class BreakdownRun(Run):
+    replace: bool = False      # required when scenes already exist
+
+
+@router.post("/breakdown")
+def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx)):
+    """Step 4b: the full list of scenes, starting with the chosen hook. Replaces the scenes."""
+    def fn(project: Project, sc: story.StoryContext):
+        if story.chosen_hook(project) is None:
+            raise CatalogError("choisis d'abord une accroche")
+        if project.scenes and not body.replace:
+            raise HookSceneProtected("le projet a déjà des scènes : confirme leur remplacement")
+        scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)
+        c.repo.replace_scenes(project.id, scenes)
+        fresh = c.repo.get_project(project.id, with_scenes=False)
+        fresh.caption, fresh.hashtags = caption, hashtags
+        fresh.current_step = max(fresh.current_step, 4)
+        c.repo.save_project(fresh)
+    return _run(c, project_id, "breakdown", body.confirmed, fn)

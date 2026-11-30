@@ -1,0 +1,199 @@
+"""Step 6: video prompts (native audio or not) and background animation of scenes (mock)."""
+
+import pytest
+
+from animstudio.core.catalog import load_styles
+from animstudio.core.schemas import Character, DialogueLine, Project, Scene, Voice
+from animstudio.pipeline.animation import video_prompt
+from tests.conftest import needs_ffmpeg
+from tests.test_scene_images import live  # noqa: F401  (fixture)
+
+
+def _scene(**kw):
+    base = dict(project_id="p", order=2, animation_prompt="Trump storms in, arms wide", camera="static medium shot",
+                characters=["trump"],
+                sfx="door slam", dialogues=[DialogueLine(character="trump", line="Very small bakery.", emotion="smug")])
+    return Scene(**{**base, **kw})
+
+
+def test_native_audio_prompt_has_lines_language_and_sounds(cfg, root):
+    project = Project(slug="t", title="T")
+    chars = {"trump": Character(slug="trump", name="Trump", voice=Voice(language="en-US", notes="raspy, slow"))}
+    style = load_styles(root)[0]
+    prompt, audio = video_prompt(project, _scene(voice_method="native"), chars, style,
+                                 cfg.provider("video", "seedance15_pro"))
+    assert audio
+    assert 'Trump says in English with an American accent (smug, raspy, slow), lips in sync: "Very small bakery."' in prompt
+    assert "Sound effects: door slam." in prompt and "No background music." in prompt
+    assert prompt.endswith("No subtitles, no captions, no on-screen text.")
+    two = _scene(voice_method="native", characters=["lena"], dialogues=[
+        DialogueLine(character="trump", line="Ninety days.", emotion="smug"),
+        DialogueLine(character="lena", line="Quoi ?", emotion="surprised")])
+    chars["lena"] = Character(slug="lena", name="Léna")
+    prompt, _ = video_prompt(project, two, chars, style, cfg.provider("video", "seedance15_pro"))
+    assert 'First, off-screen, the voice of Trump (not visible) says in English' in prompt
+    assert 'Then, Léna says in French (surprised), lips in sync: "Quoi ?"' in prompt
+    duo = _scene(voice_method="native", characters=["trump", "lena"])
+    prompt, _ = video_prompt(project, duo, chars, style, cfg.provider("video", "seedance15_pro"))
+    assert "Léna does not speak: mouth closed, no lip movement." in prompt
+    prompt, _ = video_prompt(project, two, chars, style, cfg.provider("video", "wan22_selfhosted"))
+    assert "Trump is talking" not in prompt and "Then, Léna is talking (surprised)" in prompt
+    calm = _scene(voice_method="native", dialogues=[], sfx="", ambience="oven crackle, street murmur")
+    prompt, audio = video_prompt(project, calm, chars, style, cfg.provider("video", "seedance15_pro"))
+    assert audio and "Background ambience all along, quieter than the voices: oven crackle, street murmur." in prompt
+    prompt, audio = video_prompt(project, _scene(), chars, style, cfg.provider("video", "wan22_selfhosted"))
+    assert not audio and "Trump is talking (smug)" in prompt and "Very small" not in prompt and "Sound" not in prompt
+    silent = _scene(dialogues=[], sfx="")
+    assert video_prompt(project, silent, chars, style, cfg.provider("video", "seedance15_pro"))[1] is False
+
+
+def _wait_videos(client, pid, timeout=20):
+    import time
+    end = time.time() + timeout
+    while time.time() < end:
+        p = client.get(f"/api/projects/{pid}").json()
+        if not any(s["video_status"] == "running" for s in p["scenes"]):
+            return p
+        time.sleep(0.1)
+    raise AssertionError("still running")
+
+
+@needs_ffmpeg
+def test_animate_scenes(live, context):
+    from PIL import Image
+
+    pid = live.post("/api/projects", json={"title": "Film"}).json()["id"]
+    img = context.storage.path(f"projects/{pid}/scenes/a/image_v1.png")
+    img.parent.mkdir(parents=True)
+    Image.new("RGB", (1080, 1920), (90, 60, 30)).save(img)
+    key = context.storage.key_of(img)
+    s1 = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=3, image_path=key,
+                                       video_provider="seedance15_pro", voice_method="native",
+                                       animation_prompt="she looks up", dialogues=[]))
+    context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=6, image_path=key, animation_prompt="walks"))
+    context.repo.save_scene(Scene(project_id=pid, order=2, duration_s=6, animation_prompt="no image yet"))
+
+    opts = live.get(f"/api/projects/{pid}/videos/options").json()
+    assert {m["id"] for m in opts["models"]} >= {"wan22_selfhosted", "seedance15_pro"}
+    assert opts["estimates"][s1.id]["480p"] == pytest.approx(4 * 0.024)          # Seedance: 4 s minimum
+    prev = live.get(f"/api/projects/{pid}/videos/preview/{s1.id}").json()
+    assert prev["prompt"].startswith("she looks up") and prev["clips"] == [4.0]
+    assert prev["last_image_supported"] and not prev["last_image"]
+    s1.end_image_path = key
+    context.repo.save_scene(s1)
+    assert live.get(f"/api/projects/{pid}/videos/preview/{s1.id}").json()["last_image"]
+
+    r = live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"}).json()
+    assert r["started"] == 2                                        # the scene without an image is skipped
+    p = _wait_videos(live, pid)
+    a, b, c = p["scenes"]
+    assert a["video_status"] == b["video_status"] == "ready" and c["video_status"] == "draft"
+    assert b["video_path"].endswith("video_v1.mp4") and b["versions"][-1]["note"] == "480p"
+    assert live.post(f"/api/projects/{pid}/videos/generate", json={"scene_ids": [c["id"]]}).status_code == 400
+    assert live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "1080p"}).status_code == 400
+    p = live.put(f"/api/projects/{pid}/videos/scenes/{b['id']}/current", json={"version": 1}).json()
+    assert p["scenes"][1]["video_path"].endswith("video_v1.mp4")
+    assert live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_provider": "nope"}).status_code == 400
+    live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_prompt_override": "  my own prompt  "})
+    prev = live.get(f"/api/projects/{pid}/videos/preview/{b['id']}").json()
+    assert prev["prompt"] == "my own prompt" and prev["custom"] and prev["auto_prompt"].startswith("walks")
+    live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_prompt_override": ""})
+    assert not live.get(f"/api/projects/{pid}/videos/preview/{b['id']}").json()["custom"]
+    assert live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_validated": True}).json()["scenes"][1]["video_validated"]
+
+    # step 7: zip of the validated clips, in film order, with an SRT and editing notes
+    import io
+    import zipfile
+    live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"dialogues": [
+        {"character": "lena", "line": "Bonjour !", "emotion": "happy"}, {"character": "lena", "line": "Ça va ?", "emotion": "happy"}]})
+    s = live.get(f"/api/projects/{pid}/export/summary").json()
+    assert [f["name"] for f in s["files"]] == ["02_scene.mp4"] and s["missing"] == [1, 3]
+    assert len(live.get(f"/api/projects/{pid}/export/summary?include_unvalidated=true").json()["files"]) == 2
+    r = live.get(f"/api/projects/{pid}/export/clips.zip")
+    assert r.status_code == 200 and "film_clips_valides.zip" in r.headers["content-disposition"]
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert sorted(z.namelist()) == ["clips/02_scene.mp4", "montage.txt", "sous-titres.srt"]
+    srt = z.read("sous-titres.srt").decode()
+    assert "00:00:00,000 --> 00:00:02,950\nlena : Bonjour !" in srt and "00:00:03,000 --> 00:00:05,950" in srt
+    assert "Scènes absentes (pas de vidéo validée) : 1, 3" in z.read("montage.txt").decode()
+    assert not list(context.storage.path("tmp/export").glob("*.zip"))
+
+
+@needs_ffmpeg
+def test_chained_scene_starts_on_previous_last_frame(live, context):
+    from PIL import Image
+
+    pid = live.post("/api/projects", json={"title": "Plan"}).json()["id"]
+    img = context.storage.path(f"projects/{pid}/scenes/a/image_v1.png")
+    img.parent.mkdir(parents=True)
+    Image.new("RGB", (1080, 1920), (90, 60, 30)).save(img)
+    key = context.storage.key_of(img)
+    context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=3, image_path=key, animation_prompt="a"))
+    s2 = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, use_last_image=True, animation_prompt="b"))
+    context.repo.save_scene(Scene(project_id=pid, order=2, duration_s=4, use_last_image=True, animation_prompt="c"))
+    lone = context.repo.save_scene(Scene(project_id=pid, order=3, duration_s=4, animation_prompt="no image"))
+    r = live.post(f"/api/projects/{pid}/images/generate", json={"provider_id": "seedream_edit"})
+    assert [s["id"] for s in r.json()["project"]["scenes"] if s["image_status"] == "running"] == [lone.id]
+    p = live.get(f"/api/projects/{pid}").json()
+    import time
+    while any(s["image_status"] == "running" for s in p["scenes"]):
+        time.sleep(0.1)
+        p = live.get(f"/api/projects/{pid}").json()
+
+    r = live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"}).json()
+    assert r["started"] == 3                      # chained scenes wait for their predecessor; no image: skipped
+    p = _wait_videos(live, pid)
+    a, b, c, d = p["scenes"]
+    assert all(s["video_status"] == "ready" for s in (a, b, c)), [s["video_error"] for s in p["scenes"]]
+    assert b["image_path"].endswith(f"{s2.id}/image_v1.png") and b["versions"][0]["provider"] == "dernière image"
+    assert "scène 1" in b["versions"][0]["note"] and c["image_path"]
+
+
+@needs_ffmpeg
+def test_voice_reference_and_unify(live, context):
+    from PIL import Image
+
+    live.post("/api/characters", json={"name": "Macron"})
+    pid = live.post("/api/projects", json={"title": "Voix"}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "macron"})
+    img = context.storage.path(f"projects/{pid}/scenes/a/image_v1.png")
+    img.parent.mkdir(parents=True)
+    Image.new("RGB", (1080, 1920), (90, 60, 30)).save(img)
+    key = context.storage.key_of(img)
+    line = [DialogueLine(character="macron", line="Un excellent exercice.", emotion="happy")]
+    a = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, image_path=key,
+                                      characters=["macron"], dialogues=line, animation_prompt="a",
+                                      video_provider="seedance15_pro", voice_method="native"))
+    b = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, image_path=key, characters=["macron"],
+                                      dialogues=line, animation_prompt="b",
+                                      video_provider="seedance15_pro", voice_method="native"))
+    live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"})
+    _wait_videos(live, pid)
+    base = f"/api/projects/{pid}/voices/scenes"
+    assert live.post(f"{base}/{b.id}/unify").status_code == 400               # no reference yet
+    r = live.post(f"{base}/{a.id}/reference", json={}).json()
+    assert r["character"] == "macron" and r["note"] == "Voix, scène 1"
+    assert live.get("/api/characters/macron").json()["voice"]["reference_audio"] == r["reference_audio"]
+    assert live.post(f"{base}/{b.id}/unify").status_code == 200
+    s = _wait_videos(live, pid)["scenes"][1]
+    assert s["video_status"] == "ready" and s["video_path"].endswith("video_v2.mp4"), s["video_error"]
+    assert "voix unifiée (réf. Voix, scène 1)" in s["versions"][-1]["note"]
+
+
+def test_ltx_prompt_is_plain_prose(cfg, root):
+    from animstudio.core.config import ProviderConfig
+    project = Project(slug="t", title="T")
+    chars = {"lena": Character(slug="lena", name="Léna", voice=Voice(notes="warm (Parisian) accent")),
+             "macron": Character(slug="macron", name="Macron")}
+    style = next(s for s in load_styles(root) if s.id == "peinture_arcane")
+    scene = _scene(voice_method="native", characters=["lena", "macron"], sfx="door creak", ambience="night street",
+                   animation_prompt="She looks up. Natural movements, no background music. No subtitles.",
+                   dialogues=[DialogueLine(character="lena", line='« En 1789… » (lundi)', emotion="happy")])
+    pcfg = ProviderConfig(kind="ltx25_comfyui", label="LTX", params={})
+    prompt, audio = video_prompt(project, scene, chars, style, pcfg)
+    assert audio
+    for banned in ('"', "«", "(", "subtitle", "caption", "music", "rim light", "expressive"):
+        assert banned not in prompt.lower(), banned
+    assert "Léna speaks cheerfully in French, lips moving with the words: En 1789… lundi." in prompt
+    assert "Macron keeps quiet, mouth closed." in prompt and "natural, relaxed expressions" in prompt
+    assert prompt.endswith("soft and even on the faces.")
