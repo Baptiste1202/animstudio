@@ -52,6 +52,7 @@ class ModeDefinition(BaseModel):
     hook: HookRules = Field(default_factory=HookRules)
     ending: RuleList = Field(default_factory=RuleList)
     dialogue: RuleList = Field(default_factory=RuleList)
+    staging: RuleList = Field(default_factory=RuleList)      # director's rules, flexible
     video: dict = Field(default_factory=dict)
     system_prompt: str
 

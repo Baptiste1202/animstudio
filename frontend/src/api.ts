@@ -1,6 +1,7 @@
 import type {
   Character,
   CostsResponse,
+  Direction,
   ImageRole,
   ModeDefinition,
   Place,
@@ -101,6 +102,8 @@ export const api = {
   storyEstimates: (id: string) => request<StoryEstimates>("GET", `/api/projects/${id}/story/estimates`),
   storyRun: (id: string, step: StoryStep, body: { confirmed?: boolean; replace?: boolean } = {}) =>
     request<StoryResult>("POST", `/api/projects/${id}/story/${step}`, body),
+  directScene: (id: string, sceneId: string, confirmed = false) =>
+    request<Direction>("POST", `/api/projects/${id}/story/direct/${sceneId}`, { confirmed }),
   imageOptions: (id: string) => request<SceneImageOptions>("GET", `/api/projects/${id}/images/options`),
   imagePreview: (id: string, sceneId: string, providerId: string, target: ImageTarget = "start") =>
     request<SceneImagePreview>("GET", `/api/projects/${id}/images/preview/${sceneId}?provider_id=${providerId}&target=${target}`),
@@ -177,4 +180,5 @@ function toForm(files: FileList | File[]): FormData {
   return form;
 }
 
-export const usd = (v: number) => `${v.toFixed(v < 1 ? 3 : 2)} $`;
+// Local models cost nothing: show "gratuit" rather than 0.000 $.
+export const usd = (v: number) => (v === 0 ? "gratuit" : `${v.toFixed(v < 1 ? 3 : 2)} $`);

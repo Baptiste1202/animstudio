@@ -75,8 +75,11 @@ def options(project_id: str, c: AppContext = Depends(ctx)):
     project = c.repo.get_project(project_id)
     chars = _characters(c, project)
     models = []
+    used = {s.video_provider for s in project.scenes}
     for pid, pcfg in c.cfg.providers.get("video", {}).items():
-        reason = None if c.cfg.mock else c.providers.unavailable_reason("video", pid)
+        if pcfg.hidden and pid not in used:     # a retired model stays listed (greyed) for the scenes using it
+            continue
+        reason = c.providers.unavailable_reason("video", pid) if pcfg.hidden or not c.cfg.mock else None
         caps = specs.video_capabilities(pcfg)
         models.append({"id": pid, "label": pcfg.label, "available": reason is None, "reason": reason,
                        "native_audio": caps.native_audio, "resolutions": caps.resolutions,

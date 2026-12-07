@@ -20,6 +20,7 @@ export default function SettingsPage() {
 
   const s = settings.data;
   if (!s) return <p className="muted">Chargement…</p>;
+  const local = s.llm_provider === "ollama";
 
   return (
     <div className="stack">
@@ -35,20 +36,24 @@ export default function SettingsPage() {
       </div>
 
       <div className="card stack">
-        <h3>Modèle Claude</h3>
+        <h3>{local ? "Agent scénario (LLM local, Ollama)" : "Modèle Claude"}</h3>
         <div className="form-grid">
           <label className="field">Modèle
             <select value={s.llm.model} onChange={(e) => save.mutate({ model: e.target.value })}>
               {s.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
-          <label className="field">Effort de réflexion
-            <select value={s.llm.effort} onChange={(e) => save.mutate({ effort: e.target.value })}>
-              {s.efforts.map((x) => <option key={x} value={x}>{x}</option>)}
-            </select>
-          </label>
+          {s.efforts.length > 0 && (
+            <label className="field">Effort de réflexion
+              <select value={s.llm.effort} onChange={(e) => save.mutate({ effort: e.target.value })}>
+                {s.efforts.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select>
+            </label>
+          )}
         </div>
-        <p className="muted">Repli automatique côté serveur si le modèle refuse : {s.llm.fallbacks ?? "désactivé"}.</p>
+        <p className="muted">{local
+          ? "Gratuit. Le menu liste les modèles installés dans Ollama : « ollama pull <modèle> » pour en ajouter un."
+          : `Repli automatique côté serveur si le modèle refuse : ${s.llm.fallbacks ?? "désactivé"}.`}</p>
       </div>
 
       <div className="card stack">

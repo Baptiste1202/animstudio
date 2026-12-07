@@ -13,7 +13,7 @@ from animstudio.core.budget import guard
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.repository import HookSceneProtected
 from animstudio.core.schemas import Hook, Project
-from animstudio.pipeline import story
+from animstudio.pipeline import director, story
 
 router = APIRouter(prefix="/api/projects/{project_id}/story", tags=["story"])
 
@@ -118,3 +118,15 @@ def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx))
         fresh.current_step = max(fresh.current_step, 4)
         c.repo.save_project(fresh)
     return _run(c, project_id, "breakdown", body.confirmed, fn)
+
+
+@router.post("/direct/{scene_id}")
+def direct(project_id: str, scene_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """Director's proposal for one scene (framing, acting, camera). Nothing is saved: the author
+    applies it with a scene update."""
+    project = c.repo.get_project(project_id)
+    scene = next((s for s in project.scenes if s.id == scene_id), None)
+    if scene is None:
+        raise CatalogError("cette scène n'appartient pas à ce projet")
+    guard(c.cfg, c.costs, project, story.estimate_usd(c.cfg, "direct"), body.confirmed)
+    return director.direct(c.llm, _context(c, project), scene).model_dump()

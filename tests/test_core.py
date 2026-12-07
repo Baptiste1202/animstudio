@@ -14,15 +14,18 @@ from animstudio.core.storage import StorageError, check_key
 
 def test_config_loads_providers(cfg):
     assert cfg.mock is True
-    assert cfg.llm.model == "claude-sonnet-5-5"
-    assert cfg.provider("video", "ltx25_selfhosted").endpoint_id == "k2cdl7lkmglt7r"
-    assert cfg.provider("image", "qwen_edit_selfhosted").endpoint_id == "k2cdl7lkmglt7r"
-    assert cfg.provider("video", "wan22_selfhosted").endpoint_id is None      # Wan models removed
-    assert "seedance15_pro" in cfg.providers["video"]
+    assert (cfg.llm.provider, cfg.llm.model) == ("ollama", "mistral-small3.2")     # local LLM
+    for cat, pid in (("video", "ltx25_selfhosted"), ("video", "wan22_selfhosted"), ("image", "qwen_edit_selfhosted")):
+        p = cfg.provider(cat, pid)
+        assert p.transport == "local_comfyui" and not p.pricing and not p.hidden   # this PC's ComfyUI, free
+    assert cfg.provider("video", "seedance15_pro").hidden                     # kept for old scenes, not offered
+    assert not cfg.provider("image", "nano_banana_pro_edit").hidden           # the only paid models left
+    assert cfg.runpod.gpu_endpoint_id is None                                 # no RunPod GPU session
     assert "seedance25" not in json.dumps(cfg.model_dump(mode="json"))   # dropped: too expensive
 
 
 def test_settings_override_and_guard(cfg):
+    cfg.llm.provider = "anthropic"                                       # Claude models come from config.yaml
     new = save_settings(cfg, {"llm.model": "claude-opus-5-5", "llm.effort": "high"})
     assert (new.llm.model, new.llm.effort) == ("claude-opus-5-5", "high")
     assert load_config(cfg.root).llm.model == "claude-opus-5-5"          # persisted

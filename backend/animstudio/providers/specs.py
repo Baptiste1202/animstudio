@@ -13,7 +13,7 @@ from animstudio.providers.base import VideoCapabilities, VideoRequest
 
 WAN_KINDS = ("wan22_comfyui",)
 LTX_KINDS = ("ltx25_comfyui",)
-QWEN_KINDS = ("qwen_edit_comfyui",)
+QWEN_KINDS = ("qwen_edit_comfyui", "flux2_comfyui", "qwen21_comfyui")    # ComfyUI image graphs, priced per GPU time
 IMAGE_EDIT_KINDS = ("image_edit",) + QWEN_KINDS     # image models that redraw from references
 
 

@@ -1,0 +1,93 @@
+"""Director agent: rereads one scene with the mode's staging rules (flexible) and proposes a better
+staging: framing of the start image, acting, camera. It only proposes: nothing is saved here, the
+author applies what they like. The dialogue and the story are never touched.
+"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from animstudio.core.schemas import Scene
+from animstudio.llm.base import LLMClient
+from animstudio.pipeline.story import StoryContext, mentions
+
+
+class DirectionOut(BaseModel):
+    remarks: list[str] = Field(description="Ce qui ne va pas dans la mise en scène actuelle, en français, phrases courtes ; "
+                                           "liste vide si la scène est déjà bonne")
+    image_prompt: str = Field(description="Image de départ, en anglais, réécrite si besoin ; vide si elle l'était")
+    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, gestes simples et calmes ; "
+                                              "se termine par 'no background music'")
+    camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
+
+
+DIRECTOR_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. On te donne une scène déjà
+écrite. Tu améliores sa mise en scène : cadrage, place des personnages, regards, jeu, caméra. Tu ne changes ni
+l'histoire, ni les répliques, ni les personnages présents, ni le lieu, ni les accessoires importants. Les règles sont
+souples : tu peux garder une exception si elle sert le gag ou l'émotion, en le disant dans les remarques. Si la scène
+est déjà bonne, tu la rends telle quelle."""
+
+
+def director_request(ctx: StoryContext, scene: Scene) -> str:
+    names = {m.slug: c.name for m, c in ctx.cast}
+    scenes = sorted(ctx.project.scenes, key=lambda s: s.order)
+    before = next((s.summary for s in reversed(scenes) if s.order < scene.order), "")
+    after = next((s.summary for s in scenes if s.order > scene.order), "")
+    off = [names.get(d.character, d.character) for d in scene.dialogues if d.character not in scene.characters]
+    lines = ["## Règles de mise en scène (souples)", *[f"- {r}" for r in ctx.mode.staging.rules], "",
+             f"## Scène {scene.order + 1} ({scene.duration_s:g} s)"]
+    if before:
+        lines.append(f"Scène d'avant : {before}")
+    lines.append(f"Ce qui se passe : {scene.summary}")
+    if after:
+        lines.append(f"Scène d'après : {after}")
+    lines.append(f"Personnages à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}.")
+    lines += [f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues]
+    if off:
+        lines.append(f"Parle hors champ, ne doit pas être dessiné : {', '.join(dict.fromkeys(off))}.")
+    if scene.use_last_image and scene.order > 0:
+        lines.append("Cette scène continue la précédente : son image de départ n'est pas à écrire (laisse image_prompt vide).")
+    lines += [f"Image de départ actuelle : {scene.image_prompt or '(vide)'}",
+              f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
+              f"Caméra actuelle : {scene.camera or '(vide)'}", "",
+              "Écris chaque prompt au propre, complet, sans renvoyer à l'ancien. L'image de départ nomme chaque personnage "
+              "visible avec sa place, son orientation (facing camera, three-quarter view), son regard et son expression. "
+              "Un personnage dessiné en entier n'apparaît qu'une fois. Le prompt d'animation dit qui fait quoi, dans l'ordre, "
+              "avec des gestes lents et naturels, puis la caméra. Réduis-le à une action par personnage et retire les gestes "
+              "brusques (springs, jumps, wildly, quickly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
+              "personnages parlent, la caméra est fixe. Chaque remarque cite un défaut réellement écrit dans les prompts "
+              "actuels : n'en invente pas."]
+    return "\n".join(lines)
+
+
+def check_direction(ctx: StoryContext, scene: Scene):
+    names = {m.slug: c.name for m, c in ctx.cast}
+
+    def check(d: DirectionOut) -> list[str]:
+        problems = []
+        if bool(d.image_prompt.strip()) != bool(scene.image_prompt.strip()):
+            problems.append(f"image_prompt doit rester {'rempli' if scene.image_prompt.strip() else 'vide'}")
+        if not d.animation_prompt.strip():
+            problems.append("animation_prompt vide")
+        elif "no background music" not in d.animation_prompt.lower():
+            problems.append("animation_prompt doit se terminer par 'no background music'")
+        if d.image_prompt.strip():
+            problems += [f"image_prompt ne nomme pas {names[s]}" for s in scene.characters
+                         if s in names and not mentions(names[s], d.image_prompt)]
+            problems += [f"image_prompt nomme {n}, qui n'est pas à l'image" for s, n in names.items()
+                         if s not in scene.characters and mentions(n, d.image_prompt)
+                         and not mentions(n, scene.image_prompt)]
+        return problems
+    return check
+
+
+def direct(llm: LLMClient, ctx: StoryContext, scene: Scene) -> DirectionOut:
+    def mock() -> DirectionOut:
+        anim = scene.animation_prompt.strip() or "calm natural movements"
+        return DirectionOut(remarks=["(simulation) Visage du personnage qui parle à garder visible."],
+                            image_prompt=scene.image_prompt and
+                            f"{scene.image_prompt} {', '.join(c.name for m, c in ctx.cast if m.slug in scene.characters)}",
+                            animation_prompt=anim if "no background music" in anim.lower() else anim + ", no background music",
+                            camera=scene.camera or "medium shot, static")
+    return llm.structured(output_model=DirectionOut, system=DIRECTOR_SYSTEM, user=director_request(ctx, scene),
+                          purpose="direct", project_id=ctx.project.id, check=check_direction(ctx, scene), mock_answer=mock)

@@ -98,7 +98,7 @@ def test_story_steps_end_to_end(client):
     assert p["cast"][0]["role"] == "héroïne"
 
     est = client.get(f"/api/projects/{pid}/story/estimates").json()
-    assert 0 < est["estimate_usd"]["breakdown"] < 0.5
+    assert est["estimate_usd"]["breakdown"] == 0                  # local LLM (Ollama): free
 
     r = client.post(f"/api/projects/{pid}/story/analyze", json={}).json()
     a = r["project"]["analysis"]
@@ -147,3 +147,61 @@ def test_chained_shots_rules(root):
     for expected in ("accroche ne peut pas", "plus de 2 scènes enchaînées", "['macron'] absents de la scène 5",
                      "lieu différent", "scène 8 : prompt d'image vide"):
         assert expected in problems, expected
+
+
+def test_removing_a_character_rewrites_the_scene_prompts(client, context):
+    from animstudio.core.schemas import Scene
+
+    for name in ("Léna", "Macron"):
+        client.post("/api/characters", json={"name": name})
+    pid = client.post("/api/projects", json={"title": "Pain"}).json()["id"]
+    for slug in ("lena", "macron"):
+        client.post(f"/api/projects/{pid}/cast", json={"slug": slug})
+    s = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, characters=["lena", "macron"],
+                                      image_prompt="Close-up of Léna holding an hourglass, Macron behind her",
+                                      end_image_prompt="", animation_prompt="Léna raises the hourglass, no background music"))
+    url = f"/api/projects/{pid}/scenes/{s.id}"
+    p = client.patch(url, json={"characters": ["macron"]}).json()            # other screens: prompts left as they are
+    assert "Léna" in p["scenes"][0]["image_prompt"]
+    p = client.patch(url, json={"characters": ["lena", "macron"]}).json()
+    p = client.patch(url, json={"characters": ["macron"], "follow_characters": True}).json()   # Découpage
+    sc = p["scenes"][0]
+    assert sc["characters"] == ["macron"] and "Macron" in sc["image_prompt"]
+    assert not any("Léna" in sc[k] for k in ("image_prompt", "end_image_prompt", "animation_prompt"))
+    assert sc["end_image_prompt"] == "" and sc["animation_prompt"].endswith("no background music")
+    assert context.llm.calls[-1]["purpose"] == "scene_prompts"
+    s2 = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, characters=["macron"],   # unticked earlier
+                                       image_prompt="Léna and Macron at the counter", animation_prompt="no background music"))
+    sc = client.patch(f"/api/projects/{pid}/scenes/{s2.id}", json={"summary": "x", "characters": ["macron"],
+                                                                     "follow_characters": True}).json()["scenes"][1]
+    assert "Léna" not in sc["image_prompt"] and "Macron" in sc["image_prompt"]
+
+
+def test_staging_rules_reach_the_breakdown_and_the_director(root):
+    from animstudio.core.schemas import Scene
+    from animstudio.pipeline import director
+    ctx = _ctx(root)
+    rule = ctx.mode.staging.rules[0]
+    assert rule in story.brief(ctx)
+    s = Scene(project_id=ctx.project.id, order=1, characters=["lena"], image_prompt="Léna from behind")
+    assert rule in director.director_request(ctx, s)
+    ok = director.DirectionOut(remarks=[], image_prompt="Lena three-quarter view", camera="static",
+                               animation_prompt="Lena nods, no background music")
+    check = director.check_direction(ctx, s)
+    assert check(ok) == []
+    assert any("ne nomme pas" in p for p in check(ok.model_copy(update={"image_prompt": "someone"})))
+    assert any("n'est pas à l'image" in p for p in check(ok.model_copy(update={"image_prompt": "Lena and Macron"})))
+    assert any("no background music" in p for p in check(ok.model_copy(update={"animation_prompt": "Lena nods"})))
+
+
+def test_director_proposes_without_saving(client, context):
+    pid = client.post("/api/projects", json={"title": "Mise en scène"}).json()["id"]
+    p = client.post(f"/api/projects/{pid}/scenes", json={}).json()
+    sid = p["scenes"][0]["id"]
+    client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"image_prompt": "a bakery", "animation_prompt": "steam rises"})
+    r = client.post(f"/api/projects/{pid}/story/direct/{sid}", json={})
+    assert r.status_code == 200 and set(r.json()) == {"remarks", "image_prompt", "animation_prompt", "camera"}
+    scene = client.get(f"/api/projects/{pid}").json()["scenes"][0]
+    assert scene["animation_prompt"] == "steam rises"
+    other = client.post("/api/projects", json={"title": "Autre"}).json()["id"]
+    assert client.post(f"/api/projects/{other}/story/direct/{sid}", json={}).status_code >= 400

@@ -35,13 +35,14 @@ PREFERRED = ("chatterbox_vc", "local_docker")
 
 
 def vc_provider(c: AppContext) -> str:
-    ids = [p for p in PREFERRED if p in c.cfg.providers.get("voice_conversion", {})]
+    vc = c.cfg.providers.get("voice_conversion", {})
+    ids = [p for p in PREFERRED if p in vc and not vc[p].hidden]
     if c.cfg.mock:
         return ids[0]
     for pid in ids:
         if c.providers.unavailable_reason("voice_conversion", pid) is None:
             return pid
-    raise CatalogError("conversion de voix indisponible : lance Docker Desktop (ou crée l'endpoint RunPod)")
+    raise CatalogError("conversion de voix indisponible : lance Docker (systemctl start docker)")
 
 
 def _scene(c: AppContext, project_id: str, scene_id: str) -> Scene:

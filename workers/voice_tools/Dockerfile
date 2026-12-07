@@ -1,5 +1,6 @@
-# Worker "voice_tools" for RunPod Serverless: Demucs (voice / background separation)
-# + Chatterbox VC (voice conversion towards a character's reference voice).
+# Worker "voice_tools" (RunPod Serverless or this PC with Docker): Demucs (voice / background separation)
+# + Chatterbox VC (voice conversion towards a character's reference voice)
+# + Chatterbox multilingual TTS (the exact line, in French, imitating a voice sample).
 # Weights are baked into the image, so a cold start only loads them from local disk.
 FROM pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
 
@@ -19,6 +20,7 @@ RUN pip install --no-cache-dir -r requirements.txt \
 
 # Download the weights at build time (Chatterbox from Hugging Face, htdemucs from torch hub).
 RUN python -c "from chatterbox.vc import ChatterboxVC; ChatterboxVC.from_pretrained('cpu')" \
+    && python -c "from chatterbox.mtl_tts import ChatterboxMultilingualTTS; ChatterboxMultilingualTTS.from_pretrained('cpu')" \
     && python -c "from demucs.pretrained import get_model; get_model('htdemucs')"
 
 # Weights are in the image: no Hugging Face lookup at cold start.

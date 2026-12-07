@@ -7,8 +7,8 @@ from pydantic import BaseModel
 from animstudio.core import media
 from animstudio.llm.base import LLMError
 from animstudio.llm.mock import MockLLM, fake_instance, register_fixture
-from animstudio.providers import specs
-from animstudio.providers.base import VideoRequest
+from animstudio.providers import local_comfy, mock, specs
+from animstudio.providers.base import ProviderUnavailable, VideoRequest
 from animstudio.providers.registry import ProviderRegistry
 from tests.conftest import needs_ffmpeg
 
@@ -34,8 +34,10 @@ def test_video_costs(cfg):
     assert specs.video_cost(cfg.provider("video", "seedance15_pro"), req) == pytest.approx(0.12)
     assert specs.video_cost(cfg.provider("video", "wan22_public"), req.__class__(**{**req.__dict__, "resolution": "720p"})) == pytest.approx(0.30)
     wan = cfg.provider("video", "wan22_selfhosted")
-    assert specs.video_cost(wan, req) == pytest.approx(90 * 1.89 / 3600, abs=1e-4)
-    assert specs.cold_start_cost(wan) == pytest.approx(340 * 1.89 / 3600, abs=1e-4)
+    assert specs.video_cost(wan, req) == 0 and specs.cold_start_cost(wan) == 0          # local ComfyUI: free
+    rented = wan.model_copy(update={"pricing": {"usd_per_gpu_hour": 1.89}})            # same graph on a RunPod GPU
+    assert specs.video_cost(rented, req) == pytest.approx(90 * 1.89 / 3600, abs=1e-4)
+    assert specs.cold_start_cost(rented) == pytest.approx(60 * 1.89 / 3600, abs=1e-4)
     assert specs.lipsync_cost(cfg.provider("lipsync", "infinitetalk_public"), 5, "480p") == 0.25
     assert specs.tts_cost(cfg.provider("tts", "minimax"), "x" * 200) == pytest.approx(0.01)
 
@@ -45,18 +47,23 @@ def test_video_costs(cfg):
 def test_registry_mock_all_available(context):
     statuses = asyncio.run(context.providers.statuses())
     assert statuses and all(s.available and s.mock for s in statuses)
-    seedance = next(s for s in statuses if s.id == "seedance15_pro")
-    assert seedance.deprecated and seedance.replacement == "wan22_selfhosted"
+    assert "seedance15_pro" not in {s.id for s in statuses}                # paid, hidden
+    with pytest.raises(ProviderUnavailable, match="retiré"):
+        context.providers.get("video", "seedance15_pro")
 
 
-def test_registry_real_mode_reports_reasons(cfg, context):
+def test_registry_real_mode_reports_reasons(cfg, context, monkeypatch):
+    monkeypatch.setattr(local_comfy, "unreachable_reason", lambda url: f"ComfyUI ne répond pas sur {url}")
     real_cfg = cfg.model_copy(update={"mock": False})
     reg = ProviderRegistry(real_cfg, context.storage, runpod_key=None)
     statuses = {s.id: s for s in asyncio.run(reg.statuses())}
     assert not statuses["ltx25_selfhosted"].available
-    assert "RUNPOD_API_KEY" in statuses["ltx25_selfhosted"].reason
-    assert "RUNPOD_API_KEY" in statuses["qwen_edit_selfhosted"].reason
-    assert "P1" in statuses["wan22_public"].reason
+    assert "ComfyUI" in statuses["ltx25_selfhosted"].reason                 # local: no RunPod key needed
+    assert "ComfyUI" in statuses["qwen_edit_selfhosted"].reason
+    assert "RUNPOD_API_KEY" in statuses["nano_banana_pro_edit"].reason      # paid models still go through RunPod
+    assert "P1" in statuses["chatterbox"].reason
+    monkeypatch.setattr(local_comfy, "unreachable_reason", lambda url: None)
+    assert reg.unavailable_reason("video", "ltx25_selfhosted") is None
 
 
 # --- mock LLM ---
@@ -98,13 +105,17 @@ def test_mock_pipeline_files(context):
     reg, st = context.providers, context.storage
 
     async def scenario():
-        img = await reg.get("image", "seedream_edit").generate("a fox in a hat", "t/start.png", references=["r.png"])
-        voice = await reg.get("tts", "minimax").synthesize("Bonjour, je suis le renard.", {"voice_id": "Wise_Woman"},
-                                                          "t/voice.wav")
-        clip = await reg.get("video", "seedance15_pro").generate(
+        img = await reg.get("image", "qwen_edit_selfhosted").generate("a fox in a hat", "t/start.png", references=["r.png"])
+        voice = await reg.get("tts", "chatterbox").synthesize("Bonjour, je suis le renard.", {"voice_id": "Wise_Woman"},
+                                                             "t/voice.wav")
+        clip = await reg.get("video", "ltx25_selfhosted").generate(
             VideoRequest(prompt="fox jumps", image=img.key, duration_s=4, generate_audio=True), "t/clip.mp4")
-        talk = await reg.get("lipsync", "infinitetalk_public").lipsync(img.key, voice.key, "fox talks", "t/talk.mp4")
-        dub = await reg.get("lipsync", "infinitetalk_dub").lipsync(clip.key, voice.key, "fox talks", "t/dub.mp4")
+        # lip-sync models are all retired (hidden): their mocks still work when built directly
+        lip = context.cfg.providers["lipsync"]
+        talk = await mock.MockLipSync("infinitetalk_public", "lipsync", lip["infinitetalk_public"], st, mode="image").lipsync(
+            img.key, voice.key, "fox talks", "t/talk.mp4")
+        dub = await mock.MockLipSync("infinitetalk_dub", "lipsync", lip["infinitetalk_dub"], st, mode="video").lipsync(
+            clip.key, voice.key, "fox talks", "t/dub.mp4")
         sfx = await reg.get("sfx", "mmaudio").generate(clip.key, "leaves rustling", "t/sfx.wav")
         return img, voice, clip, talk, dub, sfx
 
@@ -112,5 +123,5 @@ def test_mock_pipeline_files(context):
     for r in (img, voice, clip, talk, dub, sfx):
         assert st.path(r.key).is_file() and r.cost_usd == 0.0 and r.provider.startswith("mock:")
     assert media.probe_duration(st.path(clip.key)) == pytest.approx(4, abs=0.3)
-    assert st.path("t/clip.mp4.native.wav").is_file()            # Seedance mock "native audio"
+    assert st.path("t/clip.mp4.native.wav").is_file()            # LTX mock "native audio"
     assert media.probe_duration(st.path(talk.key)) == pytest.approx(voice.meta["duration_s"], abs=0.3)

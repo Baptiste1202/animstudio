@@ -1,29 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, usd } from "../api";
 import ProjectGallery from "../components/ProjectGallery";
 import type { ModeDefinition, Project, Style } from "../types";
-import { StepAnimations } from "./StepAnimations";
 import { StepExport } from "./StepExport";
-import { StepImages } from "./StepImages";
+import { StepScenes } from "./StepScenes";
 import { AnalysisCard, StepBible, StepBreakdown, StepClarifications } from "./StorySteps";
 
+// n = the project's step number as stored by the server (1-7). The former steps 5 (images) and 6
+// (animations) are now one scene workshop: 6 opens it too.
 const STEPS = [
   { n: 1, name: "Scénario et casting" },
   { n: 2, name: "Clarifications" },
   { n: 3, name: "Bible" },
   { n: 4, name: "Découpage" },
-  { n: 5, name: "Images" },
-  { n: 6, name: "Animations" },
+  { n: 5, name: "Scènes" },
   { n: 7, name: "Export" },
 ];
-
-const UPCOMING: Record<number, string> = {
-  5: "Image de départ de chaque scène, prompt d'animation, dialogues, modèle vidéo et coût estimé.",
-  6: "Génération des animations (480p brouillon ou 720p), coût total affiché avant de lancer.",
-  7: "Voix, doublage des lèvres, bruitages, montage, sous-titres et légende TikTok.",
-};
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -34,7 +28,14 @@ export default function ProjectPage() {
     refetchInterval: (q) => (q.state.data?.scenes.some((s) => s.image_status === "running" || s.end_image_status === "running" || s.video_status === "running")
       ? 3000 : false),
   });
-  const [step, setStep] = useState<number | null>(null);
+  // step and open scene live in the URL (?etape=5&scene=...): a reload or a shared link keeps them
+  const [params, setParams] = useSearchParams();
+  const setStep = (n: number) => setParams({ etape: String(n) });
+  const openScene = (sceneId: string) => {
+    const next = new URLSearchParams({ etape: "5", scene: sceneId });
+    if (params.get("onglet")) next.set("onglet", params.get("onglet")!);   // keep the open tab from scene to scene
+    setParams(next);
+  };
   const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings });
 
   const update = useMutation({
@@ -45,7 +46,8 @@ export default function ProjectPage() {
   if (project.isLoading) return <p className="muted">Chargement…</p>;
   if (project.error || !project.data) return <p className="error">{project.error?.message ?? "Projet introuvable"}</p>;
   const p = project.data;
-  const current = step ?? p.current_step;
+  const asked = Number(params.get("etape")) || p.current_step;
+  const current = asked === 6 ? 5 : asked;
 
   return (
     <div className="stack">
@@ -61,9 +63,9 @@ export default function ProjectPage() {
         <span className="muted">$ de budget</span>
       </div>
       <div className="stepper">
-        {STEPS.map((s) => (
+        {STEPS.map((s, i) => (
           <button key={s.n} className={`step ${s.n === current ? "active" : ""}`} onClick={() => setStep(s.n)}>
-            <span className="num">{s.n}</span>
+            <span className="num">{i + 1}</span>
             {s.name}
           </button>
         ))}
@@ -72,19 +74,11 @@ export default function ProjectPage() {
       {current === 1 && <StepScript project={p} onChange={(changes) => update.mutate(changes)} saving={update.isPending} />}
       {current === 2 && <StepClarifications project={p} goTo={setStep} />}
       {current === 3 && <StepBible project={p} goTo={setStep} />}
-      {current === 4 && <StepBreakdown project={p} />}
-      {current === 5 && <StepImages project={p} />}
-      {current === 6 && <StepAnimations project={p} />}
+      {current === 4 && <StepBreakdown project={p} openScene={openScene} />}
+      {current === 5 && <StepScenes project={p} sceneId={params.get("scene")} onSelect={openScene} />}
       {current === 7 && <StepExport project={p} />}
-      {current >= 8 && (
-        <div className="card notice">
-          <h3>Étape {current} : {STEPS[current - 1].name}</h3>
-          <p>{UPCOMING[current]}</p>
-          <p className="muted">Pas encore disponible : c'est la prochaine partie du développement.</p>
-        </div>
-      )}
-      <ProjectGallery projectId={p.id} />
-      <DangerZone project={p} />
+      {current === 7 && <ProjectGallery projectId={p.id} />}
+      {current === 1 && <DangerZone project={p} />}
     </div>
   );
 }

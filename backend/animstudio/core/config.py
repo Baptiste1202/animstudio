@@ -48,6 +48,9 @@ class LLMPrice(BaseModel):
 
 
 class LLMConfig(BaseModel):
+    provider: str = "anthropic"          # anthropic (paid API) | ollama (local, free)
+    ollama_url: str = "http://127.0.0.1:11434"
+    num_ctx: int = 32768                 # Ollama context window (its default is too small for the mode prompts)
     model: str = "claude-sonnet-5-5"
     effort: str = "medium"
     max_tokens: int = 16000
@@ -68,6 +71,10 @@ class RunpodConfig(BaseModel):
     gpu_usd_per_hour: list[float] = [1.34, 1.89]
 
 
+class ComfyUIConfig(BaseModel):
+    url: str = "http://127.0.0.1:8188"   # ComfyUI running on this PC (providers with transport: local_comfyui)
+
+
 class ProviderConfig(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -79,6 +86,7 @@ class ProviderConfig(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     deprecated: bool = False
     replacement: str | None = None
+    hidden: bool = False                 # kept for old scenes that name it, never offered nor used
     workflow: str | None = None
     note: str = ""
 
@@ -96,6 +104,7 @@ class AppConfig(BaseModel):
     server: ServerConfig = Field(default_factory=ServerConfig)
     llm: LLMConfig = Field(default_factory=LLMConfig)
     runpod: RunpodConfig = Field(default_factory=RunpodConfig)
+    comfyui: ComfyUIConfig = Field(default_factory=ComfyUIConfig)
     providers: dict[str, dict[str, ProviderConfig]] = Field(default_factory=dict)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
 
@@ -152,7 +161,8 @@ def save_settings(cfg: AppConfig, changes: dict[str, Any]) -> AppConfig:
             raise ValueError(f"réglage non modifiable depuis l'interface : {dotted}")
         if not isinstance(value, EDITABLE_SETTINGS[dotted]):
             raise ValueError(f"valeur invalide pour {dotted}")
-        if dotted == "llm.model" and value not in cfg.llm.available_models:
+        # Ollama models are the ones installed locally: checked by the caller (api/system.py)
+        if dotted == "llm.model" and cfg.llm.provider != "ollama" and value not in cfg.llm.available_models:
             raise ValueError(f"modèle non proposé : {value}")
         node = current
         *parents, leaf = dotted.split(".")

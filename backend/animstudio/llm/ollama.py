@@ -1,0 +1,117 @@
+"""Local LLM through Ollama (http://127.0.0.1:11434), free.
+
+Same contract as ClaudeClient: the answer is constrained to the output model's JSON schema
+(Ollama `format`), validated with Pydantic, and retried once with the problems found by
+`check` quoted to the model. Calls are logged at 0 $ with their token counts.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+import httpx
+from pydantic import ValidationError
+
+from animstudio.core.config import AppConfig
+from animstudio.core.costs import CostLog
+from animstudio.core.schemas import CostEntry
+from animstudio.llm.base import Check, LLMError, T
+from animstudio.providers.local_comfy import comfyui_jobs, free_comfyui
+
+
+def installed_models(cfg: AppConfig) -> list[str]:
+    """Models pulled in Ollama (empty when Ollama does not answer)."""
+    try:
+        r = httpx.get(f"{cfg.llm.ollama_url.rstrip('/')}/api/tags", timeout=2.0)
+        r.raise_for_status()
+    except httpx.HTTPError:
+        return []
+    names = [m["name"] for m in r.json().get("models", [])]
+    return sorted(n.removesuffix(":latest") for n in names)
+
+
+def _text(content: str | list[dict]) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n\n".join(b.get("text", "") for b in content if b.get("type") == "text")
+
+
+class OllamaClient:
+    name = "ollama"
+
+    def __init__(self, cfg: AppConfig, costs: CostLog, transport: httpx.BaseTransport | None = None):
+        self.cfg = cfg
+        self.costs = costs
+        self.http = httpx.Client(base_url=cfg.llm.ollama_url.rstrip("/"), timeout=900, transport=transport)
+        self._free_gpu = transport is None       # tests: no call to a real ComfyUI
+
+    def _chat(self, messages: list[dict], schema: dict) -> dict:
+        llm = self.cfg.llm
+        if self._free_gpu:                      # the GPU is shared with ComfyUI
+            busy = comfyui_jobs(self.cfg.comfyui.url)
+            if busy:
+                # Loaded next to ComfyUI's models, the LLM would run on the CPU (100x slower) and slow
+                # the images down as well: refuse now rather than for 20 minutes.
+                raise LLMError(f"la carte graphique génère des images ({busy} en cours ou en attente dans ComfyUI) : "
+                               "réessaie quand elles sont finies")
+            free_comfyui(self.cfg.comfyui.url)
+        body = {"model": llm.model, "messages": messages, "format": schema, "stream": False,
+                "options": {"num_ctx": llm.num_ctx, "num_predict": llm.max_tokens}}
+        try:
+            r = self.http.post("/api/chat", json=body)
+        except httpx.HTTPError as e:
+            raise LLMError(f"Ollama injoignable ({llm.ollama_url}) : lance-le (systemctl start ollama)") from e
+        if r.status_code == 404:
+            raise LLMError(f"modèle {llm.model} absent d'Ollama : ollama pull {llm.model}")
+        if r.status_code >= 400:
+            raise LLMError(f"Ollama : HTTP {r.status_code} {r.text[:300]}")
+        return r.json()
+
+    def _log(self, resp: dict, purpose: str, project_id: str | None) -> None:
+        tin, tout = resp.get("prompt_eval_count", 0), resp.get("eval_count", 0)
+        self.costs.record(CostEntry(
+            project_id=project_id, step=f"llm:{purpose}", provider="ollama", model=self.cfg.llm.model,
+            units=tin + tout, unit_label="tokens", usd=0.0, estimated=False,
+            note=f"in={tin} out={tout} {resp.get('total_duration', 0) / 1e9:.0f} s",
+        ))
+
+    def structured(
+        self,
+        *,
+        output_model: type[T],
+        system: str,
+        user: str | list[dict],
+        purpose: str,
+        project_id: str | None = None,
+        check: Check | None = None,
+        mock_answer: Callable[[], Any] | None = None,
+    ) -> T:
+        schema = output_model.model_json_schema()
+        # The schema is enforced by Ollama; repeating it in the prompt helps the model fill it well.
+        system = (f"{system}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma :\n"
+                  f"{json.dumps(schema, ensure_ascii=False)}")
+        messages: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": _text(user)}]
+        for attempt in (1, 2):
+            resp = self._chat(messages, schema)
+            self._log(resp, purpose, project_id)
+            content = resp.get("message", {}).get("content", "")
+            if resp.get("done_reason") == "length":
+                raise LLMError("réponse tronquée (max_tokens atteint) : augmente llm.max_tokens")
+            try:
+                value = output_model.model_validate_json(content)
+            except ValidationError as e:
+                if attempt == 2:
+                    raise LLMError(f"réponse JSON invalide après relance : {e}") from e
+                problems = [f"Ta réponse ne respectait pas le format demandé : {e}. Renvoie un JSON conforme."]
+            else:
+                problems = check(value) if check else []
+                if not problems:
+                    return value
+                if attempt == 2:
+                    raise LLMError("réponse incohérente après relance : " + " ; ".join(problems))
+            messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "user", "content": "Corrige ta réponse. Problèmes relevés :\n- "
+                                                        + "\n- ".join(problems)})
+        raise LLMError("unreachable")

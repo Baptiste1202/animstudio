@@ -41,7 +41,11 @@ def extract_audio(src: Path, dest: Path) -> Path:
 def last_frame(video: Path, dest: Path) -> Path:
     """Last frame of a clip, used as the first frame of the next chained clip."""
     dest.parent.mkdir(parents=True, exist_ok=True)
-    run([tool(), "-v", "error", "-y", "-sseof", "-0.1", "-i", str(video), "-frames:v", "1", "-q:v", "2", str(dest)])
+    # Seek a little before the end and keep overwriting: the audio track may outlast the video,
+    # so a seek very close to the container end can land past the last picture.
+    run([tool(), "-v", "error", "-y", "-sseof", "-1", "-i", str(video), "-an", "-update", "1", "-q:v", "2", str(dest)])
+    if not dest.is_file():
+        raise MediaError(f"no frame extracted from {video.name}")
     return dest
 
 

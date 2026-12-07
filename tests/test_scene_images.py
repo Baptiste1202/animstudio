@@ -40,7 +40,20 @@ def test_references_order_and_trimming(root):
     p, sc = _project_scene()
     assert pick_references(p, sc, _assets(root), 14).keys == ["l1", "l2", "m1", "m2", "p1", "p2"]
     assert pick_references(p, sc, _assets(root), 5).keys == ["l1", "l2", "m1", "m2", "p1"]  # place trimmed first
-    assert pick_references(p, sc, _assets(root), 3).keys == ["l1", "m1"]                # then 1 per character
+    assert pick_references(p, sc, _assets(root), 3).keys == ["l1", "m1", "p1"]          # faces first, then the place
+
+
+def test_small_limit_keeps_a_finished_frame(root):
+    """Qwen takes 3 references: a lone character must still get a finished frame of the film (it sets
+    the art style and the proportions), not only their face."""
+    p, sc = _project_scene()
+    sc.characters = ["lena"]
+    assets = _assets(root)
+    assets.characters["lena"] = (assets.characters["lena"][0], ["l1", "frame1", "frame2", "l2"])
+    assets.frames = {"frame1", "frame2"}
+    assert pick_references(p, sc, assets, 3).keys == ["l1", "frame1", "p1"]
+    sc.characters = ["lena", "macron"]                          # two characters: both faces, then her frame
+    assert pick_references(p, sc, assets, 3).keys == ["l1", "frame1", "m1"]
 
 
 def test_finished_frames_lead_and_set_the_style(root):
@@ -93,9 +106,16 @@ def test_generate_versions_and_current(live, context):
     context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=6, image_prompt="empty street"))
 
     opts = live.get(f"/api/projects/{pid}/images/options").json()
-    assert opts["default_model"] == "qwen_edit_selfhosted" and {q["id"] for q in opts["qualities"]} == {"hd", "2k"}
+    assert opts["default_model"] == "flux2_klein_local" and opts["final_model"] == "flux3_klein_local" and {q["id"] for q in opts["qualities"]} == {"hd", "2k"}
     prev = live.get(f"/api/projects/{pid}/images/preview/{s1.id}").json()
     assert prev["references"][0]["label"] == "Léna" and "kneading" in prev["prompt"]
+    assert prev["max_refs"] == 4 and prev["characters"] == ["Léna"] and prev["characters_without_reference"] == []
+    assert prev["named_not_ticked"] == []
+    s1.characters = []                                   # Léna unticked, but the prompt still names her
+    context.repo.save_scene(s1)
+    assert live.get(f"/api/projects/{pid}/images/preview/{s1.id}").json()["named_not_ticked"] == ["Léna"]
+    s1.characters = ["lena"]
+    context.repo.save_scene(s1)
 
     r = live.post(f"/api/projects/{pid}/images/generate", json={}).json()
     assert r["started"] == 2
@@ -142,9 +162,12 @@ def test_over_budget_asks_for_confirmation(live, context):
     pid = live.post("/api/projects", json={"title": "Petit budget"}).json()["id"]
     live.patch(f"/api/projects/{pid}", json={"budget_usd": 0.01})
     context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, image_prompt="x"))
-    r = live.post(f"/api/projects/{pid}/images/generate", json={})
+    assert live.post(f"/api/projects/{pid}/images/generate", json={}).status_code == 200   # local model: free
+    _wait(live, pid)
+    paid = {"provider_id": "nano_banana_pro_edit"}
+    r = live.post(f"/api/projects/{pid}/images/generate", json=paid)
     assert r.status_code == 428 and "pas ton solde RunPod" in r.json()["detail"]
-    assert live.post(f"/api/projects/{pid}/images/generate", json={"confirmed": True}).status_code == 200
+    assert live.post(f"/api/projects/{pid}/images/generate", json={**paid, "confirmed": True}).status_code == 200
     _wait(live, pid)
 
 

@@ -1,0 +1,244 @@
+// "Image" tab: the start image of the scene. Prompt and generation first; right below, always visible,
+// what the chosen model will receive (images and prompt), so that a change of character, place or
+// prompt shows at once. Rare actions and the end image are folded away.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { api, usd } from "../../api";
+import type { ImageTarget } from "../../api";
+import type { Project, Scene, SceneImagePreview } from "../../types";
+import ImageDropZone from "../ImageDropZone";
+import { chainedStart } from "../StartFrame";
+import { isChained, sceneTitle } from "./state";
+
+const ROLE_LABEL = { start: "image de départ", character: "personnage", place: "lieu (appui)", style: "style" } as const;
+
+export interface ImageGen {
+  model: string;          // image model id, chosen in the toolbar
+  modelLabel: string;
+  unitPrice: string;
+  busy: boolean;
+  generate: (target: ImageTarget) => void;
+  final: { label: string; generate: () => void } | null;   // null: the final model is already the chosen one, or unavailable
+}
+
+export default function SceneImage({ project, scene: s, gen, active, onDirty }: {
+  project: Project; scene: Scene; gen: ImageGen; active: boolean; onDirty: (dirty: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const set = (p: Project) => qc.setQueryData(["project", project.id], p);
+  const [prompt, setPrompt] = useState(s.image_prompt);
+  useEffect(() => setPrompt(s.image_prompt), [s.image_prompt]);
+  const dirty = prompt !== s.image_prompt;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  const chained = isChained(s);
+  const preview = useQuery({
+    queryKey: ["image-preview", s.id, gen.model, s.image_prompt, s.characters.join(), s.location],
+    queryFn: () => api.imagePreview(project.id, s.id, gen.model), enabled: active && !!gen.model && !chained,
+  });
+  const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
+  const pick = useMutation({ mutationFn: (n: number) => api.setCurrentImage(project.id, s.id, n), onSuccess: set });
+  const running = s.image_status === "running";
+  const images = s.versions.filter((v) => v.kind === "image" && v.path);
+
+  if (chained) {
+    const chain = chainedStart(project, s);
+    return (
+      <div className="stack">
+        <p className="notice">Plan continu : cette scène démarre sur la dernière image de la vidéo de la scène {s.order}
+          {chain?.prev?.video_path ? "" : " (pas encore animée)"}. Rien à générer ici ; décoche « Enchaînée » en haut
+          pour lui donner sa propre image.</p>
+        <EndImage project={project} scene={s} gen={gen} active={active} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack">
+      <label className="field">Prompt de l'image (anglais)
+        <textarea className="short" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+      </label>
+      <div className="row">
+        {dirty && <button onClick={() => setPrompt(s.image_prompt)}>Annuler</button>}
+        <button disabled={!dirty || save.isPending} onClick={() => save.mutate({ image_prompt: prompt })}>Enregistrer le prompt</button>
+        <button className={s.image_path ? "" : "primary"} disabled={running || gen.busy || dirty || !gen.model}
+                onClick={() => gen.generate("start")} title={dirty ? "Enregistre d'abord le prompt" : ""}>
+          {running ? "Génération…" : s.image_path ? "Régénérer" : "Générer"} avec {gen.modelLabel} ({gen.unitPrice})</button>
+        {gen.final && s.image_path && (
+          <button disabled={running || gen.busy || dirty} onClick={gen.final.generate}
+                  title="Refait l'image avec ce modèle, plus lent et plus fidèle. La composition peut changer ; l'essai reste dans les versions.">
+            Version finale avec {gen.final.label}</button>
+        )}
+        <span className="spacer" />
+        <label className="check"><input type="checkbox" checked={s.image_validated} disabled={!s.image_path || running}
+          onChange={(e) => save.mutate({ image_validated: e.target.checked })} />Image validée</label>
+      </div>
+      {s.image_status === "failed" && <p className="error">Échec : {s.image_error}</p>}
+      {(save.error || pick.error) && <p className="error">{(save.error ?? pick.error)?.message}</p>}
+
+      <div className="panel stack">
+        <strong>Ce qui sera envoyé</strong>
+        {preview.data ? <SentPreview p={preview.data} /> : preview.error
+          ? <p className="error">{preview.error.message}</p> : <span className="muted">Calcul…</span>}
+      </div>
+
+      {images.length > 1 && <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
+      <MoreImageActions project={project} scene={s} />
+      <EndImage project={project} scene={s} gen={gen} active={active} />
+    </div>
+  );
+}
+
+// Images sent against the model's limit, characters without a reference, cast members the prompt
+// names although they are not ticked, then the images and the full prompt.
+export function SentPreview({ p }: { p: SceneImagePreview }) {
+  const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <span className="muted">
+        {p.model} : {plural(p.references.length, "image")} sur {p.max_refs} au maximum
+        · {plural(p.characters.length, "personnage")}{p.place_sent ? " · lieu envoyé" : " · lieu non envoyé"}</span>
+      {p.characters_without_reference.length > 0 && (
+        <span className="badge badge-warn">Sans image de référence (dessinés d'après leur seule description) :
+          {" "}{p.characters_without_reference.join(", ")} — un modèle qui accepte plus d'images ferait mieux</span>
+      )}
+      {p.named_not_ticked.length > 0 && (
+        <span className="badge badge-warn">Le prompt nomme {p.named_not_ticked.join(", ")}, absent{p.named_not_ticked.length > 1 ? "s" : ""}
+          {" "}de la scène : retire-le du prompt, ou ajoute-le dans l'onglet Plan (le prompt sera réécrit).</span>
+      )}
+      <div className="strip">
+        {p.references.map((r, i) => (
+          <figure key={i} className="strip-item" style={{ margin: 0 }}>
+            <img src={r.url} alt="" style={{ height: 90 }} />
+            <figcaption className="muted">{i + 1}. {r.role === "style" ? "style" : `${r.label} (${ROLE_LABEL[r.role]})`}</figcaption>
+          </figure>
+        ))}
+      </div>
+      <details>
+        <summary className="muted">Prompt complet</summary>
+        <code style={{ whiteSpace: "pre-wrap" }}>{p.prompt}</code>
+      </details>
+    </div>
+  );
+}
+
+export function Versions({ scene: s, kind, current, onPick }: {
+  scene: Scene; kind: "image" | "end_image"; current: string | null; onPick: (n: number) => void;
+}) {
+  const list = s.versions.filter((v) => v.kind === kind && v.path);
+  return (
+    <div className="row">
+      <span className="muted">Versions :</span>
+      {list.map((v) => (
+        <img key={v.n} src={`/media/${v.path}`} alt={`v${v.n}`} title={`v${v.n} · ${v.provider ?? ""} ${v.note} · ${usd(v.cost_usd)}`}
+             className={`version-thumb ${v.path === current ? "current" : ""}`}
+             onClick={() => v.path !== current && onPick(v.n)} />
+      ))}
+    </div>
+  );
+}
+
+// Import an image, reuse another scene's image, add this one to the style board.
+function MoreImageActions({ project, scene: s }: { project: Project; scene: Scene }) {
+  const qc = useQueryClient();
+  const set = (p: Project) => qc.setQueryData(["project", project.id], p);
+  const copy = useMutation({ mutationFn: (src: string) => api.copySceneImage(project.id, s.id, src), onSuccess: set });
+  const upload = useMutation({ mutationFn: (file: File) => api.uploadSceneImage(project.id, s.id, file), onSuccess: set });
+  const toBoard = useMutation({
+    mutationFn: () => api.sceneImageToBoard(project.id, s.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["styles"] }),
+  });
+  const running = s.image_status === "running";
+  const sources = project.scenes.filter((o) => o.id !== s.id && o.image_path);
+  const err = copy.error ?? upload.error ?? toBoard.error;
+  return (
+    <details className="panel">
+      <summary className="muted">Importer une image, reprendre celle d'une autre scène, planche du style</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        <ImageDropZone disabled={upload.isPending || running} onFiles={(files) => upload.mutate(files[0])} />
+        <span className="muted">{upload.isPending ? "Envoi…" : "Format vertical 9:16 conseillé. L'image actuelle reste dans les versions."}</span>
+        {sources.length > 0 && (
+          <label className="field">Reprendre l'image d'une autre scène (gratuit)
+            <select value="" disabled={running || copy.isPending} onChange={(e) => {
+              const src = sources.find((o) => o.id === e.target.value);
+              if (src && (!s.image_path || confirm(`Remplacer l'image actuelle par celle de « ${sceneTitle(src)} » ? `
+                + "L'image actuelle reste dans les versions."))) copy.mutate(src.id);
+            }}>
+              <option value="">Choisir une scène…</option>
+              {sources.map((o) => <option key={o.id} value={o.id}>{sceneTitle(o)} — {o.summary.slice(0, 60)}</option>)}
+            </select>
+          </label>
+        )}
+        {s.image_path && (
+          <div className="row">
+            <button disabled={toBoard.isPending || toBoard.isSuccess} onClick={() => toBoard.mutate()}>
+              {toBoard.isSuccess ? "Ajoutée à la planche du style" : "Ajouter cette image à la planche du style"}</button>
+            <span className="muted">elle servira d'exemple de style pour les prochaines images</span>
+          </div>
+        )}
+        {err && <p className="error">{err.message}</p>}
+      </div>
+    </details>
+  );
+}
+
+// Optional last frame of the video. No local video model uses it yet: folded, with a warning.
+function EndImage({ project, scene: s, gen, active }: { project: Project; scene: Scene; gen: ImageGen; active: boolean }) {
+  const qc = useQueryClient();
+  const set = (p: Project) => qc.setQueryData(["project", project.id], p);
+  const [open, setOpen] = useState(false);
+  const [prompt, setPrompt] = useState(s.end_image_prompt);
+  useEffect(() => setPrompt(s.end_image_prompt), [s.end_image_prompt]);
+  const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
+  const upload = useMutation({ mutationFn: (file: File) => api.uploadSceneImage(project.id, s.id, file, "end"), onSuccess: set });
+  const pick = useMutation({ mutationFn: (n: number) => api.setCurrentImage(project.id, s.id, n, "end"), onSuccess: set });
+  const remove = useMutation({ mutationFn: () => api.removeEndImage(project.id, s.id), onSuccess: set });
+  const preview = useQuery({
+    queryKey: ["image-preview-end", s.id, gen.model, s.end_image_prompt, s.end_location, s.image_path, s.characters.join()],
+    queryFn: () => api.imagePreview(project.id, s.id, gen.model, "end"),
+    enabled: active && open && !!gen.model && !!s.end_image_prompt.trim(),
+  });
+  const running = s.end_image_status === "running";
+  const dirty = prompt !== s.end_image_prompt;
+  const versions = s.versions.filter((v) => v.kind === "end_image" && v.path);
+  const err = save.error ?? upload.error ?? pick.error ?? remove.error;
+
+  return (
+    <details className="panel" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
+      <summary className="muted">Image de fin (optionnelle){s.end_image_path ? " · définie" : ""}
+        {s.end_image_prompt.trim() && !s.end_image_path ? " · prompt écrit" : ""}</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        <span className="badge badge-warn">Aucun modèle vidéo local ne l'utilise encore : LTX-2.5 et Wan 2.2 partent de
+          l'image de départ seulement.</span>
+        <div className="row" style={{ alignItems: "flex-start" }}>
+          {s.end_image_path
+            ? <a href={`/media/${s.end_image_path}`} target="_blank" rel="noreferrer">
+                <img src={`/media/${s.end_image_path}`} alt="" style={{ width: 110, borderRadius: 6 }} /></a>
+            : <div className="scene-image placeholder" style={{ width: 110, height: 196 }}>{running ? "Génération…" : "Pas d'image de fin"}</div>}
+          <div className="stack" style={{ flex: 1 }}>
+            <label className="field">Cadrage d'arrivée (anglais) : nomme les personnages visibles
+              <textarea className="short" value={prompt} onChange={(e) => setPrompt(e.target.value)} /></label>
+            <label className="field" style={{ maxWidth: 360 }}>Lieu de l'image de fin
+              <select value={s.end_location} disabled={running} onChange={(e) => save.mutate({ end_location: e.target.value })}>
+                <option value="">même lieu que la scène ({s.location || "aucun"})</option>
+                {project.bible.locations.filter((l) => l.name !== s.location)
+                  .map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
+              </select>
+            </label>
+            <div className="row">
+              {dirty && <button onClick={() => setPrompt(s.end_image_prompt)}>Annuler</button>}
+              <button disabled={!dirty || save.isPending} onClick={() => save.mutate({ end_image_prompt: prompt })}>Enregistrer</button>
+              <button disabled={running || gen.busy || dirty || !gen.model || !s.end_image_prompt.trim()} onClick={() => gen.generate("end")}>
+                {s.end_image_path ? "Régénérer" : "Générer"} l'image de fin ({gen.unitPrice})</button>
+              {s.end_image_path && <button className="danger" disabled={running || remove.isPending} onClick={() => remove.mutate()}>Retirer</button>}
+            </div>
+            <ImageDropZone disabled={upload.isPending || running} onFiles={(files) => upload.mutate(files[0])} />
+          </div>
+        </div>
+        {s.end_image_status === "failed" && <p className="error">Échec : {s.end_image_error}</p>}
+        {err && <p className="error">{err.message}</p>}
+        {preview.data && <SentPreview p={preview.data} />}
+        {versions.length > 1 && <Versions scene={s} kind="end_image" current={s.end_image_path} onPick={(n) => pick.mutate(n)} />}
+      </div>
+    </details>
+  );
+}

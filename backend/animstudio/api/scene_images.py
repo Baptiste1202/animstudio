@@ -23,6 +23,7 @@ from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.places import PlaceNotFound
 from animstudio.core.repository import NotFound
 from animstudio.core.schemas import Project, Scene, Status, Version
+from animstudio.pipeline.story import mentions
 from animstudio.pipeline.scene_images import (
     SCENE_QUALITIES,
     SceneAssets,
@@ -37,7 +38,8 @@ from animstudio.providers.registry import ProviderRegistry
 router = APIRouter(prefix="/api/projects/{project_id}/images", tags=["images"])
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "qwen_edit_selfhosted"     # validated 17 Nov 2026; Nano Banana Pro when the endpoint is not set
+DEFAULT_MODEL = "flux2_klein_local"     # drafts: local ComfyUI, fast; Nano Banana Pro when ComfyUI is not running
+FINAL_MODEL = "flux3_klein_local"       # "version finale": slower, fewest errors of the bench
 MAX_REFS_TOTAL = 10            # keeps the inline (base64) request well under RunPod's 10 MB limit
 _tasks: set[asyncio.Task] = set()
 
@@ -76,7 +78,7 @@ def _prompt_and_refs(c: AppContext, project: Project, scene: Scene, provider_id:
         drawn, refs = pick_end_references(project, scene, assets, _max_refs(c, provider_id), start)
     else:
         drawn, refs = scene, pick_references(project, scene, assets, _max_refs(c, provider_id))
-    return assets, refs, build_prompt(project, drawn, assets, refs)
+    return assets, refs, build_prompt(project, drawn, assets, refs), drawn
 
 
 def _assets(c: AppContext, project: Project) -> SceneAssets:
@@ -137,6 +139,7 @@ def options(project_id: str, c: AppContext = Depends(ctx)):
         "models": models,
         "qualities": [{"id": q, "label": label} for q, (label, _) in SCENE_QUALITIES.items()],
         "default_model": next((m for m in (DEFAULT_MODEL, "nano_banana_pro_edit") if m in ids), ids[0] if ids else None),
+        "final_model": FINAL_MODEL if FINAL_MODEL in ids else None,
         "mock": c.cfg.mock,
     }
 
@@ -147,10 +150,22 @@ def preview(project_id: str, scene_id: str, provider_id: str = Query(DEFAULT_MOD
     """The exact prompt and references a generation would send (nothing is generated)."""
     project = c.repo.get_project(project_id, with_scenes=False)
     scene = c.repo.get_scene(scene_id)
-    _, refs, prompt = _prompt_and_refs(c, project, scene, provider_id, target)
+    assets, refs, prompt, drawn = _prompt_and_refs(c, project, scene, provider_id, target)
+    pcfg = c.cfg.provider("image", provider_id)
+    drawn_slugs = [s for s in drawn.characters if s in assets.characters]
+    sent = {lab for lab, r in zip(refs.labels, refs.roles) if r == "character"}
+    names = [assets.characters[s][0].name for s in drawn_slugs]
+    text = (scene.end_image_prompt if target == "end" else scene.image_prompt).lower()
     return {"prompt": prompt,
             "references": [{"url": f"/media/{k}", "label": lab, "role": r}
-                           for k, lab, r in zip(refs.keys, refs.labels, refs.roles)]}
+                           for k, lab, r in zip(refs.keys, refs.labels, refs.roles)],
+            "model": pcfg.label, "max_refs": _max_refs(c, provider_id),
+            "characters": names,
+            "characters_without_reference": [n for n in names if n not in sent],
+            "place_sent": "place" in refs.roles,
+            # cast members the scene's own prompt names although they are not ticked for this scene
+            "named_not_ticked": [ch.name for slug, (ch, _) in assets.characters.items()
+                                 if slug not in drawn_slugs and mentions(ch.name, text)]}
 
 
 class Generate(BaseModel):
@@ -231,7 +246,7 @@ async def _generate_one(c: AppContext, project_id: str, scene_id: str, provider_
     try:
         project = c.repo.get_project(project_id, with_scenes=False)
         scene = c.repo.get_scene(scene_id)
-        assets, refs, prompt = _prompt_and_refs(c, project, scene, provider_id, target)
+        assets, refs, prompt, _ = _prompt_and_refs(c, project, scene, provider_id, target)
         if not refs.keys:
             raise GenerationFailed("aucune image de référence : ajoute des images finales aux personnages "
                                    "ou une planche au style")

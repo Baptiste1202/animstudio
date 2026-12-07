@@ -1,0 +1,232 @@
+"""Clips of an episode with the validated voice chain, all local and free:
+our voice (Chatterbox TTS + VC) -> LTX-2.5 around the imposed voice -> MMAudio effects -> mix.
+
+  python scripts/finish_episode.py <project_id> <work_dir> clips [--scenes 1,2] [--res 720p]
+  python scripts/finish_episode.py <project_id> <work_dir> film
+
+work_dir/voix: lignes.json (id, scene, char, text) and choix.json (line id -> wav file name).
+Each clip becomes a new version of the scene (never validated here). film: work_dir/episode.mp4
+(+ _sous_titres.mp4 with burnt-in subtitles and the AI notice).
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+from animstudio.api.animations import _characters, _style, _take_last_frame
+from animstudio.context import build_context
+from animstudio.core import media
+from animstudio.core.schemas import Status, Version
+from animstudio.core.storage import compact_image
+from animstudio.pipeline.animation import video_prompt
+from animstudio.providers import comfy_graphs as cg
+from animstudio.providers.local_comfy import LocalComfyClient, free_comfyui
+
+import base64
+
+SIZES = {"480p": (480, 832), "720p": (704, 1280)}
+LEAD, GAP, TAIL = 0.8, 0.7, 1.2        # silences around the lines, seconds: time to see the reactions
+MAX_EXTRA = 1.5                        # more silence at most, to get closer to the planned duration
+TRIM = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
+
+
+def ffmpeg(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *args], check=True)
+
+
+def seconds(path: Path) -> float:
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                                capture_output=True, text=True).stdout)
+
+
+def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | None = None,
+                name: str = "", tail: float = TAIL) -> tuple[Path, float, list[dict]]:
+    """The scene's lines (or only `ids`) one after the other; returns the track, its length and each
+    line's times."""
+    voix = work / "voix"
+    lines = [x for x in json.loads((voix / "lignes.json").read_text())
+             if x["scene"] == order and (ids is None or x["id"] in ids)]
+    pick = json.loads((voix / "choix.json").read_text())
+    parts, times, t = [], [], LEAD
+    for x in lines:
+        clean = work / "tmp" / f"{x['id']}.wav"
+        ffmpeg("-i", str(voix / pick[x["id"]]), "-af", f"{TRIM},loudnorm=I=-18:TP=-2", "-ar", "44100", "-ac", "1", str(clean))
+        d = seconds(clean)
+        parts.append(clean)
+        times.append({**x, "start": round(t, 3), "end": round(t + d, 3)})
+        t += d + GAP
+    total = t - GAP + tail
+    total += min(MAX_EXTRA, max(0.0, planned_s - total))
+    out = work / "tmp" / f"scene_{order:02d}{name}_voix.wav"
+    inputs, mix = [], []
+    for i, (p, x) in enumerate(zip(parts, times)):
+        inputs += ["-i", str(p)]
+        mix.append(f"[{i}:a]adelay={int(x['start'] * 1000)}:all=1[a{i}]")
+    ffmpeg(*inputs, "-filter_complex", ";".join(mix) + ";" + "".join(f"[a{i}]" for i in range(len(parts)))
+           + f"amix=inputs={len(parts)}:normalize=0,apad,atrim=0:{total:.3f}[m]", "-map", "[m]", "-ar", "44100", "-ac", "2", str(out))
+    return out, total, times
+
+
+async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, res: str, seed: int, full: bool,
+               tag: str, work: Path) -> tuple[Path, Path, float]:
+    """One LTX shot around an imposed voice track: (raw video, padded voice, length)."""
+    frames = cg.ltx_frames(total)
+    while frames / cg.LTX_FPS < total:
+        frames += 8
+    clip_s = frames / cg.LTX_FPS
+    padded = work / "tmp" / f"{tag}_voix_pad.wav"
+    ffmpeg("-i", str(voice), "-af", f"apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(padded))
+    jpg = work / "tmp" / f"{tag}.jpg"
+    compact_image(image, jpg, 1920)
+    w, h = SIZES[res]
+    g = cg.ltx25_i2v(f"{tag}.jpg", prompt, clip_s, w, h, seed, f"animstudio/{tag}")
+    if full:
+        cg.ltx25_full(g)
+    g["50"] = {"class_type": "LoadAudio", "inputs": {"audio": f"{tag}.wav"}}
+    g["51"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["50", 0], "audio_vae": ["3", 0]}}
+    g["53"] = {"class_type": "LTXVFreezeLatent", "inputs": {"latent": ["51", 0]}}   # the voice is kept as is
+    del g["22"]
+    g["23"]["inputs"]["audio_latent"] = g["33"]["inputs"]["audio_latent"] = ["53", 0]
+    files = [{"name": n, "image": base64.b64encode(p.read_bytes()).decode()} for n, p in ((f"{tag}.jpg", jpg), (f"{tag}.wav", padded))]
+    resp = await client.run_and_wait(None, {"workflow": g, "images": files}, timeout_s=5400 if full else 1200)
+    raw = work / "tmp" / f"{tag}_raw.mp4"
+    raw.write_bytes(base64.b64decode(next(e for e in resp["output"]["images"] if e["filename"].endswith(".mp4"))["data"]))
+    return raw, padded, clip_s
+
+
+async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool) -> None:
+    order = scene.order + 1
+    if scene.use_last_image and scene.order > 0:
+        scene = _take_last_frame(c, project.id, scene)
+    pcfg = c.cfg.provider("video", "ltx25_selfhosted")
+    prompt, _ = video_prompt(project, scene, _characters(c, project), _style(c, project), pcfg)
+    if scene.video_prompt_override.strip():
+        prompt = scene.video_prompt_override.strip()
+    # Staging chosen for this computation only (the project's own texts are not changed): a prompt,
+    # or a list of shots {"lines": [ids], "prompt": ..., "image": storage key (default: the scene's),
+    # "tail": seconds after the last line (default TAIL), for an action that ends the shot}
+    chosen = work / "mise_en_scene_choisie.json"
+    staging = json.loads(chosen.read_text()).get(str(order)) if chosen.is_file() else None
+    shots = staging["shots"] if isinstance(staging, dict) else [{"prompt": staging or prompt}]
+    raws, pads, times, t0 = [], [], [], 0.0
+    for i, s in enumerate(shots):
+        name = f"_{i + 1}" if len(shots) > 1 else ""
+        voice, total, lines = voice_track(work, order, 0 if len(shots) > 1 else scene.duration_s, s.get("lines"), name,
+                                         s.get("tail", TAIL))
+        image = c.storage.path(s.get("image") or scene.image_path)
+        raw, padded, clip_s = await shot(c, client, image, s["prompt"], voice, total, res, seed, full,
+                                         f"scene_{order:02d}{name}", work)
+        raws.append(raw), pads.append(padded)
+        times += [{**x, "start": round(x["start"] + t0, 3), "end": round(x["end"] + t0, 3)} for x in lines]
+        t0 += clip_s
+    prompt = " || ".join(s["prompt"] for s in shots)
+    raw, padded, clip_s = raws[0], pads[0], t0
+    if len(shots) > 1:                      # cut between the shots
+        raw, padded = work / "tmp" / f"scene_{order:02d}_raw.mp4", work / "tmp" / f"scene_{order:02d}_voix_pad.wav"
+        n = len(raws)
+        ffmpeg(*sum((["-i", str(r)] for r in raws), []), "-filter_complex",
+               "".join(f"[{i}:v]" for i in range(n)) + f"concat=n={n}:v=1:a=0[v]", "-map", "[v]",
+               "-c:v", "libx264", "-crf", "14", "-preset", "slow", "-pix_fmt", "yuv420p", str(raw))
+        ffmpeg(*sum((["-i", str(p)] for p in pads), []), "-filter_complex",
+               "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]", "-map", "[a]", str(padded))
+    # Sound effects from the image (MMAudio), under the voice
+    free_comfyui(client.url, need_gb=12, wait_s=60)
+    mm = c.storage.path("tmp/mmaudio")
+    mm.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(raw, mm / raw.name)
+    sfx = mm / f"scene_{order:02d}.wav"
+    cache = c.storage.path("cache/mmaudio")
+    cache.mkdir(parents=True, exist_ok=True)
+    text = ", ".join(x for x in (scene.sfx.strip(), scene.ambience.strip()) if x)
+    p = subprocess.run(["docker", "run", "--rm", "--gpus", "all", "-v", f"{cache}:/cache", "-v", f"{mm}:/data",
+                        "animstudio-mmaudio:dev", f"/data/{raw.name}", f"/data/{sfx.name}", "--prompt", text,
+                        "--variant", "large_44k_v2"], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("MMAudio : " + (p.stderr or p.stdout)[-600:])
+    mix = work / "tmp" / f"scene_{order:02d}_mix.wav"
+    ffmpeg("-i", str(padded), "-i", str(sfx), "-filter_complex",
+           "[0:a]atrim=start=0.05,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][key];"
+           "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=-8dB[bg];"
+           "[bg][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[duck];"
+           "[v][duck]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[m]",
+           "-map", "[m]", "-ar", "48000", str(mix))
+    scene = c.repo.get_scene(scene.id)
+    n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)
+    key = f"projects/{project.id}/scenes/{scene.id}/video_v{n}.mp4"
+    ffmpeg("-i", str(raw), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+           "-shortest", str(c.storage.path(key)))
+    scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
+                                  note=f"{res}{' · LTX complet' if full else ''} · voix imposée + bruitages"))
+    scene.video_path, scene.video_status, scene.video_error, scene.video_validated = key, Status.READY, "", False
+    c.repo.save_scene(scene)
+    (work / "tmp" / f"scene_{order:02d}.json").write_text(json.dumps({"clip_s": clip_s, "lines": times}, ensure_ascii=False))
+    print(f"ok scene {order} {clip_s:.1f} s v{n}", flush=True)
+
+
+async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, full: bool) -> None:
+    client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
+    for order in [s.order + 1 for s in c.repo.get_project(pid).scenes]:
+        if only and order not in only:
+            continue
+        project = c.repo.get_project(pid)
+        scene = next(s for s in project.scenes if s.order == order - 1)
+        try:
+            await clip(c, client, project, scene, work, res, seed, full)
+        except Exception as e:                      # noqa: BLE001 - the other scenes go on
+            print(f"ECHEC scene {order}: {e}", flush=True)
+
+
+def ass_time(t: float) -> str:
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+
+
+def film(c, pid: str, work: Path) -> None:
+    project = c.repo.get_project(pid)
+    parts, events, t = [], [], 0.0
+    for s in project.scenes:
+        if not s.video_path:
+            print("absente :", s.order + 1)
+            continue
+        src = c.storage.path(s.video_path)
+        norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
+        ffmpeg("-i", str(src), "-vf", "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=24,format=yuv420p",
+               "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
+        info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
+        for x in info["lines"]:
+            events.append((t + x["start"], t + x["end"] + 0.15, x["text"]))
+        parts.append(norm)
+        t += seconds(norm)
+    lst = work / "tmp" / "film.txt"
+    lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    out = work / "episode.mp4"
+    ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out))
+    head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\n"
+            "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n"
+            "Style: IA,DejaVu Sans,28,&H60FFFFFF,&H60000000,&H00000000,0,1,2,0,9,30,30,40,1\n\n[Events]\n"
+            "Format: Layer, Start, End, Style, Text\n")
+    ass = work / "sous_titres.ass"
+    ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events)
+                   + f"Dialogue: 0,{ass_time(0)},{ass_time(t)},IA,Contenu généré par IA\n", encoding="utf-8")
+    ffmpeg("-i", str(out), "-vf", f"ass={ass}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(work / "episode_sous_titres.mp4"))
+    print("film", round(t, 1), "s")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "film"])
+    ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
+    ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
+    a = ap.parse_args()
+    work = a.work.resolve()
+    (work / "tmp").mkdir(parents=True, exist_ok=True)
+    ctx = build_context()
+    if a.what == "clips":
+        asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full))
+    else:
+        film(ctx, a.project, work)

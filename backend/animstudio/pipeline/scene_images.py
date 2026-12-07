@@ -70,17 +70,31 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     # a character with finished frames gets one more image: their face and the film's style
     per = {slug: per_char + (1 if len(chars) > 1 and any(k in assets.frames for k in keys) else 0)
            for slug, (_, keys) in chars}
+    caps = {slug: min(per[slug], len(keys)) for slug, (_, keys) in chars}
     n_place, n_style = min(MAX_PLACE, len(place)), min(MAX_STYLE, len(board))
-
-    def total() -> int:
-        return sum(min(per[slug], len(keys)) for slug, (_, keys) in chars) + n_place + n_style
-
-    while total() > max_refs and n_style:
-        n_style -= 1
-    while total() > max_refs and n_place:
-        n_place -= 1
-    if total() > max_refs:
-        per = {slug: 1 for slug in per}
+    if sum(caps.values()) + n_place + n_style > max_refs:
+        # Over the model's limit (Qwen: 3): fill the slots by priority. Each character's face, then
+        # one finished frame of the film for those who have one (it carries the art style and the
+        # proportions: without it the model draws in its own style), then the place, then the rest.
+        per, cap_place, cap_style = {slug: 0 for slug in caps}, n_place, n_style
+        n_place = n_style = 0
+        left = max_refs
+        steps = [(slug, 1) for slug in caps] \
+            + [(slug, 2) for slug, (_, keys) in chars if caps[slug] >= 2 and keys[1] in assets.frames] \
+            + [("<place>", 1), ("<style>", 1)]
+        steps += [(slug, n) for n in range(2, max(caps.values(), default=0) + 1) for slug in caps] \
+            + [("<place>", n) for n in range(2, cap_place + 1)] + [("<style>", n) for n in range(2, cap_style + 1)]
+        for who, n in steps:
+            if not left:
+                break
+            if who == "<place>":
+                if n <= cap_place and n_place == n - 1:
+                    n_place, left = n, left - 1
+            elif who == "<style>":
+                if n <= cap_style and n_style == n - 1:
+                    n_style, left = n, left - 1
+            elif n <= caps[who] and per[who] == n - 1:
+                per[who], left = n, left - 1
     refs = References()
     for slug, (char, keys) in chars:
         for k in keys[:per[slug]]:

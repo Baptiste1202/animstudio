@@ -228,6 +228,7 @@ export interface ProviderStatus {
 export interface Settings {
   mock: boolean;
   llm: { model: string; effort: string; fallbacks: string | null };
+  llm_provider: string;
   available_models: string[];
   efforts: string[];
   env_file: string | null;
@@ -299,9 +300,16 @@ export interface StylizeResult {
 export type StoryStep = "analyze" | "bible" | "hooks" | "breakdown";
 
 export interface StoryEstimates {
-  estimate_usd: Record<StoryStep, number>;
+  estimate_usd: Record<StoryStep | "direct", number>;
   model: string;
   mock: boolean;
+}
+
+export interface Direction {
+  remarks: string[];
+  image_prompt: string;
+  animation_prompt: string;
+  camera: string;
 }
 
 export interface StoryResult {
@@ -324,12 +332,19 @@ export interface SceneImageOptions {
   models: ImageModel[];
   qualities: { id: string; label: string }[];
   default_model: string | null;
+  final_model: string | null;
   mock: boolean;
 }
 
 export interface SceneImagePreview {
   prompt: string;
   references: { url: string; label: string; role: "start" | "character" | "place" | "style" }[];
+  model: string;
+  max_refs: number;
+  characters: string[];
+  characters_without_reference: string[];
+  place_sent: boolean;
+  named_not_ticked: string[];
 }
 
 export interface VideoModel {

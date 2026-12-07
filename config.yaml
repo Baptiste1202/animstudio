@@ -14,13 +14,18 @@ server:
   host: 127.0.0.1
   port: 8770
 
-# --- LLM (API Anthropic) ---
+# --- LLM ---
+# Depuis le 30 nov. 2026 : LLM local via Ollama (gratuit). Le menu propose les modèles installés
+# (ollama pull <modèle> pour en ajouter un). provider: anthropic pour revenir à l'API Claude (payante).
 llm:
-  model: claude-sonnet-5-5
-  effort: medium                 # low | medium | high | xhigh | max
+  provider: ollama
+  ollama_url: http://127.0.0.1:11434
+  num_ctx: 32768                 # contexte Ollama (les prompts des modes sont longs)
+  model: mistral-small3.2
+  effort: medium                 # Claude seulement : low | medium | high | xhigh | max
   max_tokens: 16000
-  fallbacks: default             # repli serveur si un modèle refuse (beta) ; null pour désactiver
-  available_models: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]
+  fallbacks: default             # Claude seulement : repli serveur si un modèle refuse (beta)
+  available_models: [claude-sonnet-5-5, claude-opus-5-5, claude-haiku-5-5]   # Claude seulement
   prices_usd_per_mtok:           # prix catalogue (2026-11), servent au suivi des coûts
     claude-sonnet-5-5: { input: 2.00, output: 10.00, cache_read: 0.10 }
     claude-opus-5-5:   { input: 4.00, output: 20.00, cache_read: 0.20 }
@@ -34,12 +39,18 @@ runpod:
   max_parallel_jobs: 2
   request_limit_mb: 9.5          # /run refuse au-delà de 10 Mo
   image_max_side: 1920           # images envoyées en JPEG, côté max (1080x1920 garde la qualité 720p/1080p)
-  gpu_endpoint_id: k2cdl7lkmglt7r   # animstudio-comfyui : session de travail (GPU gardé allumé) depuis l'en-tête
+  gpu_endpoint_id: null          # génération locale : plus de session GPU RunPod (était k2cdl7lkmglt7r)
   gpu_auto_off_min: 15           # la session s'éteint seule après 15 min sans génération
   gpu_session_workers: 2         # machines gardées allumées en session (deux générations en parallèle)
   gpu_usd_per_hour: [1.34, 1.89] # RTX 4090 / 5090 serverless, lu le 17 nov.
 
+# --- ComfyUI local ---
+# Les fournisseurs avec transport: local_comfyui envoient leurs graphes au ComfyUI de ce PC (gratuit).
+comfyui:
+  url: http://127.0.0.1:8188
+
 # --- Fournisseurs ---
+# hidden: true = modèle retiré des menus (gardé pour les anciennes scènes qui le nomment).
 # kind = implémentation ; transport = façon d'envoyer les fichiers (data_uri | tunnel).
 # pricing = tarifs unitaires utilisés pour les estimations (le coût réel vient de output.cost
 # quand RunPod le renvoie, sinon de executionTime x tarif GPU).
@@ -47,22 +58,21 @@ providers:
   video:
     wan22_selfhosted:
       kind: wan22_comfyui
-      label: "Wan 2.2 (ton endpoint)"
-      endpoint_id: null                  # modèles Wan retirés du volume le 17 nov. (endpoint réutilisé pour Qwen et LTX-2.5)
+      label: "Wan 2.2 (local)"
       workflow: workflows/wan22_14b_i2v_fp8.json
-      transport: base64_images           # format worker-comfyui : input.images[{name, image}]
-      pricing: { usd_per_gpu_hour: 1.89 }   # RTX 5090 serverless (relevé IA_farm, 13 nov.)
+      transport: local_comfyui
       params:
         fps: 16
         frames_per_clip: 81              # 4n+1 images à 16 fps = ~5 s
         sizes: { "480p": [480, 832], "720p": [720, 1280] }
-        estimated_exec_s: { "480p": 90, "720p": 240 }
-        estimated_cold_start_s: 340
+        estimated_exec_s: { "480p": 90, "720p": 240 }   # mesuré sur 5090 ; à remesurer sur la 3090
+        estimated_cold_start_s: 60       # chargement des poids depuis le disque local
         # Prompt négatif standard de Wan (sans effet réel en 4 étapes LightX2V, cfg 1, mais requis par le workflow).
         negative: "色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走"
     wan22_public:
       kind: wan22_public
       label: "Wan 2.2 (endpoint public RunPod)"
+      hidden: true
       endpoint_id: wan-2-2-i2v-720
       transport: data_uri
       pricing: { per_clip_usd: { "5": 0.30, "8": 0.48, "10": 0.60, "15": 0.90 } }
@@ -76,16 +86,15 @@ providers:
     # Times measured on an RTX 4090: 49 s for 6 s of video in 480p, 74 s in 720p.
     ltx25_selfhosted:
       kind: ltx25_comfyui
-      label: "LTX-2.5 (ton endpoint, voix et sons)"
-      endpoint_id: k2cdl7lkmglt7r        # animstudio-comfyui, EU-RO-1, volume animstudio-models
-      pricing: { usd_per_gpu_hour: 1.89 }   # RTX 5090 serverless (4090 : 1,34), lu le 17 nov.
+      label: "LTX-2.5 (local, voix et sons)"
+      transport: local_comfyui
       params:
         resolutions: ["480p", "720p"]
         fps: 24
         max_s: 20
         sizes: { "480p": [480, 832], "720p": [704, 1280] }
-        exec_s_per_video_s: { "480p": 8.2, "720p": 12.4 }
-        estimated_cold_start_s: 120
+        exec_s_per_video_s: { "480p": 8.2, "720p": 12.4 }   # mesuré sur 4090 ; à remesurer sur la 3090
+        estimated_cold_start_s: 60
     seedance15_pro:
       kind: seedance
       label: "Seedance 1.5 Pro"
@@ -98,11 +107,13 @@ providers:
         max_s: 12
       deprecated: true                   # annoncé comme retiré bientôt, sans date
       replacement: wan22_selfhosted      # si l'endpoint disparaît
+      hidden: true
 
   image:
     seedream_t2i:
       kind: seedream_t2i
       label: "Seedream 4.0 T2I (fiches personnages)"
+      hidden: true
       endpoint_id: seedream-v4-t2i
       transport: data_uri
       pricing: { usd_per_image: 0.027, flat_up_to_mp: 2.1 }   # mesuré le 15 nov. : 0,027 $ à 0,9 / 1,3 / 2,1 Mpx ; au-delà, estimation au Mpx (la doc montre 0,113 $ pour 4,2 Mpx)
@@ -111,6 +122,7 @@ providers:
     seedream_edit:
       kind: image_edit
       label: "Seedream 4.0 Edit"
+      hidden: true
       endpoint_id: seedream-v4-edit
       transport: data_uri
       pricing: { usd_per_image: 0.027, flat_up_to_mp: 2.1 }
@@ -118,7 +130,7 @@ providers:
       note: "bon rapport qualité/prix ; a accepté une personnalité réelle (Macron, 15 nov.)"
     nano_banana_2_edit:
       kind: image_edit
-      label: "Nano Banana 2 (Google)"
+      label: "Nano Banana 2 (Google, payant)"
       endpoint_id: google-nano-banana-2-edit
       transport: data_uri
       pricing: { per_resolution_usd: { "1k": 0.0875, "2k": 0.13, "4k": 0.175 } }
@@ -126,23 +138,116 @@ providers:
       note: "plus puissant, jusqu'à 4K ; modèle Google : refusera probablement les personnalités réelles"
     nano_banana_pro_edit:
       kind: image_edit
-      label: "Nano Banana Pro (Google, Gemini 3 Pro Image)"
+      label: "Nano Banana Pro (Google, payant)"
       endpoint_id: nano-banana-pro-edit
       transport: data_uri
       pricing: { per_resolution_usd: { "1k": 0.14, "2k": 0.14, "4k": 0.24 } }
       params: { size_mode: resolution, max_refs: 14, safety_param: true, aspect_ratios: ["1:1", "3:2", "2:3", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"] }
       note: "le plus puissant du catalogue ; modèle Google : refusera probablement les personnalités réelles"
-    # Qwen Image Edit 2511, 4 étapes, sur ton endpoint (validé le 17 nov. : ~25 s par image sur 4090).
+    # Qwen Image Edit 2511, 4 étapes, sur le ComfyUI local (validé le 17 nov. : ~25 s par image sur 4090).
     qwen_edit_selfhosted:
       kind: qwen_edit_comfyui
-      label: "Qwen Image Edit 2511 (ton endpoint)"
-      endpoint_id: k2cdl7lkmglt7r        # animstudio-comfyui
-      pricing: { usd_per_gpu_hour: 1.89 }
-      params: { max_refs: 3, max_mp: 1.6, estimated_exec_s: 27, estimated_cold_start_s: 90 }
-      note: "quelques centimes l'image ; 3 images de référence au plus ; personnalités réelles acceptées"
+      label: "Qwen Image Edit 2511 (local)"
+      transport: local_comfyui
+      params: { max_refs: 3, max_mp: 1.6, estimated_exec_s: 27, estimated_cold_start_s: 30 }
+      note: "gratuit ; 3 images de référence au plus ; personnalités réelles acceptées"
+    # FLUX.2 [dev] fp8 sur le ComfyUI local (testé le 17 nov. : plus fidèle aux références que Qwen).
+    # 32 Md de paramètres : ne tient pas en entier dans les 24 Go de la 3090, ComfyUI en garde une partie
+    # en mémoire vive. Avec la LoRA Turbo : 8 étapes au lieu de 20. Licence FLUX.2 [dev] : non commerciale.
+    flux2_local:
+      kind: flux2_comfyui
+      hidden: true      # ~5 min per image, no better than klein 4B (bench of Dec 2026)
+      label: "FLUX.2 dev (local, lent, plus fidèle)"
+      transport: local_comfyui
+      params:
+        max_refs: 4
+        max_mp: 1.6
+        guidance: 4.0
+        steps: 20
+        lora: Flux2TurboComfyv2.safetensors   # null pour la version complète (20 étapes)
+        steps_with_lora: 8
+        estimated_exec_s: 150
+        estimated_cold_start_s: 90
+      note: "gratuit ; 4 images de référence ; quelques minutes par image"
+    # FLUX.2 [klein] 4B distillé (Apache 2.0, usage commercial permis) : 4 Md de paramètres, 4 étapes,
+    # tient entièrement dans la carte avec son encodeur Qwen3 4B. Réglages du modèle ComfyUI officiel.
+    flux2_klein_local:
+      kind: flux2_comfyui
+      label: "FLUX.2 klein 4B (local, essais)"
+      transport: local_comfyui
+      params:
+        variant: klein
+        unet: flux-2-klein-4b.safetensors
+        clip: qwen_3_4b.safetensors
+        model_name: flux2-klein-4b
+        max_refs: 4
+        max_mp: 1.6
+        guidance: 1.0
+        steps: 4
+        estimated_exec_s: 15
+        estimated_cold_start_s: 20
+      note: "gratuit ; 4 images de référence ; quelques secondes par image"
+    # FLUX.2 [klein] 9B distilled, fp8 (FLUX Non-Commercial License: images usable commercially, the model
+    # itself only for non-paid use). Same graph as the 4B, with the Qwen3 8B text encoder.
+    flux2_klein9b_local:
+      kind: flux2_comfyui
+      hidden: true      # more errors than FLUX 3 and a non-commercial license (bench of Dec 2026)
+      label: "FLUX.2 klein 9B (local, licence non commerciale)"
+      transport: local_comfyui
+      params:
+        variant: klein
+        unet: flux-2-klein-9b-fp8.safetensors
+        clip: qwen_3_8b_fp8mixed.safetensors
+        model_name: flux2-klein-9b-fp8
+        max_refs: 4
+        max_mp: 1.6
+        guidance: 1.0
+        steps: 4
+        estimated_exec_s: 25
+        estimated_cold_start_s: 30
+      note: "gratuit ; 4 images de référence ; licence non commerciale"
+    # FLUX 3 Image [klein] distilled, full precision (FLUX Kommunity License: commercial outputs allowed under
+    # US$5M yearly revenue). Settings of the official workflow flux3_klein_bf16_mi2i.
+    flux3_klein_local:
+      kind: flux2_comfyui
+      label: "FLUX 3 klein (local, version finale)"
+      transport: local_comfyui
+      params:
+        variant: flux3
+        unet: flux3-image-klein-bf16.safetensors
+        clip: qwen3vl_4b_bf16.safetensors
+        # rewrites the prompt as the full caption the model expects (the model card asks for it)
+        upsampler: qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors
+        model_name: flux3-klein-bf16
+        max_refs: 10
+        max_mp: 4.0
+        steps: 16
+        alpha: 16.0
+        loras:                     # a character's LoRA, used when it is the only character of the image
+          - { name: "Léna", file: lena_flux3_v1.safetensors, strength: 0.8 }
+        estimated_exec_s: 200
+        estimated_cold_start_s: 60
+      note: "gratuit ; qualité maximale ; 10 images de référence ; 3 à 5 minutes par image"
+    # Qwen Image 2.1 (Qwen Research License: research and evaluation only). Bench only, not in the menus.
+    qwen21_local:
+      kind: qwen21_comfyui
+      hidden: true
+      label: "Qwen Image 2.1 (local, test)"
+      transport: local_comfyui
+      params:
+        unet: qwen_image_2.1_bf16.safetensors
+        clip: qwen3vl_8b_bf16.safetensors
+        model_name: qwen-image-2.1
+        max_refs: 10
+        max_mp: 2.1
+        steps: 40
+        estimated_exec_s: 90
+        estimated_cold_start_s: 60
+      note: "gratuit ; 10 images de référence ; licence recherche et évaluation seulement"
     qwen_image_edit_2511:
       kind: image_edit
-      label: "Qwen Image Edit 2511"
+      label: "Qwen Image Edit 2511 (endpoint public RunPod)"
+      hidden: true
       endpoint_id: qwen-image-edit-2511
       transport: data_uri
       pricing: { usd_per_image: 0.02 }
@@ -153,24 +258,25 @@ providers:
     minimax:
       kind: minimax_tts
       label: "Minimax Speech 02 HD"
+      hidden: true
       endpoint_id: minimax-speech-02-hd
       pricing: { usd_per_1k_chars: 0.05 }
     chatterbox:
       kind: chatterbox_tts
-      label: "Chatterbox multilingue (auto-hébergé)"
-      endpoint_id: null                  # worker à déployer (workers/voice_tools)
-      pricing: { usd_per_gpu_hour: 1.34 }
+      label: "Chatterbox multilingue (local)"
 
   lipsync:
     infinitetalk_public:
       kind: infinitetalk_public
       label: "InfiniteTalk image → vidéo (public)"
+      hidden: true
       endpoint_id: infinitetalk
       transport: data_uri
       pricing: { per_video_usd: { "480p": 0.25, "720p": 0.50 } }
     infinitetalk_dub:
       kind: infinitetalk_hub
       label: "InfiniteTalk doublage vidéo → vidéo (auto-hébergé)"
+      hidden: true                       # worker inutilisable (voir A_LIRE_POUR_L_IA.md, section 5)
       endpoint_id: null                  # créé depuis le Hub juste avant le banc d'essai
       transport: data_uri
       pricing: { usd_per_gpu_hour: 1.34 }
@@ -178,20 +284,18 @@ providers:
   sfx:
     mmaudio:
       kind: mmaudio
-      label: "MMAudio (bruitages)"
-      endpoint_id: null                  # worker à écrire (workers/mmaudio)
-      pricing: { usd_per_gpu_hour: 1.34 }
+      label: "MMAudio (bruitages, local)"
 
   voice_conversion:
-    # Sur ce PC avec Docker (image workers/voice_tools déjà construite) : gratuit, utilisé tant que
-    # l'endpoint RunPod ci-dessous n'est pas créé.
+    # Sur ce PC avec Docker (image workers/voice_tools) : gratuit.
     local_docker:
       kind: voice_tools_docker
-      label: "Conversion de voix sur ce PC (Docker, gratuit)"
+      label: "Conversion de voix (local, Docker)"
       params: { image: "animstudio-voice-tools:dev", gpu: true }
     chatterbox_vc:
       kind: chatterbox_vc
-      label: "Conversion de voix (Demucs + Chatterbox VC)"
+      label: "Conversion de voix (Demucs + Chatterbox VC, RunPod)"
+      hidden: true
       endpoint_id: null                  # à remplir après le déploiement de workers/voice_tools
       pricing: { usd_per_gpu_hour: 0.75 }   # pool AMPERE_24 (L4 / A5000 / 3090), lu le 15 nov.
 

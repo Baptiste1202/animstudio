@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext, build_context
 from animstudio.core.config import env_file_path, save_settings, secret
+from animstudio.llm.ollama import installed_models
 
 router = APIRouter(prefix="/api", tags=["system"])
 
@@ -19,13 +20,23 @@ def health(c: AppContext = Depends(ctx)):
     return {"ok": True, "mock": c.cfg.mock, "llm": c.llm.name}
 
 
+def _llm_models(c: AppContext) -> list[str]:
+    """Ollama: the models installed on this PC (the current one first if it is missing)."""
+    if c.cfg.llm.provider != "ollama":
+        return c.cfg.llm.available_models
+    models = installed_models(c.cfg)
+    return models if c.cfg.llm.model in models else [c.cfg.llm.model, *models]
+
+
 def _settings(c: AppContext) -> dict:
+    local = c.cfg.llm.provider == "ollama"
     env = env_file_path(c.cfg)
     return {
         "mock": c.cfg.mock,
         "llm": {"model": c.cfg.llm.model, "effort": c.cfg.llm.effort, "fallbacks": c.cfg.llm.fallbacks},
-        "available_models": c.cfg.llm.available_models,
-        "efforts": ["low", "medium", "high", "xhigh", "max"],
+        "llm_provider": c.cfg.llm.provider,
+        "available_models": _llm_models(c),
+        "efforts": [] if local else ["low", "medium", "high", "xhigh", "max"],
         "env_file": str(env) if env else None,
         "env_file_found": bool(env and env.is_file()),
         "keys": {name: bool(secret(c.cfg, name)) for name in ("ANTHROPIC_API_KEY", "RUNPOD_API_KEY")},
@@ -49,10 +60,12 @@ class SettingsUpdate(BaseModel):
 def put_settings(body: SettingsUpdate, request: Request, c: AppContext = Depends(ctx)):
     changes: dict = {}
     if body.mock is not None:
-        if body.mock is False and not secret(c.cfg, "ANTHROPIC_API_KEY"):
+        if body.mock is False and c.cfg.llm.provider == "anthropic" and not secret(c.cfg, "ANTHROPIC_API_KEY"):
             raise ValueError("impossible de quitter le mode mock : ANTHROPIC_API_KEY absente du fichier env")
         changes["mock"] = body.mock
     if body.model is not None:
+        if c.cfg.llm.provider == "ollama" and body.model not in installed_models(c.cfg):
+            raise ValueError(f"modèle absent d'Ollama : {body.model} (ollama pull {body.model})")
         changes["llm.model"] = body.model
     if body.effort is not None:
         if body.effort not in ("low", "medium", "high", "xhigh", "max"):

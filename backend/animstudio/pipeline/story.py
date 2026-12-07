@@ -43,7 +43,8 @@ MAX_QUESTIONS = 5
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 # Rough token budget of each call (input, output), for the price shown before clicking.
-TOKENS = {"analyze": (3_000, 1_200), "bible": (3_500, 1_200), "hooks": (4_000, 1_500), "breakdown": (5_000, 9_000)}
+TOKENS = {"analyze": (3_000, 1_200), "bible": (3_500, 1_200), "hooks": (4_000, 1_500), "breakdown": (5_000, 9_000),
+          "direct": (2_000, 700)}
 
 
 def estimate_usd(cfg: AppConfig, step: str) -> float:
@@ -120,6 +121,7 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
         *[f"- {r}" for r in mode.ending.rules],
         "Dialogues :",
         *[f"- {r}" for r in mode.dialogue.rules],
+        *(["Mise en scène (règles souples) :", *[f"- {r}" for r in mode.staging.rules]] if mode.staging.rules else []),
         "",
         "## Casting (identifiants entre crochets, à reprendre tels quels)",
     ]
@@ -444,7 +446,7 @@ def breakdown_task(ctx: StoryContext) -> str:
 - `characters` ne contient que des identifiants du casting ; `location` reprend le nom exact d'un lieu de la bible.
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
   référence sont fournies au modèle). Pas de texte dans l'image.
-- Le prompt d'animation décrit seulement le mouvement et la caméra.
+- Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
 - Caméra : évite l'enchaînement de plans fixes à hauteur de taille. Varie les valeurs de plan (large,
   moyen, rapproché, gros plan, plongée, contre-plongée) et fais bouger la caméra : au plus un tiers
   de plans fixes. Les mouvements suivent l'action : travelling qui suit un personnage qui marche
@@ -555,11 +557,11 @@ def _mock_breakdown(ctx: StoryContext) -> BreakdownOut:
 
 
 def _video_defaults(cfg: AppConfig, talking: bool) -> dict:
-    """Talking scenes default to Seedance native voice (the author's choice after the voice
-    bench); silent ones to the self-hosted Wan 2.2. Editable per scene at step 5."""
-    video = cfg.providers.get("video", {})
+    """LTX-2.5 (voice and sounds with the video, validated 17 Nov 2026) when it is set up, else
+    Seedance native voice for talking scenes, else Wan 2.2. Editable per scene at step 5."""
+    video = {pid: p for pid, p in cfg.providers.get("video", {}).items() if not p.hidden}
     ltx = video.get("ltx25_selfhosted")
-    if ltx is not None and ltx.endpoint_id:       # validated 17 Nov 2026: voice and sounds, a few cents
+    if ltx is not None and (ltx.endpoint_id or ltx.transport == "local_comfyui"):
         return {"video_provider": "ltx25_selfhosted", "voice_method": "native", "lipsync_method": "native"}
     if talking and "seedance15_pro" in video:
         return {"video_provider": "seedance15_pro", "voice_method": "native", "lipsync_method": "native"}
@@ -588,3 +590,62 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig) -> tuple[list[S
         ))
     hashtags = [h.strip().lstrip("#") for h in out.hashtags if h.strip()]
     return scenes, out.caption.strip(), hashtags
+
+
+# --- scene edited by hand: prompts follow its characters ------------------------------------------
+
+def mentions(name: str, text: str) -> bool:
+    """The text names this character: full name, or first name alone when distinctive (Léna, not "Le")."""
+    text = text.lower()
+    first = name.split()[0].lower()
+    return name.lower() in text or (len(first) >= 4 and re.search(rf"\b{re.escape(first)}\b", text) is not None)
+
+
+class ScenePromptsOut(BaseModel):
+    image_prompt: str = Field(description="Image de départ, en anglais ; vide si elle l'était")
+    end_image_prompt: str = Field(description="Image de fin, en anglais ; vide si elle l'était")
+    animation_prompt: str = Field(description="Animation, en anglais ; se termine par 'no background music'")
+
+
+PROMPTS_SYSTEM = ("Tu réécris les prompts (en anglais) d'une scène de film d'animation après que l'auteur a changé "
+                  "les personnages présents à l'image. Tu changes le moins de choses possible.")
+
+
+def adapt_scene_prompts(llm: LLMClient, project_id: str, prompts: dict[str, str], present: list[str],
+                        removed: list[str], added: list[str], descriptions: dict[str, str]) -> dict[str, str]:
+    """prompts: image_prompt / end_image_prompt / animation_prompt. Characters are given by name.
+    Returns the three prompts rewritten so that the removed characters are no longer in the frame and
+    the added ones are."""
+    lines = [f"Personnages désormais à l'image : {', '.join(present) or 'aucun'}."]
+    if removed:
+        lines.append(f"Retirés de l'image par l'auteur : {', '.join(removed)}. Ils ne doivent plus apparaître ni être "
+                     "nommés dans aucun prompt ; ne les remplace par personne, recadre si besoin sur ce qui reste.")
+    if added:
+        lines.append("Ajoutés par l'auteur, à nommer et placer de façon cohérente dans l'image : "
+                     + "; ".join(f"{n} ({descriptions.get(n, '')})" for n in added) + ".")
+    lines.append("Garde tout le reste (cadrage, décor, lumière, action, mouvements de caméra). Un prompt vide reste vide. "
+                 "Le prompt d'animation se termine par 'no background music'.")
+    user = "\n".join(lines) + "\n\nPrompts actuels :\n" + "\n".join(f"{k}: {v or '(vide)'}" for k, v in prompts.items())
+
+    def check(out: ScenePromptsOut) -> list[str]:
+        problems = []
+        for key in prompts:
+            new = getattr(out, key).strip()
+            if bool(new) != bool(prompts[key].strip()):
+                problems.append(f"{key} doit rester {'vide' if not prompts[key].strip() else 'rempli'}")
+            problems += [f"{key} nomme encore {n}" for n in removed if mentions(n, new)]
+        if out.animation_prompt.strip() and "no background music" not in out.animation_prompt.lower():
+            problems.append("animation_prompt doit se terminer par 'no background music'")
+        return problems
+
+    def mock() -> ScenePromptsOut:
+        def strip(text: str) -> str:
+            for n in removed:
+                for w in (n, n.split()[0]):
+                    text = re.sub(rf"\b{re.escape(w)}\b", "", text, flags=re.IGNORECASE)
+            return re.sub(r"\s{2,}", " ", text).strip()
+        return ScenePromptsOut(**{k: strip(v) for k, v in prompts.items()})
+
+    out = llm.structured(output_model=ScenePromptsOut, system=PROMPTS_SYSTEM, user=user, purpose="scene_prompts",
+                         project_id=project_id, check=check, mock_answer=mock)
+    return {k: getattr(out, k).strip() for k in prompts}

@@ -1,11 +1,10 @@
-// Scenario agent screens: analysis (step 1), clarifications (2), bible (3), hook and breakdown (4).
+// Scenario agent screens: analysis (step 1), clarifications (2), bible (3), hook and breakdown (4);
+// the scenes themselves are edited in the scene workshop (StepScenes).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import DialogueLines from "../components/DialogueLines";
 import { useEffect, useState } from "react";
-import SceneActions from "../components/SceneActions";
 import { Link } from "react-router-dom";
 import { api, ApiError, usd } from "../api";
-import type { Bible, Character, HookVariant, Project, Scene, StoryStep } from "../types";
+import type { Bible, Character, HookVariant, Project, StoryStep } from "../types";
 
 const STEP_LABELS: Record<StoryStep, string> = {
   analyze: "Analyser le scénario",
@@ -15,7 +14,6 @@ const STEP_LABELS: Record<StoryStep, string> = {
 };
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function useCharacters() {
   const q = useQuery({ queryKey: ["characters"], queryFn: api.characters });
@@ -297,7 +295,7 @@ function CastReferences({ project, library }: { project: Project; library: Map<s
 
 // --- step 4 -------------------------------------------------------------------------------
 
-export function StepBreakdown({ project }: { project: Project }) {
+export function StepBreakdown({ project, openScene }: { project: Project; openScene: (sceneId: string) => void }) {
   const qc = useQueryClient();
   const library = useCharacters();
   const choose = useMutation({
@@ -339,11 +337,28 @@ export function StepBreakdown({ project }: { project: Project }) {
                      disabled={!project.hook.chosen} primary={project.scenes.length === 0} />
         </div>
         {!project.hook.chosen && <p className="muted">Choisis d'abord une accroche.</p>}
-        <p className="muted">Chaque personnage du casting a au moins une scène. Les scènes parlées partent sur Seedance
-          (voix native), les scènes muettes sur Wan 2.2 : tu pourras changer à l'étape 5.</p>
+        <p className="muted">Chaque personnage du casting a au moins une scène. Chaque scène se travaille ensuite dans
+          l'atelier (étape Scènes) : plan, personnages, image, animation et voix au même endroit.</p>
       </div>
 
-      {project.scenes.map((s) => <SceneEditor key={s.id} project={project} scene={s} library={library} />)}
+      {project.scenes.length > 0 && (
+        <div className="card">
+          <table>
+            <thead><tr><th>Scène</th><th>Ce qui se passe</th><th>Personnages</th><th className="num">Durée</th><th /></tr></thead>
+            <tbody>
+              {project.scenes.map((s) => (
+                <tr key={s.id} className="clickable" onClick={() => openScene(s.id)}>
+                  <td>{s.is_hook ? "Accroche" : s.order + 1}{s.validated ? " ✓" : ""}</td>
+                  <td>{s.summary}</td>
+                  <td>{s.characters.map((c) => name(c)).join(", ") || "—"}</td>
+                  <td className="num">{s.duration_s} s</td>
+                  <td><button onClick={(e) => { e.stopPropagation(); openScene(s.id); }}>Ouvrir</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {project.scenes.length > 0 && <CaptionCard project={project} />}
     </div>
   );
@@ -396,93 +411,6 @@ function HookCard({ project, variant, chosen, onChoose, name }: {
         </div>
       )}
       {save.error && <p className="error">{save.error.message}</p>}
-    </div>
-  );
-}
-
-type SceneDraft = Pick<Scene, "summary" | "location" | "characters" | "duration_s" | "image_prompt" |
-  "animation_prompt" | "camera" | "dialogues" | "sfx" | "ambience" | "use_last_image" | "end_image_prompt">;
-
-const draftOf = (s: Scene): SceneDraft => ({
-  summary: s.summary, location: s.location, characters: s.characters, duration_s: s.duration_s,
-  image_prompt: s.image_prompt, animation_prompt: s.animation_prompt, camera: s.camera, dialogues: s.dialogues, sfx: s.sfx,
-  ambience: s.ambience, use_last_image: s.use_last_image, end_image_prompt: s.end_image_prompt,
-});
-
-function SceneEditor({ project, scene, library }: { project: Project; scene: Scene; library: Map<string, Character> }) {
-  const qc = useQueryClient();
-  const [d, setD] = useState<SceneDraft>(draftOf(scene));
-  useEffect(() => setD(draftOf(scene)), [scene]);
-  const dirty = JSON.stringify(d) !== JSON.stringify(draftOf(scene));
-  const set = (p: Project) => qc.setQueryData(["project", project.id], p);
-  const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, scene.id, changes), onSuccess: set });
-  const castName = (slug: string) => library.get(slug)?.name ?? slug;
-
-  return (
-    <div className={`card stack ${scene.validated ? "validated" : ""}`}>
-      <div className="row">
-        <strong>{scene.is_hook ? "Accroche" : `Scène ${scene.order + 1}`}</strong>
-        <span className="muted">{clock(scene.start_s)} → {clock(scene.start_s + scene.duration_s)}</span>
-        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>durée (s)
-          <input type="number" min={1} max={30} step={0.5} style={{ width: 80 }} value={d.duration_s}
-                 onChange={(e) => setD({ ...d, duration_s: Number(e.target.value) })} />
-        </label>
-        {!scene.is_hook && (
-          <label className="check" title="La scène démarre sur la dernière image de la vidéo précédente : plan continu, pas d'image à générer">
-            <input type="checkbox" checked={d.use_last_image}
-                   onChange={(e) => setD({ ...d, use_last_image: e.target.checked })} />Enchaînée sur la précédente</label>
-        )}
-        <span className="spacer" />
-        <label className="check"><input type="checkbox" checked={scene.validated} disabled={dirty}
-          onChange={(e) => save.mutate({ validated: e.target.checked })} />Validée</label>
-        <SceneActions project={project} scene={scene} />
-      </div>
-      <textarea className="short" value={d.summary} onChange={(e) => setD({ ...d, summary: e.target.value })} />
-      <div className="row">
-        <label className="field" style={{ minWidth: 200 }}>Lieu
-          <select value={d.location} onChange={(e) => setD({ ...d, location: e.target.value })}>
-            <option value="">—</option>
-            {project.bible.locations.map((l) => <option key={l.name} value={l.name}>{l.name}</option>)}
-            {d.location && !project.bible.locations.some((l) => l.name === d.location) && <option value={d.location}>{d.location}</option>}
-          </select>
-        </label>
-        <span className="muted">Personnages :</span>
-        {project.cast.map((m) => (
-          <label key={m.slug} className="check">
-            <input type="checkbox" checked={d.characters.includes(m.slug)}
-                   onChange={(e) => setD({ ...d, characters: e.target.checked ? [...d.characters, m.slug]
-                     : d.characters.filter((c) => c !== m.slug) })} />{castName(m.slug)}
-          </label>
-        ))}
-      </div>
-      <details open={dirty || undefined}>
-        <summary className="muted">Prompts, caméra, dialogues, sons</summary>
-        <div className="stack" style={{ marginTop: 8 }}>
-          {d.use_last_image && !scene.is_hook
-            ? <p className="muted">Image de départ : la dernière image de la vidéo de la scène {scene.order} (gratuit).</p>
-            : <label className="field">Image de départ (anglais)
-                <textarea className="short" value={d.image_prompt} onChange={(e) => setD({ ...d, image_prompt: e.target.value })} /></label>}
-          <label className="field">Image de fin, optionnelle (anglais) : le cadrage où la caméra doit arriver
-            <textarea className="short" value={d.end_image_prompt} placeholder="vide : pas d'image de fin"
-                      onChange={(e) => setD({ ...d, end_image_prompt: e.target.value })} /></label>
-          <label className="field">Animation (anglais)
-            <textarea className="short" value={d.animation_prompt} onChange={(e) => setD({ ...d, animation_prompt: e.target.value })} /></label>
-          <div className="form-grid">
-            <label className="field">Caméra<input value={d.camera} onChange={(e) => setD({ ...d, camera: e.target.value })} /></label>
-            <label className="field">Bruitages ponctuels (anglais)<input value={d.sfx} onChange={(e) => setD({ ...d, sfx: e.target.value })} /></label>
-            <label className="field">Ambiance continue (anglais)<input value={d.ambience} placeholder="celle du lieu"
-              onChange={(e) => setD({ ...d, ambience: e.target.value })} /></label>
-          </div>
-        </div>
-      </details>
-      <DialogueLines project={project} lines={d.dialogues} visible={d.characters} duration={d.duration_s} name={castName}
-                     onChange={(dialogues) => setD({ ...d, dialogues })} />
-      <div className="row">
-        <span className="spacer" />
-        {dirty && <button onClick={() => setD(draftOf(scene))}>Annuler</button>}
-        <button className="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate({ ...d })}>Enregistrer</button>
-        {save.error && <span className="error">{save.error.message}</span>}
-      </div>
     </div>
   );
 }

@@ -9,7 +9,7 @@ from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene
-from animstudio.pipeline.story import script_hash
+from animstudio.pipeline.story import adapt_scene_prompts, mentions, script_hash
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -220,16 +220,49 @@ def insert_scene(project_id: str, body: SceneInsert, c: AppContext = Depends(ctx
     return get_project(project_id, c)
 
 
+PROMPT_FIELDS = ("image_prompt", "end_image_prompt", "animation_prompt")
+
+
+def _cast_names(c: AppContext, project: Project) -> dict[str, tuple[str, str]]:
+    """slug -> (name, short look) of the project's cast, as frozen in the project."""
+    out = {}
+    for m in project.cast:
+        ch = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
+        out[m.slug] = (ch.name, ", ".join(x for x in (ch.description, ch.outfit) if x)[:300])
+    return out
+
+
+def _follow_characters(c: AppContext, project_id: str, scene: Scene, changes: dict) -> None:
+    """Saved from the Découpage: the prompts must agree with the characters ticked. Rewrite them (local
+    LLM) when they name a cast member who is not ticked (removed now or earlier), or when a character
+    was just ticked and no prompt names them."""
+    before, after = scene.characters, changes["characters"]
+    cast = _cast_names(c, c.repo.get_project(project_id, with_scenes=False))
+    removed_slugs = [s for s in cast if s not in after]
+    added_slugs = [s for s in after if s not in before]
+    name = lambda s: cast.get(s, (s, ""))[0]   # noqa: E731
+    prompts = {k: changes.get(k, getattr(scene, k)) for k in PROMPT_FIELDS}
+    removed = [name(s) for s in removed_slugs if any(mentions(name(s), v) for v in prompts.values())]
+    added = [name(s) for s in added_slugs if not any(mentions(name(s), v) for v in prompts.values())]
+    if not removed and not added:
+        return                                 # the prompts already agree with the new characters
+    changes.update(adapt_scene_prompts(c.llm, project_id, prompts, [name(s) for s in after], removed, added,
+                                       {cast[s][0]: cast[s][1] for s in added_slugs if s in cast}))
+
+
 @router.patch("/{project_id}/scenes/{scene_id}")
 def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = Depends(ctx)):
     scene = c.repo.get_scene(scene_id)
     if scene.project_id != project_id:
         raise CatalogError("cette scène n'appartient pas à ce projet")
+    follow = changes.pop("follow_characters", False)   # Découpage: rewrite the prompts if the cast changed
     unknown = set(changes) - SCENE_EDITABLE
     if unknown:
         raise CatalogError(f"champs non modifiables : {', '.join(sorted(unknown))}")
     if "video_provider" in changes and changes["video_provider"] not in c.cfg.providers.get("video", {}):
         raise CatalogError(f"modèle vidéo inconnu : {changes['video_provider']}")
+    if follow and "characters" in changes:
+        _follow_characters(c, project_id, scene, changes)
     c.repo.save_scene(Scene.model_validate({**scene.model_dump(), **changes}))
     c.repo.renumber(project_id)          # durations changed -> timecodes
     return get_project(project_id, c)

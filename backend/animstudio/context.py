@@ -43,6 +43,10 @@ def build_context(cfg: AppConfig | None = None) -> AppContext:
     costs = CostLog(sessions)
     if cfg.mock:
         llm: LLMClient = MockLLM()
+    elif cfg.llm.provider == "ollama":
+        from animstudio.llm.ollama import OllamaClient
+
+        llm = OllamaClient(cfg, costs)
     else:
         key = secret(cfg, "ANTHROPIC_API_KEY")
         if not key:

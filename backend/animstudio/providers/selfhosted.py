@@ -32,7 +32,19 @@ from animstudio.providers.base import (
     VideoCapabilities,
     VideoRequest,
 )
+from animstudio.providers.local_comfy import LocalComfyClient
 from animstudio.providers.runpod_client import RunpodClient
+
+LOCAL_COMFYUI = "local_comfyui"
+
+
+def make_client(cfg: ProviderConfig, runpod_key: str | None, app_cfg: AppConfig, transport=None):
+    """ComfyUI on this PC (free) when the provider says so, else our RunPod endpoint."""
+    if cfg.transport == LOCAL_COMFYUI:
+        ollama = app_cfg.llm.ollama_url if app_cfg.llm.provider == "ollama" else None
+        return LocalComfyClient(app_cfg.comfyui.url, transport, ollama)
+    rp = app_cfg.runpod
+    return RunpodClient(runpod_key or "", rp.api_base, rp.poll_interval_s, rp.request_limit_mb, transport)
 
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 VIDEO_EXTS = (".mp4", ".webm", ".mov")
@@ -63,8 +75,7 @@ class Wan22ComfyUI:
                  runpod_key: str, app_cfg: AppConfig, transport=None):
         self.id, self.category, self.cfg, self.storage, self.app_cfg = provider_id, category, cfg, storage, app_cfg
         self.label = cfg.label
-        rp = app_cfg.runpod
-        self.client = RunpodClient(runpod_key, rp.api_base, rp.poll_interval_s, rp.request_limit_mb, transport)
+        self.client = make_client(cfg, runpod_key, app_cfg, transport)
         if not cfg.workflow:
             raise GenerationFailed(f"{cfg.label} : workflow absent de config.yaml")
         self.workflow = json.loads((app_cfg.root / cfg.workflow).read_text(encoding="utf-8"))
@@ -154,8 +165,7 @@ class ComfyEndpoint:
                  runpod_key: str, app_cfg: AppConfig, transport=None):
         self.id, self.category, self.cfg, self.storage, self.app_cfg = provider_id, category, cfg, storage, app_cfg
         self.label = cfg.label
-        rp = app_cfg.runpod
-        self.client = RunpodClient(runpod_key, rp.api_base, rp.poll_interval_s, rp.request_limit_mb, transport)
+        self.client = make_client(cfg, runpod_key, app_cfg, transport)
 
     async def health(self) -> ProviderStatus:
         return ProviderStatus(id=self.id, category=self.category, label=self.label, available=True)
@@ -229,6 +239,82 @@ class QwenEditComfyUI(ComfyEndpoint):
                                       "delay_ms": resp.get("delayTime"), "seed": seed})
 
 
+def character_loras(loras: list[dict], prompt: str) -> list[tuple[str, float]]:
+    """A character's LoRA, only when it is the one character drawn: with several, its features leak onto
+    the others (Dec 2026: Léna's moles on La Cliente's face). See build_prompt's "Reference images" sentence."""
+    m = re.search(r"Reference images: (.*?)\. Draw each", prompt)
+    if not m or ";" in m.group(1):
+        return []
+    return [(x["file"], x.get("strength", 1.0)) for x in loras if m.group(1).endswith(f" {x['name']}")]
+
+
+class Flux2ComfyUI(QwenEditComfyUI):
+    """FLUX on ComfyUI: FLUX.2 [dev] (32B, slow), FLUX.2 [klein] (4B or 9B distilled, fast) or FLUX 3 Image
+    [klein] (variant "flux3")."""
+
+    async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
+                       size: tuple[int, int] = (720, 1280), seed: int = -1,
+                       negative_prompt: str = "") -> GenerationResult:
+        prm = self.cfg.params
+        started = time.monotonic()
+        tag = uuid.uuid4().hex[:10]
+        refs = (references or [])[: prm.get("max_refs", 4)]
+        names = [f"animstudio_{tag}_{i}.jpg" for i in range(len(refs))]
+        width, height = self._size(size)
+        seed = seed if seed >= 0 else random.randint(1, 2**31 - 1)
+        lora = prm.get("lora")
+        steps = prm.get("steps_with_lora", 8) if lora else prm.get("steps", 20)
+        variant = prm.get("variant", "dev")
+        if variant == "flux3":
+            graph = comfy_graphs.flux3_edit(names, prompt, width, height, seed, f"animstudio/{tag}", steps=steps,
+                                            alpha=prm.get("alpha", 16.0),
+                                            unet=prm.get("unet", comfy_graphs.FLUX3_UNET),
+                                            clip=prm.get("clip", comfy_graphs.FLUX3_CLIP),
+                                            upsampler=prm.get("upsampler"),
+                                            loras=character_loras(prm.get("loras", []), prompt))
+        else:
+            graph = comfy_graphs.flux2_edit(names, prompt, width, height, seed, f"animstudio/{tag}", steps=steps,
+                                            guidance=prm.get("guidance", 4.0), lora=lora, variant=variant,
+                                            unet=prm.get("unet", comfy_graphs.FLUX2_UNET),
+                                            clip=prm.get("clip", comfy_graphs.FLUX2_CLIP))
+        resp, cost = await self._run(graph, list(zip(names, refs)))
+        self._save(resp.get("output"), dest_key, (".png", ".jpg", ".jpeg", ".webp"))
+        return GenerationResult(key=dest_key, cost_usd=round(cost, 6), estimated=True, provider=self.id,
+                                model=prm.get("model_name", "flux2-dev-fp8") + ("+turbo" if lora else ""),
+                                request_id=resp.get("id", ""),
+                                units=1, unit_label="image", seconds=round(time.monotonic() - started, 1),
+                                meta={"size": [width, height], "steps": steps, "seed": seed,
+                                      "execution_ms": resp.get("executionTime"),
+                                      "rewritten_prompt": "\n".join((resp.get("output") or {}).get("texts", []))})
+
+
+class Qwen21ComfyUI(QwenEditComfyUI):
+    """Qwen Image 2.1 on ComfyUI: up to 10 references."""
+
+    async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
+                       size: tuple[int, int] = (720, 1280), seed: int = -1,
+                       negative_prompt: str = "") -> GenerationResult:
+        prm = self.cfg.params
+        started = time.monotonic()
+        tag = uuid.uuid4().hex[:10]
+        refs = (references or [])[: prm.get("max_refs", 10)]
+        names = [f"animstudio_{tag}_{i}.jpg" for i in range(len(refs))]
+        width, height = self._size(size)
+        seed = seed if seed >= 0 else random.randint(1, 2**31 - 1)
+        steps = prm.get("steps", 40)
+        graph = comfy_graphs.qwen21_edit(names, prompt, width, height, seed, f"animstudio/{tag}", steps=steps,
+                                         unet=prm.get("unet", comfy_graphs.QWEN21_UNET),
+                                         clip=prm.get("clip", comfy_graphs.QWEN21_CLIP), enhancer=prm.get("enhancer"))
+        resp, cost = await self._run(graph, list(zip(names, refs)))
+        self._save(resp.get("output"), dest_key, (".png", ".jpg", ".jpeg", ".webp"))
+        return GenerationResult(key=dest_key, cost_usd=round(cost, 6), estimated=True, provider=self.id,
+                                model=prm.get("model_name", "qwen-image-2.1"), request_id=resp.get("id", ""), units=1,
+                                unit_label="image", seconds=round(time.monotonic() - started, 1),
+                                meta={"size": [width, height], "steps": steps, "seed": seed,
+                                      "execution_ms": resp.get("executionTime"),
+                                      "rewritten_prompt": "\n".join((resp.get("output") or {}).get("texts", []))})
+
+
 class LTX25ComfyUI(ComfyEndpoint):
     """LTX-2.5 distilled on our endpoint: image to video with the voice, lips and sounds in one pass."""
 
@@ -265,8 +351,7 @@ class VoiceToolsVC:
                  runpod_key: str, app_cfg: AppConfig, transport=None):
         self.id, self.category, self.cfg, self.storage = provider_id, category, cfg, storage
         self.label = cfg.label
-        rp = app_cfg.runpod
-        self.client = RunpodClient(runpod_key, rp.api_base, rp.poll_interval_s, rp.request_limit_mb, transport)
+        self.client = make_client(cfg, runpod_key, app_cfg, transport)
 
     async def health(self) -> ProviderStatus:
         return ProviderStatus(id=self.id, category=self.category, label=self.label, available=True)

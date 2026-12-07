@@ -3,13 +3,23 @@ import pytest
 from tests.conftest import needs_ffmpeg
 
 
-def test_health_and_settings(client):
+def test_health_and_settings(client, monkeypatch):
+    monkeypatch.setattr("animstudio.api.system.installed_models", lambda cfg: ["mistral-small3.2", "qwen3:14b"])
     assert client.get("/api/health").json() == {"ok": True, "mock": True, "llm": "mock"}
     s = client.get("/api/settings").json()
-    assert s["mock"] is True and s["llm"]["model"] == "claude-sonnet-5-5"
+    assert s["mock"] is True and s["llm"]["model"] == "mistral-small3.2" and s["llm_provider"] == "ollama"
+    assert s["available_models"] == ["mistral-small3.2", "qwen3:14b"] and s["efforts"] == []   # local: no effort
     assert s["keys"] == {"ANTHROPIC_API_KEY": False, "RUNPOD_API_KEY": False}
-    r = client.put("/api/settings", json={"model": "claude-haiku-5-5", "effort": "low"})
-    assert r.status_code == 200 and r.json()["llm"] == {"model": "claude-haiku-5-5", "effort": "low", "fallbacks": "default"}
+    r = client.put("/api/settings", json={"model": "qwen3:14b"})
+    assert r.status_code == 200 and r.json()["llm"]["model"] == "qwen3:14b"
+    r = client.put("/api/settings", json={"model": "llama-absent"})  # not pulled in Ollama
+    assert r.status_code == 400 and "ollama pull" in r.json()["detail"]
+    r = client.put("/api/settings", json={"mock": False})          # local LLM: no API key needed
+    assert r.status_code == 200 and client.get("/api/health").json() == {"ok": True, "mock": False, "llm": "ollama"}
+
+
+def test_leaving_mock_with_claude_needs_its_key(client, context):
+    context.cfg.llm.provider = "anthropic"
     r = client.put("/api/settings", json={"mock": False})          # no key -> refused, stays in mock
     assert r.status_code == 400 and "ANTHROPIC_API_KEY" in r.json()["detail"]
     assert client.get("/api/health").json()["mock"] is True
@@ -18,7 +28,8 @@ def test_health_and_settings(client):
 def test_providers_listed(client):
     items = client.get("/api/providers").json()
     ids = {i["id"] for i in items}
-    assert {"wan22_selfhosted", "wan22_public", "seedance15_pro", "infinitetalk_dub", "mmaudio"} <= ids
+    assert {"wan22_selfhosted", "ltx25_selfhosted", "qwen_edit_selfhosted", "nano_banana_pro_edit", "mmaudio"} <= ids
+    assert not ids & {"wan22_public", "seedance15_pro", "seedream_edit", "minimax", "infinitetalk_dub"}   # paid: hidden
 
 
 def test_project_crud_and_validation(client):
@@ -158,7 +169,7 @@ def test_source_vs_final_images(client):
 def test_stylize_in_mock_mode(client, context):
     views = client.get("/api/characters/sheet-views").json()
     assert {v["id"] for v in views["views"]} == {"turnaround", "portrait", "expressions"}
-    assert views["estimate_usd"] == pytest.approx(0.027 * 2560 * 1440 / 1e6, abs=1e-3) and views["mock"] is True
+    assert views["default_model"] == "qwen_edit_selfhosted" and views["estimate_usd"] == 0 and views["mock"] is True
     client.post("/api/characters", json={"name": "Emmanuel Macron", "outfit": "costume sombre"})
     assert client.post("/api/characters/emmanuel-macron/stylize",
                        json={"style_id": "peinture_arcane"}).status_code == 400          # no image yet
@@ -184,10 +195,12 @@ def test_stylize_in_mock_mode(client, context):
 def test_sheet_views_list_models_and_qualities(client):
     v = client.get("/api/characters/sheet-views").json()
     ids = [m["id"] for m in v["models"]]
-    assert ids == ["seedream_edit", "nano_banana_2_edit", "nano_banana_pro_edit", "qwen_edit_selfhosted", "qwen_image_edit_2511"]
+    assert ids == ["nano_banana_2_edit", "nano_banana_pro_edit", "qwen_edit_selfhosted", "flux2_klein_local", "flux3_klein_local"]   # paid ones hidden but Nano Banana
     pro = next(m for m in v["models"] if m["id"] == "nano_banana_pro_edit")
     assert pro["estimate_usd"] == {"2k": 0.14, "4k": 0.24} and "Google" in pro["label"]
-    assert v["default_model"] == "seedream_edit" and [q["id"] for q in v["qualities"]] == ["2k", "4k"]
+    qwen = next(m for m in v["models"] if m["id"] == "qwen_edit_selfhosted")
+    assert qwen["estimate_usd"] == {"2k": 0, "4k": 0}                                       # local: free
+    assert v["default_model"] == "qwen_edit_selfhosted" and [q["id"] for q in v["qualities"]] == ["2k", "4k"]
 
 
 @needs_ffmpeg
@@ -196,8 +209,8 @@ def test_stylize_with_chosen_model(client, context):
     client.post("/api/characters/lena/images", files=[("files", ("l.jpg", b"L", "image/jpeg"))])
     r = client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane", "provider_id": "nano_banana_2_edit",
                                                          "quality": "4k"}).json()
-    assert r["model"] == "Nano Banana 2 (Google)" and r["quality"] == "4k"
-    assert "Nano Banana 2 (Google) 4k" in context.costs.entries()[-1].note
+    assert r["model"] == "Nano Banana 2 (Google, payant)" and r["quality"] == "4k"
+    assert "Nano Banana 2 (Google, payant) 4k" in context.costs.entries()[-1].note
     assert client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane",
                                                              "provider_id": "seedream_t2i"}).status_code == 400
     assert client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane",

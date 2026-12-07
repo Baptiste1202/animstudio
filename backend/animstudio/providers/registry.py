@@ -11,7 +11,7 @@ from animstudio.core.config import AppConfig, ProviderConfig
 from animstudio.core.storage import LocalStorage
 from animstudio.core.costs import CostLog
 from animstudio.core.schemas import CostEntry
-from animstudio.providers import local, mock, public, selfhosted
+from animstudio.providers import local, local_comfy, mock, public, selfhosted
 from animstudio.providers.base import GenerationResult, ProviderStatus, ProviderUnavailable
 
 MOCKS = {
@@ -36,6 +36,8 @@ REAL: dict[str, type] = {
     "voice_tools_docker": local.LocalVoiceTools,
     "wan22_comfyui": selfhosted.Wan22ComfyUI,
     "qwen_edit_comfyui": selfhosted.QwenEditComfyUI,
+    "flux2_comfyui": selfhosted.Flux2ComfyUI,
+    "qwen21_comfyui": selfhosted.Qwen21ComfyUI,
     "ltx25_comfyui": selfhosted.LTX25ComfyUI,
 }
 
@@ -48,10 +50,14 @@ class ProviderRegistry:
         self._cache: dict[tuple[str, str], object] = {}
 
     def configs(self) -> list[tuple[str, str, ProviderConfig]]:
-        return [(cat, pid, p) for cat, items in self.cfg.providers.items() for pid, p in items.items()]
+        """The providers offered in the UI (hidden ones are left out)."""
+        return [(cat, pid, p) for cat, items in self.cfg.providers.items() for pid, p in items.items()
+                if not p.hidden]
 
     def _build(self, category: str, provider_id: str):
         p = self.cfg.provider(category, provider_id)
+        if p.hidden:
+            raise ProviderUnavailable(self.unavailable_reason(category, provider_id))
         if self.cfg.mock:
             cls = MOCKS[category]
             if category == "lipsync":
@@ -70,10 +76,14 @@ class ProviderRegistry:
 
     def unavailable_reason(self, category: str, provider_id: str) -> str | None:
         p = self.cfg.provider(category, provider_id)
+        if p.hidden:
+            return "retiré des menus (remplacé par un autre modèle)"
         if p.kind not in REAL:
             return "pas encore branché (prévu en P1)"
         if p.kind in LOCAL_KINDS:
             return local.docker_missing_reason()
+        if p.transport == selfhosted.LOCAL_COMFYUI:
+            return local_comfy.unreachable_reason(self.cfg.comfyui.url)
         if not p.endpoint_id:
             return "endpoint pas encore créé sur RunPod"
         if not self.runpod_key:

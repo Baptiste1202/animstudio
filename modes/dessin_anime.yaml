@@ -85,6 +85,21 @@ dialogue:
     - "Plan parlant : plan rapproché taille, caméra fixe."
     - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde)."
 
+# Règles du metteur en scène. Souples : on peut s'en écarter si l'histoire ou le gag y gagne.
+staging:
+  rules:
+    - "Le film se regarde sur un téléphone, dans TikTok : on comprend le plan en une seconde, le sujet principal est grand dans l'image."
+    - "Le personnage qui parle est de face ou de trois quarts, visage visible et éclairé. De dos seulement pour une révélation ou un gag, et jamais pendant sa réplique."
+    - "Deux personnages qui se répondent montrent tous les deux leur visage, décalés en profondeur ou côte à côte, tournés de trois quarts ; sinon, un gros plan pour chacun."
+    - "Un visage qui doit se voir dans la vidéo est déjà visible sur l'image de départ : sinon le modèle vidéo l'invente."
+    - "Une seule action simple par personnage et par plan, à vitesse naturelle. L'émotion passe d'abord par le visage."
+    - "Un seul mouvement de caméra lent, ou une caméra fixe. Jamais de mouvement de caméra en plus d'un grand geste."
+    - "Le corps et la tête regardent du même côté ; on sait toujours qui regarde qui. Léna peut prendre le spectateur à témoin."
+    - "Le décor dit la même chose que l'histoire : si le pain manque, les étagères sont vides."
+    - "Garder libres le bas de l'image (légende et sous-titres) et le bord droit (boutons de TikTok) : pas de visage ni d'objet important."
+    - "Plan large seulement pour situer ou pour un effet comique, puis revenir vite aux visages."
+    - "Laisser un court temps avant et après chaque réplique pour que la réaction se voie."
+
 video:
   aspect_ratio: "9:16"
   no_background_music: true      # la musique éventuelle est une piste séparée, ajoutée au montage

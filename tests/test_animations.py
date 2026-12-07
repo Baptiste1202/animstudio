@@ -68,20 +68,17 @@ def test_animate_scenes(live, context):
     Image.new("RGB", (1080, 1920), (90, 60, 30)).save(img)
     key = context.storage.key_of(img)
     s1 = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=3, image_path=key,
-                                       video_provider="seedance15_pro", voice_method="native",
+                                       video_provider="ltx25_selfhosted", voice_method="native",
                                        animation_prompt="she looks up", dialogues=[]))
     context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=6, image_path=key, animation_prompt="walks"))
     context.repo.save_scene(Scene(project_id=pid, order=2, duration_s=6, animation_prompt="no image yet"))
 
     opts = live.get(f"/api/projects/{pid}/videos/options").json()
-    assert {m["id"] for m in opts["models"]} >= {"wan22_selfhosted", "seedance15_pro"}
-    assert opts["estimates"][s1.id]["480p"] == pytest.approx(4 * 0.024)          # Seedance: 4 s minimum
+    assert {m["id"] for m in opts["models"]} == {"wan22_selfhosted", "ltx25_selfhosted"}   # paid ones hidden
+    assert opts["estimates"][s1.id]["480p"] == 0                                  # local ComfyUI: free
     prev = live.get(f"/api/projects/{pid}/videos/preview/{s1.id}").json()
-    assert prev["prompt"].startswith("she looks up") and prev["clips"] == [4.0]
-    assert prev["last_image_supported"] and not prev["last_image"]
-    s1.end_image_path = key
-    context.repo.save_scene(s1)
-    assert live.get(f"/api/projects/{pid}/videos/preview/{s1.id}").json()["last_image"]
+    assert prev["prompt"].startswith("she looks up") and prev["clips"] == [3.0]
+    assert not prev["last_image_supported"]
 
     r = live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"}).json()
     assert r["started"] == 2                                        # the scene without an image is skipped
@@ -93,6 +90,15 @@ def test_animate_scenes(live, context):
     assert live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "1080p"}).status_code == 400
     p = live.put(f"/api/projects/{pid}/videos/scenes/{b['id']}/current", json={"version": 1}).json()
     assert p["scenes"][1]["video_path"].endswith("video_v1.mp4")
+
+    # A scene made with a retired paid model: still listed (greyed) for it, but never generated again
+    old_pid = live.post("/api/projects", json={"title": "Ancien"}).json()["id"]
+    old = context.repo.save_scene(Scene(project_id=old_pid, order=0, is_hook=True, duration_s=4, image_path=key,
+                                        animation_prompt="old", video_provider="seedance15_pro", voice_method="native"))
+    models = live.get(f"/api/projects/{old_pid}/videos/options").json()["models"]
+    seedance = next(m for m in models if m["id"] == "seedance15_pro")
+    assert not seedance["available"] and "retiré" in seedance["reason"]
+    assert live.post(f"/api/projects/{old_pid}/videos/generate", json={"scene_ids": [old.id]}).status_code == 503
     assert live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_provider": "nope"}).status_code == 400
     live.patch(f"/api/projects/{pid}/scenes/{b['id']}", json={"video_prompt_override": "  my own prompt  "})
     prev = live.get(f"/api/projects/{pid}/videos/preview/{b['id']}").json()
@@ -132,7 +138,7 @@ def test_chained_scene_starts_on_previous_last_frame(live, context):
     s2 = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, use_last_image=True, animation_prompt="b"))
     context.repo.save_scene(Scene(project_id=pid, order=2, duration_s=4, use_last_image=True, animation_prompt="c"))
     lone = context.repo.save_scene(Scene(project_id=pid, order=3, duration_s=4, animation_prompt="no image"))
-    r = live.post(f"/api/projects/{pid}/images/generate", json={"provider_id": "seedream_edit"})
+    r = live.post(f"/api/projects/{pid}/images/generate", json={"provider_id": "qwen_edit_selfhosted"})
     assert [s["id"] for s in r.json()["project"]["scenes"] if s["image_status"] == "running"] == [lone.id]
     p = live.get(f"/api/projects/{pid}").json()
     import time
@@ -163,10 +169,10 @@ def test_voice_reference_and_unify(live, context):
     line = [DialogueLine(character="macron", line="Un excellent exercice.", emotion="happy")]
     a = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, image_path=key,
                                       characters=["macron"], dialogues=line, animation_prompt="a",
-                                      video_provider="seedance15_pro", voice_method="native"))
+                                      video_provider="ltx25_selfhosted", voice_method="native"))
     b = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, image_path=key, characters=["macron"],
                                       dialogues=line, animation_prompt="b",
-                                      video_provider="seedance15_pro", voice_method="native"))
+                                      video_provider="ltx25_selfhosted", voice_method="native"))
     live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"})
     _wait_videos(live, pid)
     base = f"/api/projects/{pid}/voices/scenes"

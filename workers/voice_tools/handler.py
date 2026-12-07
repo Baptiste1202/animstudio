@@ -1,13 +1,16 @@
 """RunPod serverless worker "voice_tools": keep one voice per character across clips.
 
 Input (job["input"]):
-  action              "convert" (default) or "separate"
+  action              "convert" (default), "separate" or "tts"
+  tts: text, language (default "fr"), voice_prompt_base64 (a 5-20 s sample of the voice to imitate),
+       exaggeration (0.5), cfg_weight (0.5), temperature (0.8), seed (optional)
   video_base64 | audio_base64   the clip (mp4) or its audio (wav/mp3), raw base64 or data URI
   target_voice_base64 a clean sample of the character's voice (5-20 s), for "convert"
   separate            true (default): isolate the voice with Demucs first, keep the background
   voice_gain_db, background_gain_db   mix levels (default 0)
 
 Output:
+  tts:      {"voice": wav b64, "seconds": float, "timings": {...}}   (Chatterbox multilingual)
   convert:  {"mix": wav b64, "voice": wav b64, "seconds": float, "timings": {...}}
   separate: {"vocals": wav b64, "background": wav b64, "seconds": float}
 Errors: {"error": "..."}.
@@ -31,6 +34,45 @@ import torchaudio
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 _VC = None
+_TTS = None
+
+
+def tts_model():
+    global _TTS
+    if _TTS is None:
+        from chatterbox.mtl_tts import ChatterboxMultilingualTTS
+
+        _TTS = ChatterboxMultilingualTTS.from_pretrained(DEVICE)
+    return _TTS
+
+
+def tts(inp: dict) -> dict:
+    """Say the exact text in the voice of the prompt sample (Chatterbox multilingual)."""
+    text = (inp.get("text") or "").strip()
+    if not text:
+        return {"error": "text requis pour tts"}
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        prompt = None
+        if inp.get("voice_prompt_base64"):
+            prompt = work / "prompt.wav"
+            ffmpeg("-i", str(decode_to(inp["voice_prompt_base64"], work / "prompt.bin")), "-ac", "1", str(prompt))
+        if inp.get("seed") is not None:
+            torch.manual_seed(int(inp["seed"]))
+        model = tts_model()
+        t1 = time.monotonic()
+        wav = model.generate(text, language_id=inp.get("language", "fr"),
+                             audio_prompt_path=str(prompt) if prompt else None,
+                             exaggeration=float(inp.get("exaggeration", 0.5)),
+                             cfg_weight=float(inp.get("cfg_weight", 0.5)),
+                             temperature=float(inp.get("temperature", 0.8)))
+        raw = work / "raw.wav"
+        torchaudio.save(str(raw), wav.cpu(), model.sr)
+        voice = work / "voice.wav"
+        ffmpeg("-i", str(raw), "-ar", "44100", "-ac", "1", str(voice))
+        return {"voice": encode(voice), "seconds": duration(voice), "device": DEVICE,
+                "timings": {"load_s": round(t1 - t0, 2), "generate_s": round(time.monotonic() - t1, 2)}}
 
 
 def vc_model():
@@ -81,6 +123,8 @@ def handler(job):
     timings: dict[str, float] = {}
     t0 = time.monotonic()
     try:
+        if action == "tts":
+            return tts(inp)
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             if inp.get("video_base64"):

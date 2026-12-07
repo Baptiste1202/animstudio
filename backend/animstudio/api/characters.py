@@ -21,7 +21,7 @@ from animstudio.providers.registry import ProviderRegistry
 router = APIRouter(prefix="/api/characters", tags=["characters"])
 
 MAX_UPLOAD_MB = 15
-SHEET_PROVIDER = ("image", "seedream_edit")
+SHEET_PROVIDER = ("image", "qwen_edit_selfhosted")   # local ComfyUI, free
 
 
 def _out(c: AppContext, char) -> dict:
@@ -39,7 +39,7 @@ def _edit_models(c: AppContext, qualities: dict = QUALITIES) -> list[dict]:
     reg = c.providers
     out = []
     for pid, pcfg in c.cfg.providers.get("image", {}).items():
-        if pcfg.kind not in specs.IMAGE_EDIT_KINDS:
+        if pcfg.kind not in specs.IMAGE_EDIT_KINDS or pcfg.hidden:
             continue
         provider = reg.get("image", pid) if c.cfg.mock or not reg.unavailable_reason("image", pid) else None
         reason = None if provider else reg.unavailable_reason("image", pid)
@@ -147,7 +147,7 @@ class Stylize(BaseModel):
 
 @router.post("/{slug}/stylize")
 async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
-    """Generate one final image of the character in a style (paid: one Seedream Edit image)."""
+    """Generate one final image of the character in a style (one image of the chosen model)."""
     char = c.library.get(slug)
     if body.view not in VIEWS:
         raise CatalogError(f"vue inconnue : {body.view}")
