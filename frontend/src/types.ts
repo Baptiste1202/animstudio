@@ -325,6 +325,7 @@ export interface Direction {
   image_prompt: string;
   animation_prompt: string;
   camera: string;
+  end_image_prompt: string;
 }
 
 export interface StoryResult {

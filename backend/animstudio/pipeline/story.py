@@ -485,15 +485,21 @@ def breakdown_task(ctx: StoryContext) -> str:
   dans `camera` et dans le prompt d'animation : d'où part la caméra, où elle va, ce qu'elle révèle.
   Mets « static » seulement pour un plan vraiment fixe. Pour un travelling, l'image de départ
   cadre le point de départ du mouvement, avec de la place autour.
-- Plans enchaînés : quand l'action continue dans le même lieu (un personnage traverse la pièce,
-  la caméra le suit puis découvre un autre personnage), mets continues_previous à vrai : la scène
-  démarre sur la dernière image de la précédente, sans coupure et sans image à dessiner
-  (laisse image_prompt vide). Seulement si ses personnages sont déjà dans la scène précédente,
-  et pas plus de 2 scènes enchaînées d'affilée. Jamais pour la scène 1.
-- Image de fin : seulement quand le mouvement doit arriver sur un cadrage précis (un zoom qui
-  finit sur une fenêtre où l'on voit un personnage, une révélation), décris ce dernier cadrage dans
-  end_image_prompt et nomme les personnages visibles. Sinon laisse-le vide : chaque image de fin
-  coûte une image de plus.
+- Raccords : pense le film comme une suite de mouvements qui s'enchaînent, pas comme des images
+  posées côte à côte. Chaque scène a une image de départ ; le modèle vidéo peut aussi viser une
+  image de fin (end_image_prompt) et une scène peut démarrer sur la dernière image de la précédente
+  (continues_previous). Décide-les toi-même pour tout le film :
+  - Image de fin : quand le mouvement doit arriver sur un cadrage précis : un recul de caméra qui
+    découvre la pièce, quelqu'un qui entre ou apparaît à la porte, un zoom qui finit sur un détail,
+    une révélation. Décris ce dernier cadrage dans end_image_prompt et nomme les personnages visibles.
+    Sinon laisse-le vide.
+  - Plans enchaînés : quand l'action continue dans le même lieu (la caméra suit un personnage qui
+    traverse la pièce, le nouveau venu qui s'avance), mets continues_previous à vrai : la scène démarre
+    sur la dernière image de la précédente, sans coupure et sans image à dessiner (laisse image_prompt
+    vide). Ses personnages sont déjà visibles à la fin de la scène précédente (dans ses personnages ou
+    nommés dans son image de fin). Pas plus de 2 scènes enchaînées d'affilée, jamais pour la scène 1.
+  - Exemple : l'accroche est un selfie de Léna ; son image de fin recule et montre la boulangerie avec
+    Macron dans l'embrasure de la porte ; la scène suivante est enchaînée et Macron entre.
 - De préférence un seul personnage parle par scène, deux au plus (une question et sa réponse) ; les
   répliques d'une scène font au plus {WORDS_PER_SECOND:g} mots par seconde de scène. Un personnage absent
   de `characters` parle hors champ (voix off, il n'est pas dessiné).
@@ -548,9 +554,11 @@ def check_breakdown(ctx: StoryContext):
                 if prev is None:
                     problems.append("scène 1 : l'accroche ne peut pas continuer une scène précédente")
                 else:
-                    new = set(s.characters) - set(prev.characters)
+                    names = {m.slug: c.name for m, c in ctx.cast}
+                    new = {c for c in set(s.characters) - set(prev.characters)
+                           if not mentions(names.get(c, c), prev.end_image_prompt)}   # seen arriving at its end
                     if new:
-                        problems.append(f"scène {i} enchaînée : {sorted(new)} absents de la scène {i - 1}")
+                        problems.append(f"scène {i} enchaînée : {sorted(new)} ni dans la scène {i - 1} ni dans son image de fin")
                     if s.location.strip().lower() != prev.location.strip().lower():
                         problems.append(f"scène {i} enchaînée : lieu différent de la scène {i - 1}")
                     run = 1

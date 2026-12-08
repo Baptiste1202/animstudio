@@ -44,6 +44,11 @@ def test_breakdown_check_catches_rule_breaks(root):
     for expected in ("au moins 60 s", "scène 1 : 6 s", "hors casting", "absent de la bible",
                      "3 personnages parlent", "parlent sans être au casting", "mots pour 8 s"):
         assert expected in problems, expected
+    # A newcomer seen arriving in the previous end image may enter a chained shot
+    door = [_scene(duration_s=4, end_image_prompt="pull back, Macron appears in the doorway"),
+            _scene(characters=["lena", "macron"], continues_previous=True, image_prompt=""),
+            *[_scene() for _ in range(5)], _scene(characters=["macron"])]
+    assert check(story.BreakdownOut(scenes=door, caption="", hashtags=[])) == []
 
 
 def test_every_cast_member_must_appear(root):
@@ -145,7 +150,7 @@ def test_chained_shots_rules(root):
            _scene(characters=["lena", "macron"], continues_previous=True), _scene(location="Rue", continues_previous=True),
            _scene(image_prompt="")]
     problems = " | ".join(check(story.BreakdownOut(scenes=bad, caption="", hashtags=[])))
-    for expected in ("accroche ne peut pas", "plus de 2 scènes enchaînées", "['macron'] absents de la scène 5",
+    for expected in ("accroche ne peut pas", "plus de 2 scènes enchaînées", "scène 6 enchaînée : ['macron'] ni dans la scène 5",
                      "lieu différent", "scène 8 : prompt d'image vide"):
         assert expected in problems, expected
 
@@ -201,7 +206,7 @@ def test_director_proposes_without_saving(client, context):
     sid = p["scenes"][0]["id"]
     client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"image_prompt": "a bakery", "animation_prompt": "steam rises"})
     r = client.post(f"/api/projects/{pid}/story/direct/{sid}", json={})
-    assert r.status_code == 200 and set(r.json()) == {"remarks", "image_prompt", "animation_prompt", "camera"}
+    assert r.status_code == 200 and set(r.json()) == {"remarks", "image_prompt", "animation_prompt", "camera", "end_image_prompt"}
     scene = client.get(f"/api/projects/{pid}").json()["scenes"][0]
     assert scene["animation_prompt"] == "steam rises"
     other = client.post("/api/projects", json={"title": "Autre"}).json()["id"]

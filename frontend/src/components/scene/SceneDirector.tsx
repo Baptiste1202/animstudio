@@ -18,12 +18,13 @@ export default function SceneDirector({ project, scene: s, disabled }: { project
   });
   const apply = useMutation({
     mutationFn: () => api.updateScene(project.id, s.id, { image_prompt: ask.data!.image_prompt,
-      animation_prompt: ask.data!.animation_prompt, camera: ask.data!.camera }),
+      animation_prompt: ask.data!.animation_prompt, camera: ask.data!.camera, end_image_prompt: ask.data!.end_image_prompt }),
     onSuccess: (p) => { qc.setQueryData(["project", project.id], p); ask.reset(); },
   });
   const d = ask.data;
   const rows: [string, string, string][] = d ? [["Image de départ", s.image_prompt, d.image_prompt],
-    ["Mouvement", s.animation_prompt, d.animation_prompt], ["Caméra", s.camera, d.camera]] : [];
+    ["Mouvement", s.animation_prompt, d.animation_prompt], ["Caméra", s.camera, d.camera],
+    ["Image de fin", s.end_image_prompt, d.end_image_prompt]] : [];
   return (
     <div className="stack">
       <div className="row">

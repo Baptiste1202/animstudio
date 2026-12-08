@@ -303,7 +303,7 @@ def test_plate_comes_first_and_replaces_the_place_images(root):
     assert refs.keys[0] == "plate_a" and refs.roles[0] == "plate" and len(refs.keys) == 10
     assert "p1" not in refs.keys and refs.roles.count("character") == 9
     prompt = build_prompt(p, sc, assets, refs)
-    assert "Image 1 shows the set of this film" in prompt and "Keep the room exactly as it is" in prompt
+    assert "Image 1 shows the empty set of this film" in prompt and "The framing is free" in prompt
     assert "Setting:" not in prompt
 
 

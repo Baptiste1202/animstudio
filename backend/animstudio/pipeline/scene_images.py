@@ -192,15 +192,15 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
                      "from one to the other.")
     loc = scene_location(project, scene)
     if "plate" in refs.roles:
-        # Drawn into the plate, like an edit of it: the room stays the same from one shot to the next.
+        # The plate fixes the room, not the framing: an edit of it froze every shot in the same wide view.
         found = scene_plate(project, scene, assets)
         axis = f" ({found[2].strip().rstrip('.')})" if found and found[2].strip() else ""
-        parts.append(f"{_show(refs, 'plate').capitalize()} the set of this film, empty, seen from the camera "
-                     f"position of this shot{axis}: draw this shot inside it. Keep the room exactly as it is (same "
-                     "walls, beams, oven, counter, shelves, windows, door, floor, light and camera angle) and place "
-                     "the people of the scene in it at the scale of the room; only add the people and the props the "
-                     "scene needs, never move, rebuild or restyle the room. A close-up keeps this room behind the "
-                     "people, out of focus.")
+        parts.append(f"{_show(refs, 'plate').capitalize()} the empty set of this film, a wide view of the room on "
+                     f"this side{axis}. Shoot this shot in that same room: same walls, beams, oven, counter, shelves, "
+                     "windows, door, floor, materials and light, on the same side of the room. The framing is free: "
+                     "move the camera into the room, closer to the people, at the height and angle the shot needs, "
+                     "and show only the part of the room behind them, never a copy of the whole wide view. The "
+                     "people move freely in it at the scale of the room.")
     elif loc and loc.description:
         parts.append(f"Setting: {loc.description.strip().rstrip('.')}.")
     names = list(dict.fromkeys(lab for lab, r in zip(refs.labels, refs.roles) if r == "character"))
