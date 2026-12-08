@@ -90,6 +90,16 @@ class StoryContext:
     def scene_range(self) -> tuple[float, float]:
         return tuple(self.mode.rhythms[self.project.settings.rhythm].scene_duration_s)  # type: ignore[return-value]
 
+    @property
+    def speed(self) -> float:
+        """The edit plays every scene this much faster (images and voices): see mode.video.speed."""
+        return float(self.mode.video.get("speed", 1.0) or 1.0)
+
+    @property
+    def planned_s(self) -> int:
+        """Total length of the scenes to plan, so that the sped-up film lasts the target duration."""
+        return math.ceil(self.project.target_duration_s * self.speed - 1e-6)
+
     def views(self, location: str) -> list[PlaceView]:
         """Camera axes of a bible location's place that have a plate in the project's style."""
         loc = next((x for x in self.project.bible.locations if x.name.strip().lower() == location.strip().lower()), None)
@@ -114,7 +124,8 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
     lines = [
         "## Projet",
         f"Titre : {p.title}",
-        f"Durée cible : au moins {p.target_duration_s} s (format vertical 9:16).",
+        f"Durée cible : au moins {ctx.planned_s} s de scènes (format vertical 9:16)"
+        + (f" ; le montage les accélère x{ctx.speed:g}, le film dure donc au moins {p.target_duration_s} s." if ctx.speed != 1 else "."),
         f"Langue des répliques : {lang}.",
         f"Ton : {ctx.option('tone')} · Public : {ctx.option('audience')} · Dialogues : {ctx.option('dialogue_density')}.",
         f"Style visuel : {ctx.style.name}. Le style est ajouté automatiquement aux prompts : ne le décris pas.",
@@ -449,7 +460,7 @@ MAX_CHAINED = 2
 def breakdown_task(ctx: StoryContext) -> str:
     lo, hi = ctx.scene_range
     hlo, hhi = ctx.hook_range
-    target = ctx.project.target_duration_s
+    target = ctx.planned_s
     cast = ", ".join(f"[{s}]" for s in ctx.slugs) or "(aucun)"
     return f"""## Ta tâche : découpage en scènes (étape 4)
 Écris le film complet, scène par scène, dans l'ordre.
@@ -495,7 +506,7 @@ def breakdown_task(ctx: StoryContext) -> str:
 def check_breakdown(ctx: StoryContext):
     lo, hi = ctx.scene_range
     hlo, hhi = ctx.hook_range
-    target = ctx.project.target_duration_s
+    target = ctx.planned_s
     locations = {loc.name.strip().lower() for loc in ctx.project.bible.locations}
 
     def check(b: BreakdownOut) -> list[str]:
@@ -561,7 +572,7 @@ def check_breakdown(ctx: StoryContext):
 def _mock_breakdown(ctx: StoryContext) -> BreakdownOut:
     lo, hi = ctx.scene_range
     hook_s = ctx.hook_range[1]
-    n = max(1, math.ceil((ctx.project.target_duration_s - hook_s) / hi - 1e-6))
+    n = max(1, math.ceil((ctx.planned_s - hook_s) / hi - 1e-6))
     durations = [hook_s] + [hi] * n
     location = ctx.project.bible.locations[0].name if ctx.project.bible.locations else ""
     views = [v.id for v in ctx.views(location)] or [""]

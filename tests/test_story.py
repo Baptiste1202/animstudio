@@ -8,7 +8,8 @@ from animstudio.pipeline import story
 def _ctx(root, cast_slugs=("lena", "macron"), **settings):
     mode = load_mode(root, "dessin_anime")
     style = load_styles(root)[0]
-    p = Project(slug="t", title="Test", script="Léna vend du pain, le roi arrive.")
+    # 50 s on screen: 60 s of scenes once the edit plays them x1.2 (mode.video.speed)
+    p = Project(slug="t", title="Test", script="Léna vend du pain, le roi arrive.", target_duration_s=50)
     p.settings = p.settings.model_copy(update=settings)
     p.bible = Bible(locations=[Location(name="Boulangerie", description="bakery")])
     cast = [(CastMember(character_id=s, slug=s, character_version=1), Character(slug=s, name=s.title()))
@@ -205,3 +206,9 @@ def test_director_proposes_without_saving(client, context):
     assert scene["animation_prompt"] == "steam rises"
     other = client.post("/api/projects", json={"title": "Autre"}).json()["id"]
     assert client.post(f"/api/projects/{other}/story/direct/{sid}", json={}).status_code >= 400
+
+
+def test_scenes_are_planned_longer_for_the_sped_up_edit(root):
+    ctx = _ctx(root)
+    assert ctx.speed == 1.2 and ctx.planned_s == 60
+    assert "au moins 60 s de scènes" in story.brief(ctx) and "x1.2" in story.brief(ctx)

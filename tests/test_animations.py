@@ -78,7 +78,7 @@ def test_animate_scenes(live, context):
     assert opts["estimates"][s1.id]["480p"] == 0                                  # local ComfyUI: free
     prev = live.get(f"/api/projects/{pid}/videos/preview/{s1.id}").json()
     assert prev["prompt"].startswith("she looks up") and prev["clips"] == [3.0]
-    assert not prev["last_image_supported"]
+    assert prev["last_image_supported"]                             # LTX-2.5: first and last frame
 
     r = live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p"}).json()
     assert r["started"] == 2                                        # the scene without an image is skipped
@@ -203,3 +203,13 @@ def test_ltx_prompt_is_plain_prose(cfg, root):
     assert "Léna speaks cheerfully in French, lips moving with the words: En 1789… lundi." in prompt
     assert "Macron keeps quiet, mouth closed." in prompt and "natural, relaxed expressions" in prompt
     assert prompt.endswith("soft and even on the faces.")
+
+
+def test_ltx_end_image_is_a_guide_cropped_after_each_stage():
+    from animstudio.providers import comfy_graphs as cg
+    g = cg.ltx25_end_image(cg.ltx25_i2v("a.jpg", "p", 4, 480, 832, 1, "x"), "b.jpg")
+    assert g["13"]["inputs"]["image"] == "b.jpg"
+    assert g["16"]["inputs"]["frame_idx"] == -1 and g["23"]["inputs"]["video_latent"] == ["16", 2]
+    assert g["25"]["inputs"]["positive"] == ["16", 0] and g["31"]["inputs"]["samples"] == ["17", 2]
+    assert g["18"]["inputs"]["positive"] == ["17", 0] and g["33"]["inputs"]["video_latent"] == ["18", 2]
+    assert g["35"]["inputs"]["negative"] == ["18", 1] and g["40"]["inputs"]["samples"] == ["19", 2]

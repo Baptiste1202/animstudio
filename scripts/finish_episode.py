@@ -2,7 +2,7 @@
 our voice (Chatterbox TTS + VC) -> LTX-2.5 around the imposed voice -> MMAudio effects -> mix.
 
   python scripts/finish_episode.py <project_id> <work_dir> clips [--scenes 1,2] [--res 720p]
-  python scripts/finish_episode.py <project_id> <work_dir> film
+  python scripts/finish_episode.py <project_id> <work_dir> film [--speed 1.2]
 
 work_dir/voix: lignes.json (id, scene, char, text) and choix.json (line id -> wav file name).
 Each clip becomes a new version of the scene (never validated here). film: work_dir/episode.mp4
@@ -22,6 +22,7 @@ from pathlib import Path
 from animstudio.api.animations import _characters, _style, _take_last_frame
 from animstudio.api.story import needs_restaging, restage
 from animstudio.context import build_context
+from animstudio.core.catalog import load_mode
 from animstudio.core import media
 from animstudio.core.schemas import Status, Version
 from animstudio.core.storage import compact_image
@@ -75,8 +76,9 @@ def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | N
 
 
 async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, res: str, seed: int, full: bool,
-               tag: str, work: Path) -> tuple[Path, Path, float]:
-    """One LTX shot around an imposed voice track: (raw video, padded voice, length)."""
+               tag: str, work: Path, end: Path | None = None) -> tuple[Path, Path, float]:
+    """One LTX shot around an imposed voice track: (raw video, padded voice, length). `end`: the last frame
+    the shot must land on (camera pull-back, someone who came in)."""
     frames = cg.ltx_frames(total)
     while frames / cg.LTX_FPS < total:
         frames += 8
@@ -94,7 +96,13 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     g["53"] = {"class_type": "LTXVFreezeLatent", "inputs": {"latent": ["51", 0]}}   # the voice is kept as is
     del g["22"]
     g["23"]["inputs"]["audio_latent"] = g["33"]["inputs"]["audio_latent"] = ["53", 0]
-    files = [{"name": n, "image": base64.b64encode(p.read_bytes()).decode()} for n, p in ((f"{tag}.jpg", jpg), (f"{tag}.wav", padded))]
+    sources = [(f"{tag}.jpg", jpg), (f"{tag}.wav", padded)]
+    if end is not None:
+        end_jpg = work / "tmp" / f"{tag}_end.jpg"
+        compact_image(end, end_jpg, 1920)
+        cg.ltx25_end_image(g, end_jpg.name)
+        sources.append((end_jpg.name, end_jpg))
+    files = [{"name": n, "image": base64.b64encode(p.read_bytes()).decode()} for n, p in sources]
     resp = await client.run_and_wait(None, {"workflow": g, "images": files}, timeout_s=5400 if full else 1200)
     raw = work / "tmp" / f"{tag}_raw.mp4"
     raw.write_bytes(base64.b64decode(next(e for e in resp["output"]["images"] if e["filename"].endswith(".mp4"))["data"]))
@@ -111,6 +119,7 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
         prompt = scene.video_prompt_override.strip()
     # Staging chosen for this computation only (the project's own texts are not changed): a prompt,
     # or a list of shots {"lines": [ids], "prompt": ..., "image": storage key (default: the scene's),
+    # "end_image": storage key of the last frame (default: the scene's end image for a single shot),
     # "tail": seconds after the last line (default TAIL), for an action that ends the shot}
     chosen = work / "mise_en_scene_choisie.json"
     staging = json.loads(chosen.read_text()).get(str(order)) if chosen.is_file() else None
@@ -121,8 +130,9 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
         voice, total, lines = voice_track(work, order, 0 if len(shots) > 1 else scene.duration_s, s.get("lines"), name,
                                          s.get("tail", TAIL))
         image = c.storage.path(s.get("image") or scene.image_path)
+        end_key = s.get("end_image") or (scene.end_image_path if len(shots) == 1 else None)
         raw, padded, clip_s = await shot(c, client, image, s["prompt"], voice, total, res, seed, full,
-                                         f"scene_{order:02d}{name}", work)
+                                         f"scene_{order:02d}{name}", work, c.storage.path(end_key) if end_key else None)
         raws.append(raw), pads.append(padded)
         times += [{**x, "start": round(x["start"] + t0, 3), "end": round(x["end"] + t0, 3)} for x in lines]
         t0 += clip_s
@@ -199,8 +209,11 @@ def ass_time(t: float) -> str:
     return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
 
 
-def film(c, pid: str, work: Path) -> None:
+def film(c, pid: str, work: Path, speed: float | None = None) -> None:
+    """The episode from the scenes' current clips, each played `speed` times faster (images and voices, pitch
+    kept; default: the mode's video.speed), then the same with burnt-in subtitles."""
     project = c.repo.get_project(pid)
+    speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
     parts, events, t = [], [], 0.0
     for s in project.scenes:
         if not s.video_path:
@@ -208,11 +221,12 @@ def film(c, pid: str, work: Path) -> None:
             continue
         src = c.storage.path(s.video_path)
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
-        ffmpeg("-i", str(src), "-vf", "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,fps=24,format=yuv420p",
+        ffmpeg("-i", str(src), "-vf", f"setpts=PTS/{speed},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+               "crop=1080:1920,fps=24,format=yuv420p", "-af", f"atempo={speed}",
                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
         info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
         for x in info["lines"]:
-            events.append((t + x["start"], t + x["end"] + 0.15, x["text"]))
+            events.append((t + x["start"] / speed, t + (x["end"] + 0.15) / speed, x["text"]))
         parts.append(norm)
         t += seconds(norm)
     lst = work / "tmp" / "film.txt"
@@ -227,7 +241,7 @@ def film(c, pid: str, work: Path) -> None:
     ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events),
                    encoding="utf-8")
     ffmpeg("-i", str(out), "-vf", f"ass={ass}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(work / "episode_sous_titres.mp4"))
-    print("film", round(t, 1), "s")
+    print("film", round(t, 1), "s", f"(accéléré x{speed:g})" if speed != 1 else "")
 
 
 if __name__ == "__main__":
@@ -235,6 +249,7 @@ if __name__ == "__main__":
     ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "film"])
     ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
+    ap.add_argument("--speed", type=float, default=None, help="film: speed-up of every scene (default: the mode's)")
     a = ap.parse_args()
     work = a.work.resolve()
     (work / "tmp").mkdir(parents=True, exist_ok=True)
@@ -242,4 +257,4 @@ if __name__ == "__main__":
     if a.what == "clips":
         asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full))
     else:
-        film(ctx, a.project, work)
+        film(ctx, a.project, work, a.speed)

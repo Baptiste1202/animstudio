@@ -16,7 +16,8 @@ class DirectionOut(BaseModel):
     remarks: list[str] = Field(description="Ce qui ne va pas dans la mise en scène actuelle, en français, phrases courtes ; "
                                            "liste vide si la scène est déjà bonne")
     image_prompt: str = Field(description="Image de départ, en anglais, réécrite si besoin ; vide si elle l'était")
-    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, gestes simples et calmes ; "
+    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, gestes naturels, caméra qui "
+                                              "bouge (travelling, push-in, panoramique) ; "
                                               "se termine par 'no background music'")
     camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
 
@@ -53,9 +54,10 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
               "Écris chaque prompt au propre, complet, sans renvoyer à l'ancien. L'image de départ nomme chaque personnage "
               "visible avec sa place, son orientation (facing camera, three-quarter view), son regard et son expression. "
               "Un personnage dessiné en entier n'apparaît qu'une fois. Le prompt d'animation dit qui fait quoi, dans l'ordre, "
-              "avec des gestes lents et naturels, puis la caméra. Réduis-le à une action par personnage et retire les gestes "
-              "brusques (springs, jumps, wildly, quickly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
-              "personnages parlent, la caméra est fixe. Chaque remarque cite un défaut réellement écrit dans les prompts "
+              "avec des gestes naturels, puis le mouvement de caméra, franc et rapide (travelling, push-in, recul, "
+              "panoramique) : c'est la caméra qui donne le rythme. Réduis-le à une action par personnage et retire les gestes "
+              "brusques des personnages (springs, jumps, wildly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
+              "personnages se répondent dans le même plan, la caméra est fixe. Chaque remarque cite un défaut réellement écrit dans les prompts "
               "actuels : n'en invente pas."]
     return "\n".join(lines)
 
@@ -101,8 +103,10 @@ def direct(llm: LLMClient, ctx: StoryContext, scene: Scene) -> DirectionOut:
 class ImageStagingOut(BaseModel):
     seen: str = Field(description="Ce que montre l'image, en français, une ou deux phrases : qui est où, à quelle "
                                   "distance des objets, ce que chacun tient, vers où il regarde")
-    fits_story: bool = Field(description="false seulement si l'image empêche de raconter la scène (personnage qui "
-                                         "parle absent, mauvais lieu, action principale impossible même adaptée)")
+    fits_story: bool = Field(description="false si l'image empêche de raconter la scène (personnage qui parle absent, "
+                                         "mauvais lieu, action principale impossible même adaptée) ou si elle ne se "
+                                         "lit pas sur un téléphone (personnages minuscules, visage de celui qui parle "
+                                         "caché ou perdu dans la foule, visage dans le bas de l'image ou au bord droit)")
     remarks: list[str] = Field(description="Ce qui a été changé dans l'animation et pourquoi, en français, phrases "
                                            "courtes ; liste vide si l'ancienne animation allait déjà avec l'image")
     animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, jouable depuis cette image ; "
@@ -117,7 +121,9 @@ un visage caché, ni tenir un accessoire qu'il n'a pas. Tu gardes le sens de la 
 personnages ; si l'action prévue est impossible depuis l'image, tu la remplaces par l'action jouable la plus proche
 qui raconte la même chose (trop loin du comptoir pour le frapper avec la baguette : elle pointe la baguette vers la
 foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
-Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""
+Le film se regarde sur un téléphone, dans TikTok : vérifie aussi que les personnages de la scène sont grands
+dans l'image et que le visage de celui qui parle se voit ; sinon dis-le dans les remarques (image à refaire
+plus serrée). Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""
 
 
 def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> list[dict]:
@@ -129,7 +135,8 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
               f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
               f"Caméra actuelle : {scene.camera or '(vide)'}", "",
               "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, une action "
-              "simple par personnage, à vitesse naturelle, puis la caméra (fixe si deux personnages parlent). "
+              "simple par personnage, à vitesse naturelle, puis un mouvement de caméra franc et rapide (fixe seulement "
+              "si deux personnages se répondent dans le même plan). "
               "Les répliques ne vont pas dans le prompt d'animation."]
     return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
             {"type": "text", "text": "\n".join(lines)}]

@@ -31,9 +31,8 @@ def video_capabilities(p: ProviderConfig) -> VideoCapabilities:
         return VideoCapabilities(resolutions=prm.get("resolutions", ["480p", "720p"]), min_s=prm.get("min_s", 4),
                                  max_s=60.0, native_audio=True, last_image=True, camera_fixed=True)
     if p.kind in LTX_KINDS:                           # voice and sounds with the video, first/last frame
-        # the first/last-frame workflow is not wired yet: no end image
         return VideoCapabilities(resolutions=prm.get("resolutions", ["480p", "720p"]), min_s=prm.get("min_s", 2),
-                                 max_s=60.0, native_audio=True)
+                                 max_s=60.0, native_audio=True, last_image=p.kind == "ltx25_comfyui")
     raise ValueError(f"type de fournisseur vidéo inconnu : {p.kind}")
 
 

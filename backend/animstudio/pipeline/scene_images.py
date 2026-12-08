@@ -180,6 +180,11 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
                          "whole frame, characters and setting alike, in exactly that style (same brushwork, linework, "
                          "shading, lighting and color treatment), never in a different illustration style.")
     parts.append(scene.image_prompt.strip().rstrip(".") + ".")
+    if scene.characters:
+        # Watched on a phone, in TikTok: the people must read at a glance.
+        parts.append("Framed for a phone screen: the characters of the shot are large in the frame, their faces "
+                     "clearly visible and lit, never lost in a crowd or tiny in a wide room; keep the bottom fifth "
+                     "and the right edge of the frame free of faces (captions and TikTok buttons).")
     if "start" in refs.roles:
         parts.append(f"{_show(refs, 'start').capitalize()} the first frame of this same shot; draw its last frame, "
                      "after the camera move: the same room, furniture, props and background details, seen from the "

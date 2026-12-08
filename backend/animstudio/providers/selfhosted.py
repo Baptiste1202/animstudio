@@ -340,7 +340,11 @@ class LTX25ComfyUI(ComfyEndpoint):
         name = f"animstudio_{tag}.jpg"
         seed = req.seed if req.seed >= 0 else random.randint(1, 2**31 - 1)
         graph = comfy_graphs.ltx25_i2v(name, req.prompt, req.duration_s, width, height, seed, f"animstudio/{tag}")
-        resp, cost = await self._run(graph, [(name, req.image)])
+        files = [(name, req.image)]
+        if req.last_image:
+            comfy_graphs.ltx25_end_image(graph, f"animstudio_{tag}_end.jpg")
+            files.append((f"animstudio_{tag}_end.jpg", req.last_image))
+        resp, cost = await self._run(graph, files)
         self._save(resp.get("output"), dest_key, VIDEO_EXTS)
         return GenerationResult(key=dest_key, cost_usd=round(cost, 6), estimated=True, provider=self.id,
                                 model="ltx-2.5-22b-distilled", request_id=resp.get("id", ""), units=req.duration_s,

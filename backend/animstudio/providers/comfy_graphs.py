@@ -260,3 +260,28 @@ def ltx25_i2v(image: str, prompt: str, seconds: float, width: int, height: int, 
         "43": {"class_type": "SaveVideo", "inputs": {"video": ["42", 0], "filename_prefix": prefix, "format": "auto",
                                                     "format.codec": "auto", "codec": "auto"}},
     }
+
+
+
+def ltx25_end_image(g: dict, image: str) -> dict:
+    """Adds a last frame to an ltx25_i2v graph: the video moves from the start image to this one (a camera
+    pull-back, a character who has come in). The image is a guide appended to the latent at the last frame
+    (LTXVAddGuide, at both stages) and removed after each sampling (LTXVCropGuides)."""
+    g["13"] = {"class_type": "LoadImage", "inputs": {"image": image}}
+    g["14"] = {"class_type": "ResizeImageMaskNode", "inputs": {"input": ["13", 0], "resize_type": "scale longer dimension",
+                                                             "resize_type.longer_size": 1536, "scale_method": "lanczos"}}
+    g["15"] = {"class_type": "LTXVPreprocess", "inputs": {"image": ["14", 0], "img_compression": 18}}
+    for add, crop, latent, concat, guider, sampled in (("16", "17", "21", "23", "25", "29"),
+                                                       ("18", "19", "32", "33", "35", "39")):
+        cond = g[guider]["inputs"]
+        g[add] = {"class_type": "LTXVAddGuide", "inputs": {"positive": cond["positive"], "negative": cond["negative"],
+                                                            "vae": ["2", 0], "latent": [latent, 0], "image": ["15", 0],
+                                                            "frame_idx": -1, "strength": 1.0}}
+        g[concat]["inputs"]["video_latent"] = [add, 2]
+        cond["positive"], cond["negative"] = [add, 0], [add, 1]
+        g[crop] = {"class_type": "LTXVCropGuides", "inputs": {"positive": [add, 0], "negative": [add, 1],
+                                                               "latent": [sampled, 0]}}
+    g["31"]["inputs"]["samples"] = ["17", 2]            # stage 2 starts from the stage-1 video without the guide
+    g["18"]["inputs"]["positive"], g["18"]["inputs"]["negative"] = ["17", 0], ["17", 1]
+    g["40"]["inputs"]["samples"] = ["19", 2]
+    return g
