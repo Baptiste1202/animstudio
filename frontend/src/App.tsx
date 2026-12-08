@@ -6,6 +6,7 @@ import CostsPage from "./pages/CostsPage";
 import ProjectPage from "./pages/ProjectPage";
 import PlacesPage from "./pages/PlacesPage";
 import ProjectsPage from "./pages/ProjectsPage";
+import NewsPage from "./pages/NewsPage";
 import SettingsPage from "./pages/SettingsPage";
 import GpuWidget from "./components/GpuWidget";
 import StylesPage from "./pages/StylesPage";
@@ -20,6 +21,7 @@ export default function App() {
         <span className="brand">AnimStudio</span>
         <nav>
           <NavLink to="/" end>Projets</NavLink>
+          <NavLink to="/actualite">Actualité</NavLink>
           <NavLink to="/personnages">Personnages</NavLink>
           <NavLink to="/lieux">Lieux</NavLink>
           <NavLink to="/styles">Styles</NavLink>
@@ -38,6 +40,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/projets/:id" element={<ProjectPage />} />
+          <Route path="/actualite" element={<NewsPage />} />
           <Route path="/personnages" element={<CharactersPage />} />
           <Route path="/lieux" element={<PlacesPage />} />
           <Route path="/styles" element={<StylesPage />} />

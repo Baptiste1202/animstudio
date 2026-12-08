@@ -29,6 +29,14 @@ styles:
     video_suffix_ltx: "Painterly 3D animation like an 18th-century oil painting, hand-painted textures and stable brushstrokes, the warm lighting and colors of the first frame kept as they are, soft on the faces"
     negative: "photorealistic, live action, photograph, glossy plastic CGI, smooth airbrushed skin, flat vector, cel-shaded anime, big round eyes, modern objects, modern clothing, neon colors, blurry, texture flicker, morphing face, extra fingers, deformed hands, text, watermark"
 
+  - id: realiste_1789
+    name: "Réaliste — film d'époque 1789"
+    # Real faces kept as they are: the parody comes from the period, the costumes and the "AI content" label.
+    image_suffix: "photorealistic cinematic film still from a high-budget period drama set in Paris in 1789, real people with natural skin texture and pores, faces exactly as in the reference photos, historically accurate 18th-century costumes, fabrics and props, real locations with stone, wood and plaster, soft natural window light and warm candlelight, 35mm lens, shallow depth of field, subtle film grain, muted warm color grading"
+    video_suffix: "photorealistic period drama film footage, natural human motion and facial acting, real fabrics moving naturally, the lighting and colors of the first frame kept as they are, stable faces"
+    video_suffix_ltx: "Photorealistic period drama film, natural human motion, the faces stay exactly the same, the lighting and colors of the first frame kept as they are"
+    negative: "cartoon, illustration, painting, drawing, anime, 3D render, CGI, plastic skin, airbrushed skin, caricature, exaggerated features, modern clothing, modern objects, neon colors, blurry, morphing face, extra fingers, deformed hands, text, watermark"
+
   - id: aquarelle_2d
     name: "2D aquarelle"
     image_suffix: "watercolor illustration, soft washes, paper texture, delicate ink lines, pastel palette"

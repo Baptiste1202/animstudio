@@ -14,6 +14,7 @@ from animstudio.api import (
     costs,
     export,
     media,
+    news,
     places,
     projects,
     scene_images,
@@ -50,7 +51,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
         await app.state.gpu.sync()         # a session left on by a crash is switched off
 
     for r in (system.router, catalog.router, projects.router, story.router, scene_images.router, animations.router, export.router,
-              voices.router, gpu.router, characters.router, places.router, costs.router, media.router):
+              voices.router, gpu.router, characters.router, places.router, costs.router, media.router, news.router):
         app.include_router(r)
 
     @app.exception_handler(NotFound)

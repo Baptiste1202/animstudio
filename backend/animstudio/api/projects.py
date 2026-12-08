@@ -58,9 +58,13 @@ def create_project(body: ProjectCreate, c: AppContext = Depends(ctx)):
     mode = load_mode(c.root, body.mode)
     d = mode.defaults
     settings = ProjectSettings(**{k: v for k, v in d.items() if k in ProjectSettings.model_fields})
+    # A new project takes the style the characters are in (page Personnages), when the mode allows it.
+    style = c.library.active_style()
+    if mode.allowed_styles and style not in mode.allowed_styles:
+        style = d.get("style", "illustratif_2d")
     project = Project(
         slug=c.repo.unique_slug(body.title), title=body.title.strip() or "Sans titre", mode=mode.id,
-        style=d.get("style", "illustratif_2d"), settings=settings,
+        style=style, settings=settings,
         target_duration_s=d.get("target_duration_s", 60), language=d.get("language", "fr"), script=body.script,
     )
     _validate_settings(c, project)

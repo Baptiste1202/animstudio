@@ -85,6 +85,9 @@ class Character(BaseModel):
     # Source images (photos, drawings in another style): only used to generate final images in
     # the chosen style, never sent with scenes (UI: "images de référence").
     source_images: list[str] = Field(default_factory=list)
+    # Final images of the other styles, by style id: the library shows and sends one style at a time
+    # (the active one, in reference_images); switching style swaps the lists.
+    style_images: dict[str, list[str]] = Field(default_factory=dict)
     source: Literal["import", "generated"] = "generated"
     tags: list[str] = Field(default_factory=list)
     version: int = 1

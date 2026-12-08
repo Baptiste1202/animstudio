@@ -224,3 +224,14 @@ def test_character_main_image(client):
     c = client.put("/api/characters/cliente/images/ref_02.png/first").json()
     assert c["reference_images"] == ["ref_02.png", "ref_01.png"]
     assert client.put("/api/characters/cliente/images/zzz.png/first").status_code == 404
+
+
+def test_library_style_endpoint_and_new_projects(client, context):
+    context.library.create("Attal")
+    r = client.get("/api/characters/style").json()
+    assert r["style"] == "peinture_arcane" and r["characters"] == 1
+    assert client.put("/api/characters/style", json={"style_id": "inconnu"}).status_code >= 400
+    r = client.put("/api/characters/style", json={"style_id": "realiste_1789"}).json()
+    assert r["style"] == "realiste_1789" and r["with_images"]["realiste_1789"] == 0
+    assert client.get("/api/characters").json()[0]["style"] == "realiste_1789"
+    assert client.post("/api/projects", json={"title": "Réel"}).json()["style"] == "realiste_1789"

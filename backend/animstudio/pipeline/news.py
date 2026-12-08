@@ -1,0 +1,366 @@
+"""News agent: reads the previous day's headlines from public RSS feeds and proposes episodes
+transposed into the series' universe.
+
+1. `fetch_headlines`: the feeds of `news.feeds` (config.yaml), items published since yesterday 00:00
+   (Paris time). Feeds only keep their latest items, so today's are kept too: in the morning, that is
+   "yesterday's news".
+2. `propose_ideas`: three angles, each built on one or a few headlines.
+3. `write_scenario`: the pseudo-script of the chosen idea, with the library characters it uses and
+   the new characters to create (described like the library ones, in 1789 costume).
+Nothing here creates a project or a character: the API does it when the author asks.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, time, timedelta
+from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
+
+import httpx
+from pydantic import BaseModel, Field
+
+from animstudio.core.config import AppConfig
+from animstudio.core.schemas import Character
+from animstudio.llm.base import LLMClient
+from animstudio.pipeline.story import word_count
+
+PARIS = ZoneInfo("Europe/Paris")
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AnimStudio-news"
+ATOM = "{http://www.w3.org/2005/Atom}"
+
+# Rough token budget (input, output) of each call, for the price shown when the LLM is paid.
+TOKENS = {"news_ideas": (6_000, 1_200), "news_scenario": (4_000, 2_500)}
+
+# The comic tradition the agent follows, and what it never laughs at.
+SATIRE_RULES = """- On se moque des personnalités publiques pour ce qu'elles ont dit ou fait publiquement, et des institutions.
+- On part des faits rapportés par les titres. L'exagération doit être évidente (c'est une parodie) : n'invente
+  jamais un fait, un délit ou une citation qui pourrait passer pour vrai.
+- Jamais de moquerie sur les victimes : pas de sujet tiré d'un décès, d'un attentat, d'un accident, d'un crime
+  contre une personne, de violences sexuelles, de maladie, ni impliquant des enfants.
+- Aucun particulier n'est nommé ni montré (témoins, accusés, auteurs d'un geste, anonymes) : seules les personnalités
+  publiques le sont, c'est-à-dire les élus, les ministres, les chefs de parti et les dirigeants connus.
+- Pas d'affaire judiciaire en cours ni d'accusation : on ne présente personne comme coupable ou corrompu.
+- Pas de violence physique sur une personne réelle (coup, gifle, agression), même pour rire.
+- Pas de propos haineux envers un groupe (origine, religion, sexe, orientation, handicap).
+- Les titres des différents bords politiques sont traités avec la même distance."""
+
+
+# Headlines the agent never sees: the local model does not follow the satire rules reliably enough
+# (Dec 2026: an idea built on a death after an ambulance delay, another on a slap before a trial).
+# Word starts, matched on the title and the summary; a few political headlines are lost with them.
+SENSITIVE = re.compile(
+    r"\b(morte?s?\b|meurt|décè|décéd|tuée?s?\b|tuer\b|homicide|meurtr|assassin|attentat|terroris|viol|agress|gifl|"
+    r"frapp|poignard|fusillade|accident|victime|drame|tragédi|suicid|pédo|enfant|mineure?s?\b|bébé|cancer|"
+    r"plainte|procès|tribunal|mise? en examen|garde à vue|condamn|incarcér|prison|détention|détenue?s?\b|enquête|"
+    r"parquet|incendie|noyade|disparue?s?\b|guerre|bombard|otage)", re.IGNORECASE)
+
+
+def sensitive(title: str, summary: str = "") -> bool:
+    return SENSITIVE.search(f"{title} {summary}") is not None
+
+
+class Headline(BaseModel):
+    id: int
+    source: str
+    title: str
+    summary: str = ""
+    link: str = ""
+    published: datetime
+
+
+def _clean(text: str | None, limit: int = 320) -> str:
+    text = html.unescape(re.sub(r"<[^>]+>", " ", text or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def _published(item: ET.Element) -> datetime | None:
+    raw = item.findtext("pubDate") or item.findtext(f"{ATOM}published") or item.findtext(f"{ATOM}updated")
+    if not raw:
+        return None
+    try:
+        d = parsedate_to_datetime(raw) if "," in raw else datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=PARIS)
+
+
+def parse_feed(raw: bytes, source: str) -> list[dict]:
+    """RSS 2.0 or Atom items: title, summary, link, published (items without a date are skipped)."""
+    root = ET.fromstring(raw)
+    items = []
+    for it in [*root.iter("item"), *root.iter(f"{ATOM}entry")]:
+        when = _published(it)
+        title = _clean(it.findtext("title") or it.findtext(f"{ATOM}title"), 200)
+        if not when or not title:
+            continue
+        link = it.findtext("link") or ""
+        if not link and (atom_link := it.find(f"{ATOM}link")) is not None:
+            link = atom_link.get("href", "")
+        summary = _clean(it.findtext("description") or it.findtext(f"{ATOM}summary"))
+        items.append({"source": source, "title": title, "summary": summary if summary != title else "",
+                      "link": link.strip(), "published": when})
+    return items
+
+
+def window_start(today: date) -> datetime:
+    return datetime.combine(today - timedelta(days=1), time(0, 0), PARIS)
+
+
+def select_headlines(items: list[dict], start: datetime, per_feed: int, limit: int) -> tuple[list[Headline], int]:
+    """Items since `start`, newest first, at most `per_feed` per source, one per title, without the
+    sensitive ones; and how many sensitive ones were set aside."""
+    seen, per_source, kept, excluded = set(), {}, [], 0
+    for it in sorted((i for i in items if i["published"] >= start), key=lambda i: i["published"], reverse=True):
+        key = re.sub(r"\W+", " ", it["title"].lower()).strip()
+        if key in seen or per_source.get(it["source"], 0) >= per_feed:
+            continue
+        if sensitive(it["title"], it["summary"]):
+            seen.add(key)
+            excluded += 1
+            continue
+        seen.add(key)
+        per_source[it["source"]] = per_source.get(it["source"], 0) + 1
+        kept.append(it)
+    return [Headline(id=i + 1, **it) for i, it in enumerate(kept[:limit])], excluded
+
+
+def fetch_headlines(cfg: AppConfig, today: date,
+                    client: httpx.Client | None = None) -> tuple[list[Headline], list[str], int]:
+    """Headlines of every feed since yesterday 00:00, the feeds that could not be read, and the number
+    of sensitive headlines set aside."""
+    http = client or httpx.Client(timeout=15, follow_redirects=True, headers={"User-Agent": USER_AGENT})
+    items, failed = [], []
+    try:
+        for feed in cfg.news.feeds:
+            try:
+                r = http.get(feed.url)
+                r.raise_for_status()
+                items += parse_feed(r.content, feed.name)
+            except (httpx.HTTPError, ET.ParseError) as e:
+                failed.append(f"{feed.name} : {type(e).__name__}")
+    finally:
+        if client is None:
+            http.close()
+    kept, excluded = select_headlines(items, window_start(today), cfg.news.per_feed, cfg.news.max_headlines)
+    return kept, failed, excluded
+
+
+def sample_headlines(today: date) -> list[Headline]:
+    """Offline headlines (simulation mode and tests): no network call."""
+    when = window_start(today) + timedelta(hours=10)
+    titles = [("Exemple (simulation)", "Le gouvernement annonce une nouvelle taxe sur le pain",
+               "Le ministre de l'Économie veut taxer la baguette pour réduire le déficit."),
+              ("Exemple (simulation)", "Débat houleux à l'Assemblée sur le budget",
+               "Les oppositions dénoncent un budget « de rigueur »."),
+              ("Exemple (simulation)", "Un sondage place trois candidats à égalité pour 2027", "")]
+    return [Headline(id=i + 1, source=s, title=t, summary=d, published=when) for i, (s, t, d) in enumerate(titles)]
+
+
+# --- LLM ------------------------------------------------------------------------------
+
+def _library(chars: list[Character]) -> str:
+    lines = ["## Personnages déjà créés (identifiants entre crochets, à reprendre tels quels)"]
+    for c in chars:
+        who = c.personality.strip() or c.description.strip()
+        lines.append(f"- [{c.slug}] {c.name} : {who[:220]}")
+    return "\n".join(lines)
+
+
+def _headlines(items: list[Headline]) -> str:
+    lines = ["## Titres de l'actualité (depuis hier)"]
+    for h in items:
+        text = f"[{h.id}] ({h.source}, {h.published.astimezone(PARIS):%d/%m %H:%M}) {h.title}"
+        lines.append(text + (f" — {h.summary}" if h.summary else ""))
+    return "\n".join(lines)
+
+
+def _key(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def named(name: str, text: str) -> bool:
+    """The script names this character: one of its words of 4 letters or more, also when the script
+    splits it ("Lepen" / "LE PEN")."""
+    low = text.lower()
+    words = [w for w in re.findall(r"[\w'-]+", name.lower()) if len(w) >= 4]
+    return any(re.search(rf"\b{re.escape(w)}\b", low) or _key(w) in _key(text) for w in words)
+
+
+def _display(value: str) -> str:
+    """A name the model wrote as an identifier ("vincent-bollore") back to a readable one."""
+    return value.replace("-", " ").title() if re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)+", value) else value
+
+
+def _slug_of(value: str, chars: list[Character]) -> str | None:
+    """A library slug from a slug or a name written by the model ("[lena]", "Léna", "Marine Le Pen")."""
+    v = _key(value)
+    return next((c.slug for c in chars if v in (_key(c.slug), _key(c.name))), None)
+
+
+NEWS_SYSTEM = """Tu es l'auteur d'une série satirique en dessin animé. Chaque matin, tu lis l'actualité de la veille et tu
+proposes des épisodes drôles et compréhensibles en une minute sur un téléphone. Tu écris en français."""
+
+
+class IdeaOut(BaseModel):
+    title: str = Field(description="Titre de l'épisode, court et drôle")
+    headline_ids: list[int] = Field(description="Numéros des titres d'actualité dont l'idée part (1 à 3)")
+    news: str = Field(description="Le fait d'actualité réel, en une phrase neutre")
+    angle: str = Field(description="L'idée comique : la transposition en 1789 et le gag, en deux ou trois phrases")
+    characters: list[str] = Field(description="Identifiants des personnages déjà créés qui jouent dans l'épisode")
+    new_characters: list[str] = Field(description="Noms des personnages à créer (personnalités publiques absentes "
+                                                  "de la liste, ou rôles nouveaux) ; liste vide si aucun")
+
+
+class IdeasOut(BaseModel):
+    ideas: list[IdeaOut]
+
+
+def ideas_request(cfg: AppConfig, headlines: list[Headline], chars: list[Character], count: int) -> str:
+    return "\n\n".join([
+        "## La série", cfg.news.universe.strip(),
+        _library(chars), _headlines(headlines),
+        "## Règles de la satire", SATIRE_RULES,
+        f"## Ta tâche\nPropose {count} idées d'épisodes, chacune sur un sujet différent. Choisis les sujets qui parlent "
+        "au plus grand nombre et qui se prêtent à un gag visuel. Réutilise de préférence les personnages déjà créés ; "
+        "propose un nouveau personnage seulement si le sujet l'exige (une personnalité publique au cœur de l'actualité, "
+        "absente de la liste). Léna peut servir de témoin ou de narratrice. Cite les numéros des titres utilisés. "
+        "Écarte tout titre que les règles de la satire interdisent.",
+    ])
+
+
+def check_ideas(headlines: list[Headline], chars: list[Character], count: int):
+    ids = {h.id for h in headlines}
+
+    def check(out: IdeasOut) -> list[str]:
+        # Small slips are fixed here rather than sent back: a name instead of an identifier, an
+        # existing character listed as new, a missing one listed as existing.
+        for idea in out.ideas:
+            idea.headline_ids = list(dict.fromkeys(idea.headline_ids))[:3]
+            every = [_display(x) for x in idea.characters + idea.new_characters]
+            idea.characters = list(dict.fromkeys(k for k in map(lambda x: _slug_of(x, chars), every) if k))
+            idea.new_characters = list(dict.fromkeys(x for x in every if not _slug_of(x, chars)))
+        problems = [] if len(out.ideas) == count else [f"il faut exactement {count} idées"]
+        for n, idea in enumerate(out.ideas, 1):
+            if not idea.headline_ids or set(idea.headline_ids) - ids:
+                problems.append(f"idée {n} : numéros de titres absents ou inconnus ({idea.headline_ids})")
+            if not idea.characters and not idea.new_characters:
+                problems.append(f"idée {n} : aucun personnage")
+        return problems
+    return check
+
+
+def propose_ideas(llm: LLMClient, cfg: AppConfig, headlines: list[Headline], chars: list[Character],
+                  count: int = 3) -> list[IdeaOut]:
+    def mock() -> IdeasOut:
+        slugs = [c.slug for c in chars][:2]
+        return IdeasOut(ideas=[IdeaOut(title=f"(simulation) {h.title[:40]}", headline_ids=[h.id], news=h.title,
+                                       angle="Transposé en 1789 : Léna commente la nouvelle au comptoir.",
+                                       characters=slugs, new_characters=[] if slugs else ["Léna"])
+                               for h in (headlines * count)[:count]])
+    return llm.structured(output_model=IdeasOut, system=NEWS_SYSTEM, user=ideas_request(cfg, headlines, chars, count),
+                          purpose="news_ideas", check=check_ideas(headlines, chars, count), mock_answer=mock).ideas
+
+
+class CastOut(BaseModel):
+    slug: str = Field(description="Identifiant d'un personnage déjà créé")
+    role: str = Field(description="Son rôle dans cet épisode, une phrase")
+
+
+class NewCharacterOut(BaseModel):
+    name: str = Field(description="Nom affiché, par exemple le nom de la personnalité")
+    public_figure: bool = Field(description="true si c'est une personnalité publique réelle")
+    role: str = Field(description="Son rôle dans cet épisode, une phrase en français")
+    description: str = Field(description="En anglais : âge, carrure, visage, cheveux, signes distinctifs "
+                                         "reconnaissables, comme les personnages déjà créés ; sans vêtements")
+    outfit: str = Field(description="En anglais : son costume de 1789, qui évoque sa fonction d'aujourd'hui")
+    personality: str = Field(description="En anglais : son personnage transposé en 1789, son titre, ses manies")
+    voice_notes: str = Field(description="En anglais : timbre, débit, intonation de sa voix")
+
+
+class ScenarioOut(BaseModel):
+    title: str
+    logline: str = Field(description="L'épisode en une phrase")
+    script: str = Field(description="Pseudo-scénario en français : une ligne par moment, « Temps | Plan | Action | "
+                                    "Dialogue », chaque moment sur sa propre ligne, les répliques entre guillemets précédées du NOM en majuscules")
+    cast: list[CastOut] = Field(description="Personnages déjà créés qui jouent")
+    new_characters: list[NewCharacterOut] = Field(description="Personnages à créer ; liste vide si aucun")
+
+
+def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], chars: list[Character],
+                     duration_s: int) -> str:
+    used = [h for h in headlines if h.id in idea.headline_ids]
+    words = int(duration_s * 2.5)
+    return "\n\n".join([
+        "## La série", cfg.news.universe.strip(),
+        _library(chars), _headlines(used),
+        "## Règles de la satire", SATIRE_RULES,
+        f"## L'idée retenue\nTitre : {idea.title}\nFait réel : {idea.news}\nAngle : {idea.angle}\n"
+        f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
+        + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else ""),
+        f"## Ta tâche\nÉcris le pseudo-scénario de cet épisode de {duration_s} secondes (format vertical 9:16). "
+        "Une première scène qui accroche en moins de 4 secondes, une montée du gag, une chute nette. "
+        f"Au plus {words} mots de répliques au total (on parle à environ 2,5 mots par seconde), des répliques courtes. "
+        "Peu de lieux (un ou deux), peu de personnages (deux à cinq). Chaque personnage nommé dans le scénario est "
+        "soit dans cast, soit dans new_characters. cast ne contient que des identifiants de la liste des personnages "
+        f"déjà créés ({', '.join(c.slug for c in chars)}) ; tout autre personnage va dans new_characters, avec sa "
+        "description. Un nouveau personnage réel est décrit fidèlement (traits reconnaissables, sans caricature "
+        "blessante) et habillé en 1789.",
+    ])
+
+
+def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
+    by_slug = {c.slug: c for c in chars}
+    max_words = int(duration_s * 2.5 * 2.2)        # the script also holds the staging, not only the lines
+
+    def check(out: ScenarioOut) -> list[str]:
+        # Same small fixes as for the ideas: names instead of identifiers, existing characters listed as new.
+        for m in out.cast:
+            m.slug = _slug_of(m.slug, chars) or m.slug
+        for n in [n for n in out.new_characters if _slug_of(n.name, chars)]:
+            out.cast.append(CastOut(slug=_slug_of(n.name, chars), role=n.role))
+            out.new_characters.remove(n)
+        out.cast = list({m.slug: m for m in out.cast}.values())
+        for c in chars:              # speakers written as identifiers ("EMMANUELLE-MACRON-4 :")
+            out.script = re.sub(rf"\b{re.escape(c.slug)}\b", c.name.upper(), out.script, flags=re.IGNORECASE)
+        problems = [f"[{m.slug}] n'est pas dans la liste des personnages déjà créés : retire-le de cast et ajoute-le "
+                    "dans new_characters avec son nom, son rôle et sa description complète"
+                    for m in out.cast if m.slug not in by_slug]
+        problems += [f"{by_slug[m.slug].name} est au casting mais n'apparaît pas dans le scénario" for m in out.cast
+                     if m.slug in by_slug and not named(by_slug[m.slug].name, out.script)]
+        problems += [f"{n.name} est à créer mais n'apparaît pas dans le scénario" for n in out.new_characters
+                     if not named(n.name, out.script)]
+        problems += [f"description de {n.name} vide" for n in out.new_characters if not n.description.strip()]
+        if not out.cast and not out.new_characters:
+            problems.append("aucun personnage")
+        if word_count(out.script) > max_words:
+            problems.append(f"scénario trop long ({word_count(out.script)} mots, au plus {max_words}) : raccourcis")
+        return problems
+    return check
+
+
+def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: list[Headline],
+                   chars: list[Character], duration_s: int = 60) -> ScenarioOut:
+    def mock() -> ScenarioOut:
+        cast = [CastOut(slug=s, role="(simulation) témoin") for s in idea.characters if s in {c.slug for c in chars}]
+        new = [NewCharacterOut(name=n, public_figure=False, role="(simulation) témoin", description="young woman",
+                               outfit="1789 baker's dress", personality="(simulation)", voice_notes="clear voice")
+               for n in idea.new_characters]
+        names = [c.name for c in chars if c.slug in idea.characters] + idea.new_characters
+        script = "\n".join(f"0–5 s | Boulangerie | {n} au comptoir. | {n.upper()} : « {idea.news} »" for n in names)
+        return ScenarioOut(title=idea.title, logline=idea.angle, script=script, cast=cast, new_characters=new)
+    return llm.structured(output_model=ScenarioOut, system=NEWS_SYSTEM,
+                          user=scenario_request(cfg, idea, headlines, chars, duration_s), purpose="news_scenario",
+                          check=check_scenario(idea, chars, duration_s), mock_answer=mock)
+
+
+def estimate_usd(cfg: AppConfig, step: str) -> float:
+    price = cfg.llm.prices_usd_per_mtok.get(cfg.llm.model)
+    if price is None:
+        return 0.0
+    tin, tout = TOKENS[step]
+    return round((tin * price.input + tout * price.output) / 1_000_000, 4)
+

@@ -3,7 +3,7 @@ id: dessin_anime
 name: "Dessin animé"
 description: "Un pseudo-scénario devient un dessin animé vertical (9:16) d'au moins 60 s pour TikTok."
 
-allowed_styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, aquarelle_2d, anime]
+allowed_styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, realiste_1789, aquarelle_2d, anime]
 
 defaults:
   style: peinture_arcane          # the series style; each project can change it

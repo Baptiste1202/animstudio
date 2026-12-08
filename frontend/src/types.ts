@@ -27,6 +27,8 @@ export interface Character {
   image_urls: string[];
   source_images: string[];      // reference images (photos...), only used to generate final images
   source_urls: string[];
+  style_images: Record<string, string[]>;   // final images of the other styles, kept aside
+  style: string;                            // the style the library is shown in (active)
   source: "import" | "generated";
   tags: string[];
   version: number;
@@ -377,3 +379,15 @@ export interface VideoPreview {
   clips: number[];
   estimate_usd: number;
 }
+
+// --- News agent ---
+export interface Headline { id: number; source: string; title: string; summary: string; link: string; published: string }
+export interface NewsIdea { title: string; headline_ids: number[]; news: string; angle: string; characters: string[]; new_characters: string[] }
+export interface NewsCharacter { name: string; public_figure: boolean; role: string; description: string; outfit: string;
+  personality: string; voice_notes: string }
+export interface NewsScenario { title: string; logline: string; script: string; cast: { slug: string; role: string }[];
+  new_characters: NewsCharacter[] }
+export interface NewsRun { day: string; fetched_at: string; mock: boolean; failed: string[]; excluded?: number; headlines: Headline[];
+  ideas: NewsIdea[]; scenarios: Record<string, NewsScenario>; projects: Record<string, string> }
+
+export interface LibraryStyle { style: string; with_images: Record<string, number>; characters: number }

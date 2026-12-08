@@ -147,3 +147,26 @@ def test_budget_confirmation(context):
     with pytest.raises(ConfirmationRequired):
         guard(cfg, costs, p, 0.10, confirmed=False)
     assert guard(cfg, costs, p, 0.10, confirmed=True).over_budget
+
+
+def test_library_style_switch_keeps_each_style_images(context):
+    lib = context.library
+    lena = lib.create("Léna")
+    lib.add_images(lena.slug, [("a.png", b"x")], "final")                          # active style (default)
+    lib.add_images(lena.slug, [("b.png", b"y")], "final", style="realiste_1789")   # put aside
+    other = lib.create("Sans images")
+    assert lib.get(lena.slug).reference_images == ["ref_01.png"]
+    assert lib.get(lena.slug).style_images == {"realiste_1789": ["ref_02.png"]}
+    v = lib.get(lena.slug).version
+    lib.set_style("realiste_1789")
+    after = lib.get(lena.slug)
+    assert lib.active_style() == "realiste_1789" and after.reference_images == ["ref_02.png"]
+    assert after.style_images == {"peinture_arcane": ["ref_01.png"]} and after.version == v + 1
+    assert lib.get(other.slug).version == 1                                       # nothing to swap
+    lib.add_images(lena.slug, [("c.png", b"z")], "final", style="realiste_1789")  # now the active one
+    assert lib.get(lena.slug).reference_images == ["ref_02.png", "ref_03.png"]
+    lib.remove_image(lena.slug, "ref_01.png")                                     # an image put aside
+    assert lib.get(lena.slug).style_images == {"peinture_arcane": []}
+    lib.set_style("peinture_arcane")
+    assert lib.get(lena.slug).reference_images == [] and lib.get(lena.slug).style_images == {
+        "realiste_1789": ["ref_02.png", "ref_03.png"]}

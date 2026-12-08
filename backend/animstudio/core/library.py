@@ -16,6 +16,8 @@ from animstudio.core.schemas import Character, slugify, utc_now
 from animstudio.core.storage import LocalStorage, StorageError, check_key
 
 LIBRARY = "library/characters"
+STYLE_FILE = "library/characters_style.json"     # the style the library is shown and used in
+DEFAULT_STYLE = "peinture_arcane"                # the series style before styles could be switched
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp"}
 ROLES = {"final": ("ref", "reference_images"), "source": ("src", "source_images")}
 
@@ -92,12 +94,38 @@ class CharacterLibrary:
             raise CharacterNotFound(f"personnage introuvable : {slug}")
         shutil.rmtree(d)
 
+    # --- styles -------------------------------------------------------------------------
+
+    def active_style(self) -> str:
+        p = self.storage.path(STYLE_FILE)
+        return json.loads(p.read_text(encoding="utf-8"))["style"] if p.is_file() else DEFAULT_STYLE
+
+    def set_style(self, style_id: str) -> list[Character]:
+        """Show and use every character in another style: its current final images are put aside
+        under the old style, those of the new style (possibly none yet) become the final images.
+        One new version per character that changes; projects keep the versions they use."""
+        old = self.active_style()
+        if style_id != old:
+            for char in self.list():
+                others = {k: v for k, v in char.style_images.items() if k != style_id}
+                if char.reference_images:
+                    others[old] = char.reference_images
+                new = char.style_images.get(style_id, [])
+                if new or char.reference_images:
+                    self.update(char.slug, {"reference_images": new, "style_images": others})
+            self.storage.write_bytes(STYLE_FILE, json.dumps({"style": style_id}).encode("utf-8"))
+        return self.list()
+
+    # --- images -------------------------------------------------------------------------
+
     def add_image(self, slug: str, filename: str, data: bytes, role: str = "final") -> Character:
         return self.add_images(slug, [(filename, data)], role)
 
-    def add_images(self, slug: str, files: list[tuple[str, bytes]], role: str = "final") -> Character:
+    def add_images(self, slug: str, files: list[tuple[str, bytes]], role: str = "final",
+                   style: str | None = None) -> Character:
         """Add images in one new version. role "final": used as is in scenes (ref_XX);
-        role "source": only used to generate final images in a style (src_XX)."""
+        role "source": only used to generate final images in a style (src_XX). A final image of
+        `style` other than the active one is put aside with that style."""
         if role not in ROLES:
             raise StorageError(f"rôle d'image inconnu : {role}")
         for filename, _ in files:
@@ -117,6 +145,9 @@ class CharacterLibrary:
             name = f"{prefix}_{n:02d}{ext}"
             (images / name).write_bytes(data)
             names.append(name)
+        if role == "final" and style and style != self.active_style():
+            kept = {**char.style_images, style: [*char.style_images.get(style, []), *names]}
+            return self.update(slug, {"style_images": kept})
         return self.update(slug, {field: [*getattr(char, field), *names]})
 
     def remove_image(self, slug: str, name: str) -> Character:
@@ -125,6 +156,12 @@ class CharacterLibrary:
             if name in getattr(char, field):
                 updated = self.update(slug, {field: [n for n in getattr(char, field) if n != name]})
                 self.storage.delete(self.image_key(slug, name))   # history/ only lists names
+                return updated
+        for style, names in char.style_images.items():
+            if name in names:
+                updated = self.update(slug, {"style_images": {**char.style_images,
+                                                              style: [n for n in names if n != name]}})
+                self.storage.delete(self.image_key(slug, name))
                 return updated
         raise CharacterNotFound(f"image introuvable pour {slug} : {name}")
 

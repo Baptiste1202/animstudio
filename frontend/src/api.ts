@@ -2,6 +2,8 @@ import type {
   Character,
   CostsResponse,
   Direction,
+  LibraryStyle,
+  NewsRun,
   ImageRole,
   ModeDefinition,
   Place,
@@ -99,6 +101,14 @@ export const api = {
     request<Project>("POST", `/api/projects/${id}/scenes`, { after_order: afterOrder ?? null }),
   deleteScene: (id: string, sceneId: string) => request<Project>("DELETE", `/api/projects/${id}/scenes/${sceneId}`),
 
+  newsLatest: () => request<{ run: NewsRun | null; feeds: string[]; mock: boolean }>("GET", "/api/news/latest"),
+  newsIdeas: (confirmed = false) => request<NewsRun>("POST", "/api/news/ideas", { confirmed }),
+  newsScenario: (day: string, index: number, confirmed = false) =>
+    request<NewsRun>("POST", `/api/news/${day}/ideas/${index}/scenario`, { confirmed }),
+  newsProject: (day: string, index: number, newCharacters: string[]) =>
+    request<{ project_id: string; created_characters: { slug: string; name: string; role: string }[] }>(
+      "POST", `/api/news/${day}/ideas/${index}/project`, { new_characters: newCharacters }),
+
   storyEstimates: (id: string) => request<StoryEstimates>("GET", `/api/projects/${id}/story/estimates`),
   storyRun: (id: string, step: StoryStep, body: { confirmed?: boolean; replace?: boolean } = {}) =>
     request<StoryResult>("POST", `/api/projects/${id}/story/${step}`, body),
@@ -145,6 +155,8 @@ export const api = {
     request<Project>("PUT", `/api/projects/${id}/story/hooks/chosen`, { variant_id: variantId }),
 
   characters: () => request<Character[]>("GET", "/api/characters"),
+  libraryStyle: () => request<LibraryStyle>("GET", "/api/characters/style"),
+  setLibraryStyle: (styleId: string) => request<LibraryStyle>("PUT", "/api/characters/style", { style_id: styleId }),
   createCharacter: (body: Partial<Character> & { name: string }) =>
     request<Character>("POST", "/api/characters", body),
   updateCharacter: (slug: string, changes: Record<string, unknown>) =>

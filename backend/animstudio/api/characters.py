@@ -28,6 +28,7 @@ def _out(c: AppContext, char) -> dict:
     data = char.model_dump(mode="json")
     data["image_urls"] = [f"/media/{c.library.image_key(char.slug, n)}" for n in char.reference_images]
     data["source_urls"] = [f"/media/{c.library.image_key(char.slug, n)}" for n in char.source_images]
+    data["style"] = c.library.active_style()
     return data
 
 
@@ -62,6 +63,30 @@ def sheet_views(c: AppContext = Depends(ctx)):
         "estimate_usd": default["estimate_usd"]["2k"] if default else 0.0,
         "mock": c.cfg.mock,
     }
+
+
+class StyleChoice(BaseModel):
+    style_id: str
+
+
+@router.get("/style")
+def library_style(c: AppContext = Depends(ctx)):
+    """The style the characters are shown and used in, and how many have final images in each style."""
+    chars = c.library.list()
+    active = c.library.active_style()
+    counts = {s.id: sum(1 for ch in chars if (ch.reference_images if s.id == active else ch.style_images.get(s.id)))
+              for s in load_styles(c.root)}
+    return {"style": active, "with_images": counts, "characters": len(chars)}
+
+
+@router.put("/style")
+def set_library_style(body: StyleChoice, c: AppContext = Depends(ctx)):
+    """Switch every character to another style (their images of the other styles are kept aside).
+    Projects keep the character versions they already use; new projects take this style."""
+    if body.style_id not in {s.id for s in load_styles(c.root)}:
+        raise CatalogError(f"style inconnu : {body.style_id}")
+    c.library.set_style(body.style_id)
+    return library_style(c)
 
 
 @router.get("")
@@ -176,7 +201,8 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
     ProviderRegistry.record(c.costs, res, "image:character_sheet",
                             note=f"{char.name} · {VIEWS[body.view].label} · {style.id} · {pcfg.label} {body.quality}")
     suffix = PurePosixPath(res.key).suffix
-    char = c.library.add_images(slug, [(f"{body.view}{suffix}", c.storage.read_bytes(res.key))], "final")
+    char = c.library.add_images(slug, [(f"{body.view}{suffix}", c.storage.read_bytes(res.key))], "final",
+                                style=style.id)
     c.storage.delete(res.key)
     return {"character": _out(c, char), "cost_usd": res.cost_usd, "mock": c.cfg.mock, "prompt": prompt,
             "references": {"subject": len(subject), "style": len(style_refs)}, "model": pcfg.label,

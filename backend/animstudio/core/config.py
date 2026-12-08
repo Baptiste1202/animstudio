@@ -91,6 +91,20 @@ class ProviderConfig(BaseModel):
     note: str = ""
 
 
+class NewsFeed(BaseModel):
+    name: str
+    url: str
+
+
+class NewsConfig(BaseModel):
+    """News agent: public RSS feeds read for the previous day's news, and the series' universe the
+    stories are transposed into."""
+    feeds: list[NewsFeed] = Field(default_factory=list)
+    per_feed: int = 12                   # headlines kept per feed, so that no source takes all the room
+    max_headlines: int = 90
+    universe: str = ""
+
+
 class BudgetConfig(BaseModel):
     default_project_usd: float = 5.0
     confirm_above_usd: float = 0.5
@@ -107,6 +121,7 @@ class AppConfig(BaseModel):
     comfyui: ComfyUIConfig = Field(default_factory=ComfyUIConfig)
     providers: dict[str, dict[str, ProviderConfig]] = Field(default_factory=dict)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
+    news: NewsConfig = Field(default_factory=NewsConfig)
 
     @property
     def storage_dir(self) -> Path:

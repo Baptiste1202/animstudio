@@ -43,6 +43,7 @@ export default function CharactersPage() {
   return (
     <div className="stack">
       <h1>Personnages</h1>
+      <StyleSwitch onChanged={refresh} />
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) create.mutate(); }}>
         <h3>Nouveau personnage</h3>
         <div className="form-grid">
@@ -70,6 +71,38 @@ export default function CharactersPage() {
       <div className="stack">
         {chars.data?.map((c) => <CharacterCard key={c.slug} character={c} onChanged={refresh} />)}
       </div>
+    </div>
+  );
+}
+
+// The style every character is shown and used in. Switching keeps the images of the other styles aside.
+function StyleSwitch({ onChanged }: { onChanged: () => void }) {
+  const qc = useQueryClient();
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const current = useQuery({ queryKey: ["library-style"], queryFn: api.libraryStyle });
+  const change = useMutation({
+    mutationFn: (id: string) => api.setLibraryStyle(id),
+    onSuccess: (r) => { qc.setQueryData(["library-style"], r); onChanged(); },
+  });
+  if (!styles.data || !current.data) return null;
+  const st = current.data;
+  return (
+    <div className="card row">
+      <strong>Style des personnages</strong>
+      <select value={st.style} disabled={change.isPending} onChange={(e) => {
+        const s = styles.data!.find((x) => x.id === e.target.value)!;
+        const n = st.with_images[s.id] ?? 0;
+        if (confirm(`Passer tous les personnages en « ${s.name} » ?\n${n} sur ${st.characters} ont déjà des images `
+                    + "finales dans ce style ; les autres n'en auront pas tant que tu ne les génères pas.\n"
+                    + "Les images des autres styles sont gardées de côté, et les projets existants gardent les leurs."))
+          change.mutate(s.id);
+      }}>
+        {styles.data.map((s) => (
+          <option key={s.id} value={s.id}>{s.name} ({st.with_images[s.id] ?? 0}/{st.characters} avec images)</option>
+        ))}
+      </select>
+      <span className="muted">Les nouveaux projets prennent ce style.</span>
+      {change.error && <p className="error">{change.error.message}</p>}
     </div>
   );
 }
@@ -259,7 +292,7 @@ function StylizePanel({ character: c, onDone }: { character: Character; onDone: 
   const [view, setView] = useState("turnaround");
   const [modelId, setModelId] = useState(() => remember("animstudio.imageModel"));
   const [quality, setQuality] = useState(() => remember("animstudio.imageQuality") || "2k");
-  const defaultStyle = styles.data?.find((s) => s.id === "peinture_arcane") ?? styles.data?.[0];
+  const defaultStyle = styles.data?.find((s) => s.id === c.style) ?? styles.data?.[0];
   const style = styles.data?.find((s) => s.id === (styleId || defaultStyle?.id));
   const model = views.data?.models.find((m) => m.id === modelId)
     ?? views.data?.models.find((m) => m.id === views.data?.default_model);

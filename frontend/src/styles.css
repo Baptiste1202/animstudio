@@ -213,3 +213,4 @@ tr.clickable:hover td { background: var(--accent-soft); }
   .workbench { grid-template-columns: 1fr; }
   .scene-list { position: static; max-height: 40vh; }
 }
+button.link { border: none; background: none; padding: 0; min-height: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }

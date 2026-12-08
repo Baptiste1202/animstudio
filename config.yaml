@@ -303,3 +303,29 @@ providers:
 budget:
   default_project_usd: 5.00      # plafond par projet, modifiable par projet
   confirm_above_usd: 0.50        # toute action plus chère demande une confirmation
+
+# --- Actualité ---
+# L'agent d'actualité lit ces flux RSS publics (gratuits), garde les titres depuis la veille à 0 h
+# et propose des épisodes transposés dans l'univers de la série. Sources de bords variés exprès.
+news:
+  per_feed: 12                   # titres gardés par flux, pour qu'aucune source ne prenne toute la place
+  max_headlines: 90
+  feeds:
+    - { name: "France Info (politique)", url: "https://www.francetvinfo.fr/politique.rss" }
+    - { name: "France Info (à la une)", url: "https://www.francetvinfo.fr/titres.rss" }
+    - { name: "Le Monde (politique)", url: "https://www.lemonde.fr/politique/rss_full.xml" }
+    - { name: "Le Monde (à la une)", url: "https://www.lemonde.fr/rss/une.xml" }
+    - { name: "Le Figaro (politique)", url: "https://www.lefigaro.fr/rss/figaro_politique.xml" }
+    - { name: "Libération (politique)", url: "https://www.liberation.fr/arc/outboundfeeds/rss-all/category/politique/?outputType=xml" }
+    - { name: "20 Minutes (politique)", url: "https://www.20minutes.fr/feeds/rss-politique.xml" }
+    - { name: "BFMTV (politique)", url: "https://www.bfmtv.com/rss/politique/" }
+    - { name: "Ouest-France (France)", url: "https://www.ouest-france.fr/rss/france" }
+  universe: >-
+    Une série satirique en dessin animé vertical (TikTok, environ une minute par épisode). Tout se passe à
+    Paris en 1789, surtout dans la boulangerie de Léna, au faubourg Saint-Antoine. Les responsables politiques
+    d'aujourd'hui y sont transposés en personnages de 1789 : mêmes visages, mêmes manies, mêmes idées, mais
+    en costume d'époque, avec des titres d'Ancien Régime (le Roi, ses ministres, les ducs, les tribuns de la
+    Convention). L'actualité réelle devient une affaire de l'époque : un impôt devient la gabelle, une loi un
+    édit du Roi, une manifestation une émeute de faubourg, un réseau social le crieur de rue ou un pigeon
+    voyageur. Léna, boulangère franche et pleine de bon sens, pose les questions que tout le monde se pose
+    et a souvent le dernier mot.
