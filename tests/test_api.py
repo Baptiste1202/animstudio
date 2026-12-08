@@ -28,8 +28,9 @@ def test_leaving_mock_with_claude_needs_its_key(client, context):
 def test_providers_listed(client):
     items = client.get("/api/providers").json()
     ids = {i["id"] for i in items}
-    assert {"wan22_selfhosted", "ltx25_selfhosted", "qwen_edit_selfhosted", "nano_banana_pro_edit", "mmaudio"} <= ids
-    assert not ids & {"wan22_public", "seedance15_pro", "seedream_edit", "minimax", "infinitetalk_dub"}   # paid: hidden
+    assert {"wan22_selfhosted", "ltx25_selfhosted", "qwen_edit_selfhosted", "flux3_klein_local", "mmaudio"} <= ids
+    assert not ids & {"wan22_public", "seedance15_pro", "seedream_edit", "minimax", "infinitetalk_dub",
+                      "nano_banana_2_edit", "nano_banana_pro_edit"}   # paid: hidden, everything runs on the tower
 
 
 def test_project_crud_and_validation(client):
@@ -195,9 +196,7 @@ def test_stylize_in_mock_mode(client, context):
 def test_sheet_views_list_models_and_qualities(client):
     v = client.get("/api/characters/sheet-views").json()
     ids = [m["id"] for m in v["models"]]
-    assert ids == ["nano_banana_2_edit", "nano_banana_pro_edit", "qwen_edit_selfhosted", "flux2_klein_local", "flux3_klein_local"]   # paid ones hidden but Nano Banana
-    pro = next(m for m in v["models"] if m["id"] == "nano_banana_pro_edit")
-    assert pro["estimate_usd"] == {"2k": 0.14, "4k": 0.24} and "Google" in pro["label"]
+    assert ids == ["qwen_edit_selfhosted", "flux2_klein_local", "flux3_klein_local"]   # local models only
     qwen = next(m for m in v["models"] if m["id"] == "qwen_edit_selfhosted")
     assert qwen["estimate_usd"] == {"2k": 0, "4k": 0}                                       # local: free
     assert v["default_model"] == "qwen_edit_selfhosted" and [q["id"] for q in v["qualities"]] == ["2k", "4k"]
@@ -207,10 +206,10 @@ def test_sheet_views_list_models_and_qualities(client):
 def test_stylize_with_chosen_model(client, context):
     client.post("/api/characters", json={"name": "Léna"})
     client.post("/api/characters/lena/images", files=[("files", ("l.jpg", b"L", "image/jpeg"))])
-    r = client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane", "provider_id": "nano_banana_2_edit",
+    r = client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane", "provider_id": "flux3_klein_local",
                                                          "quality": "4k"}).json()
-    assert r["model"] == "Nano Banana 2 (Google, payant)" and r["quality"] == "4k"
-    assert "Nano Banana 2 (Google, payant) 4k" in context.costs.entries()[-1].note
+    assert r["model"] == "FLUX 3 klein (local, version finale)" and r["quality"] == "4k"
+    assert "FLUX 3 klein (local, version finale) 4k" in context.costs.entries()[-1].note
     assert client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane",
                                                              "provider_id": "seedream_t2i"}).status_code == 400
     assert client.post("/api/characters/lena/stylize", json={"style_id": "peinture_arcane",

@@ -72,6 +72,7 @@ hook:
     - "Mouvement dès la première seconde (personnage ou caméra)."
     - "Si dialogue : une réplique courte et intrigante."
     - "Même en rythme contemplatif : image saisissante et mouvement."
+    - "Si l'histoire le permet, au moins une variante ouvre sur Léna qui se filme en selfie (bras tendu, face caméra, format vertical) et lance le sujet comme une créatrice de contenu : anachronisme assumé. Son prompt d'image contient le mot « selfie »."
 
 ending:
   rules:

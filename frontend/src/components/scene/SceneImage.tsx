@@ -3,7 +3,7 @@
 // prompt shows at once. Rare actions and the end image are folded away.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, usd } from "../../api";
+import { api } from "../../api";
 import type { ImageTarget } from "../../api";
 import type { Project, Scene, SceneImagePreview } from "../../types";
 import ImageDropZone from "../ImageDropZone";
@@ -13,12 +13,10 @@ import { isChained, sceneTitle } from "./state";
 const ROLE_LABEL = { start: "image de départ", character: "personnage", place: "lieu (appui)", style: "style" } as const;
 
 export interface ImageGen {
-  model: string;          // image model id, chosen in the toolbar
-  modelLabel: string;
-  unitPrice: string;
+  model: string;          // the final image model (local), used for every image
   busy: boolean;
   generate: (target: ImageTarget) => void;
-  final: { label: string; generate: () => void } | null;   // null: the final model is already the chosen one, or unavailable
+  draft: (() => void) | null;   // quick try with the fast local model; null when unavailable
 }
 
 export default function SceneImage({ project, scene: s, gen, active, onDirty }: {
@@ -62,11 +60,11 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
         <button disabled={!dirty || save.isPending} onClick={() => save.mutate({ image_prompt: prompt })}>Enregistrer le prompt</button>
         <button className={s.image_path ? "" : "primary"} disabled={running || gen.busy || dirty || !gen.model}
                 onClick={() => gen.generate("start")} title={dirty ? "Enregistre d'abord le prompt" : ""}>
-          {running ? "Génération…" : s.image_path ? "Régénérer" : "Générer"} avec {gen.modelLabel} ({gen.unitPrice})</button>
-        {gen.final && s.image_path && (
-          <button disabled={running || gen.busy || dirty} onClick={gen.final.generate}
-                  title="Refait l'image avec ce modèle, plus lent et plus fidèle. La composition peut changer ; l'essai reste dans les versions.">
-            Version finale avec {gen.final.label}</button>
+          {running ? "Génération…" : s.image_path ? "Régénérer" : "Générer"}</button>
+        {gen.draft && (
+          <button disabled={running || gen.busy || dirty} onClick={gen.draft}
+                  title="Image d'essai en quelques secondes (modèle rapide, moins fidèle) pour tester le prompt ; elle reste dans les versions.">
+            Essai rapide</button>
         )}
         <span className="spacer" />
         <label className="check"><input type="checkbox" checked={s.image_validated} disabled={!s.image_path || running}
@@ -99,7 +97,7 @@ export function SentPreview({ p }: { p: SceneImagePreview }) {
         · {plural(p.characters.length, "personnage")}{p.place_sent ? " · lieu envoyé" : " · lieu non envoyé"}</span>
       {p.characters_without_reference.length > 0 && (
         <span className="badge badge-warn">Sans image de référence (dessinés d'après leur seule description) :
-          {" "}{p.characters_without_reference.join(", ")} — un modèle qui accepte plus d'images ferait mieux</span>
+          {" "}{p.characters_without_reference.join(", ")} — ajoute-leur des images finales dans la page Personnages</span>
       )}
       {p.named_not_ticked.length > 0 && (
         <span className="badge badge-warn">Le prompt nomme {p.named_not_ticked.join(", ")}, absent{p.named_not_ticked.length > 1 ? "s" : ""}
@@ -129,7 +127,7 @@ export function Versions({ scene: s, kind, current, onPick }: {
     <div className="row">
       <span className="muted">Versions :</span>
       {list.map((v) => (
-        <img key={v.n} src={`/media/${v.path}`} alt={`v${v.n}`} title={`v${v.n} · ${v.provider ?? ""} ${v.note} · ${usd(v.cost_usd)}`}
+        <img key={v.n} src={`/media/${v.path}`} alt={`v${v.n}`} title={`v${v.n} · ${v.provider ?? ""} ${v.note}`}
              className={`version-thumb ${v.path === current ? "current" : ""}`}
              onClick={() => v.path !== current && onPick(v.n)} />
       ))}
@@ -228,7 +226,7 @@ function EndImage({ project, scene: s, gen, active }: { project: Project; scene:
               {dirty && <button onClick={() => setPrompt(s.end_image_prompt)}>Annuler</button>}
               <button disabled={!dirty || save.isPending} onClick={() => save.mutate({ end_image_prompt: prompt })}>Enregistrer</button>
               <button disabled={running || gen.busy || dirty || !gen.model || !s.end_image_prompt.trim()} onClick={() => gen.generate("end")}>
-                {s.end_image_path ? "Régénérer" : "Générer"} l'image de fin ({gen.unitPrice})</button>
+                {s.end_image_path ? "Régénérer" : "Générer"} l'image de fin</button>
               {s.end_image_path && <button className="danger" disabled={running || remove.isPending} onClick={() => remove.mutate()}>Retirer</button>}
             </div>
             <ImageDropZone disabled={upload.isPending || running} onFiles={(files) => upload.mutate(files[0])} />

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, usd } from "../api";
+import { api } from "../api";
 
 export default function ProjectsPage() {
   const qc = useQueryClient();
@@ -32,7 +32,7 @@ export default function ProjectsPage() {
         {projects.data?.map((p) => (
           <Link key={p.id} to={`/projets/${p.id}`} className="card" style={{ textDecoration: "none", color: "inherit" }}>
             <h3>{p.title}</h3>
-            <p className="muted">Étape {p.current_step} / 7 · {p.target_duration_s} s · {usd(p.spent_usd)}</p>
+            <p className="muted">Étape {p.current_step} / 7 · {p.target_duration_s} s</p>
           </Link>
         ))}
       </div>

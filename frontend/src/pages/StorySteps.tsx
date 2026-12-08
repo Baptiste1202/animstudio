@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, usd } from "../api";
+import { api } from "../api";
 import type { Bible, Character, HookVariant, Project, StoryStep } from "../types";
 
 const STEP_LABELS: Record<StoryStep, string> = {
@@ -20,7 +20,7 @@ function useCharacters() {
   return new Map((q.data ?? []).map((c) => [c.slug, c]));
 }
 
-/** Button running one agent step: price shown, budget confirmation, scene replacement confirmation. */
+/** Button running one agent step (local LLM), with the scene replacement confirmation. */
 function RunButton({ project, step, again, primary = true, disabled = false, onDone }: {
   project: Project;
   step: StoryStep;
@@ -30,40 +30,27 @@ function RunButton({ project, step, again, primary = true, disabled = false, onD
   onDone?: () => void;
 }) {
   const qc = useQueryClient();
-  const est = useQuery({ queryKey: ["story-estimates", project.id], queryFn: () => api.storyEstimates(project.id) });
-  const [last, setLast] = useState<{ cost: number; mock: boolean } | null>(null);
   const run = useMutation({
     mutationFn: async () => {
-      const body: { confirmed?: boolean; replace?: boolean } = {};
+      const body: { confirmed?: boolean; replace?: boolean } = { confirmed: true };
       if (step === "breakdown" && project.scenes.length > 0) {
         if (!confirm(`Remplacer les ${project.scenes.length} scènes actuelles par un nouveau découpage ?`)) return null;
         body.replace = true;
       }
-      try {
-        return await api.storyRun(project.id, step, body);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 428 && confirm(e.message + "\n\nContinuer quand même ?")) {
-          return api.storyRun(project.id, step, { ...body, confirmed: true });
-        }
-        throw e;
-      }
+      return api.storyRun(project.id, step, body);
     },
     onSuccess: (r) => {
       if (!r) return;
       qc.setQueryData(["project", project.id], r.project);
-      qc.invalidateQueries({ queryKey: ["costs"] });
-      setLast({ cost: r.cost_usd, mock: r.mock });
       onDone?.();
     },
   });
-  const price = est.data ? (est.data.mock ? "simulation" : `≈ ${usd(est.data.estimate_usd[step])}`) : "";
   const label = again ? `Refaire : ${STEP_LABELS[step].toLowerCase()}` : STEP_LABELS[step];
   return (
     <span className="row">
       <button className={primary ? "primary" : ""} disabled={disabled || run.isPending} onClick={() => run.mutate()}>
-        {run.isPending ? "Claude réfléchit… (jusqu'à 1 min)" : `${label} (${price})`}
+        {run.isPending ? "L'agent réfléchit… (une à trois minutes)" : label}
       </button>
-      {last && !run.isPending && <span className="muted">{last.mock ? "Simulation, 0 $" : `Coût : ${usd(last.cost)}`}</span>}
       {run.error && <span className="error">{run.error.message}</span>}
     </span>
   );
@@ -91,7 +78,7 @@ export function AnalysisCard({ project }: { project: Project }) {
         <span className="spacer" />
         <RunButton project={project} step="analyze" again={!!a} />
       </div>
-      {!a && <p className="muted">Claude lit le pseudo-scénario et le casting, résume le film, repère les personnages
+      {!a && <p className="muted">L'agent lit le pseudo-scénario et le casting, résume le film, repère les personnages
         et pose des questions s'il manque quelque chose. Les personnages du casting apparaîtront dans le film même si
         le scénario ne les nomme pas : donne-leur un rôle dans la carte Casting.</p>}
       {a && (
@@ -149,14 +136,14 @@ export function StepClarifications({ project, goTo }: { project: Project; goTo: 
   if (!a) return <div className="card notice">Lance d'abord l'analyse du scénario (étape 1).</div>;
   if (!a.questions.length) return (
     <div className="card stack">
-      <p>Claude n'a pas de question : le scénario est assez clair.</p>
+      <p>L'agent n'a pas de question : le scénario est assez clair.</p>
       <div><button className="primary" onClick={() => goTo(3)}>Continuer vers la bible</button></div>
     </div>
   );
   return (
     <div className="card stack">
-      <h3>Questions de Claude</h3>
-      <p className="muted">Réponds à celles qui comptent pour toi, ou passe : Claude choisira lui-même.</p>
+      <h3>Questions de l'agent</h3>
+      <p className="muted">Réponds à celles qui comptent pour toi, ou passe : l'agent choisira lui-même.</p>
       {a.questions.map((q) => (
         <div key={q.id} className="stack panel">
           <strong>{q.question}</strong>
@@ -166,7 +153,7 @@ export function StepClarifications({ project, goTo }: { project: Project; goTo: 
               <button key={s} onClick={() => setAnswers({ ...answers, [q.id]: s })}>{s}</button>
             ))}
           </div>
-          <textarea className="short" value={answers[q.id] ?? ""} placeholder="Ta réponse (vide = Claude décide)"
+          <textarea className="short" value={answers[q.id] ?? ""} placeholder="Ta réponse (vide = l'agent décide)"
                     onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })} />
         </div>
       ))}

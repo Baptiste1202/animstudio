@@ -38,7 +38,7 @@ from animstudio.providers.registry import ProviderRegistry
 router = APIRouter(prefix="/api/projects/{project_id}/images", tags=["images"])
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "flux2_klein_local"     # drafts: local ComfyUI, fast; Nano Banana Pro when ComfyUI is not running
+DEFAULT_MODEL = "flux2_klein_local"     # drafts ("essai rapide"): local ComfyUI, seconds per image
 FINAL_MODEL = "flux3_klein_local"       # "version finale": slower, fewest errors of the bench
 MAX_REFS_TOTAL = 10            # keeps the inline (base64) request well under RunPod's 10 MB limit
 _tasks: set[asyncio.Task] = set()
@@ -138,7 +138,7 @@ def options(project_id: str, c: AppContext = Depends(ctx)):
     return {
         "models": models,
         "qualities": [{"id": q, "label": label} for q, (label, _) in SCENE_QUALITIES.items()],
-        "default_model": next((m for m in (DEFAULT_MODEL, "nano_banana_pro_edit") if m in ids), ids[0] if ids else None),
+        "default_model": DEFAULT_MODEL if DEFAULT_MODEL in ids else (ids[0] if ids else None),
         "final_model": FINAL_MODEL if FINAL_MODEL in ids else None,
         "mock": c.cfg.mock,
     }

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, usd } from "../api";
+import { api } from "../api";
 import ProjectGallery from "../components/ProjectGallery";
 import type { ModeDefinition, Project, Style } from "../types";
 import { StepExport } from "./StepExport";
@@ -36,8 +36,6 @@ export default function ProjectPage() {
     if (params.get("onglet")) next.set("onglet", params.get("onglet")!);   // keep the open tab from scene to scene
     setParams(next);
   };
-  const settings = useQuery({ queryKey: ["settings"], queryFn: api.settings });
-
   const update = useMutation({
     mutationFn: (changes: Record<string, unknown>) => api.updateProject(id, changes),
     onSuccess: (p) => qc.setQueryData(["project", id], p),
@@ -53,14 +51,6 @@ export default function ProjectPage() {
     <div className="stack">
       <div className="row">
         <h1 style={{ margin: 0 }}>{p.title}</h1>
-        <span className="spacer" />
-        <span className="muted">Dépensé : {usd(p.spent_usd)} sur</span>
-        <input key={p.budget_usd ?? "default"} type="number" min={0} step={1} style={{ width: 80 }}
-               defaultValue={p.budget_usd ?? settings.data?.budget.default_project_usd ?? 5}
-               title="Budget du projet : au-delà, chaque action demande une confirmation"
-               onBlur={(e) => Number(e.target.value) !== (p.budget_usd ?? settings.data?.budget.default_project_usd)
-                 && update.mutate({ budget_usd: Number(e.target.value) })} />
-        <span className="muted">$ de budget</span>
       </div>
       <div className="stepper">
         {STEPS.map((s, i) => (

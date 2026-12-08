@@ -130,6 +130,7 @@ providers:
       note: "bon rapport qualité/prix ; a accepté une personnalité réelle (Macron, 15 nov.)"
     nano_banana_2_edit:
       kind: image_edit
+      hidden: true      # paid cloud model: everything is generated on the tower
       label: "Nano Banana 2 (Google, payant)"
       endpoint_id: google-nano-banana-2-edit
       transport: data_uri
@@ -138,6 +139,7 @@ providers:
       note: "plus puissant, jusqu'à 4K ; modèle Google : refusera probablement les personnalités réelles"
     nano_banana_pro_edit:
       kind: image_edit
+      hidden: true      # paid cloud model: everything is generated on the tower
       label: "Nano Banana Pro (Google, payant)"
       endpoint_id: nano-banana-pro-edit
       transport: data_uri
@@ -339,5 +341,8 @@ news:
     en costume d'époque, avec des titres d'Ancien Régime (le Roi, ses ministres, les ducs, les tribuns de la
     Convention). L'actualité réelle devient une affaire de l'époque : un impôt devient la gabelle, une loi un
     édit du Roi, une manifestation une émeute de faubourg, un réseau social le crieur de rue ou un pigeon
-    voyageur. Léna, boulangère franche et pleine de bon sens, pose les questions que tout le monde se pose
-    et a souvent le dernier mot.
+    voyageur. Léna est l'héroïne de la série et apparaît dans chaque épisode : boulangère magnétique et
+    irrésistible, au regard qui accroche, franche et pleine de bon sens ; le public doit tomber amoureux
+    d'elle. Elle pose les questions que tout le monde se pose, tient tête aux puissants et a presque toujours
+    le dernier mot. Quand l'histoire le permet, l'épisode s'ouvre sur Léna qui se filme en selfie, bras
+    tendu, face caméra, comme une créatrice de contenu : un anachronisme assumé qui lance le sujet.

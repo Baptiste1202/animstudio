@@ -2,13 +2,12 @@
 // sent (editable), versions. Lines and duration are in the "Plan" tab.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { api, usd } from "../../api";
+import { api } from "../../api";
 import type { Project, Scene, VideoOptions } from "../../types";
 import { isChained } from "./state";
 
 export interface VideoGen {
   resolution: string;
-  price: string;
   busy: boolean;
   generate: () => void;
 }
@@ -79,7 +78,7 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
         <button disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>Enregistrer</button>
         <button className={s.video_path ? "" : "primary"} disabled={!canStart || running || gen.busy || dirty || sentDirty}
                 onClick={gen.generate} title={!canStart ? "Il faut d'abord une image de départ (onglet Image)" : dirty || sentDirty ? "Enregistre d'abord" : ""}>
-          {running ? "Animation en cours…" : s.video_path ? "Réanimer" : "Animer"} en {gen.resolution} ({gen.price})</button>
+          {running ? "Animation en cours…" : s.video_path ? "Réanimer" : "Animer"} en {gen.resolution}</button>
       </div>
       {!canStart && <span className="muted">Il faut d'abord une image de départ (onglet Image).</span>}
       {s.video_status === "failed" && <p className="error">Échec : {s.video_error}</p>}
@@ -108,7 +107,7 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
           <span className="muted">Versions :</span>
           {videos.map((v) => (
             <button key={v.n} className={v.path === s.video_path ? "primary" : ""} disabled={v.path === s.video_path}
-                    title={`${v.provider ?? ""} · ${usd(v.cost_usd)}`} onClick={() => pick.mutate(v.n)}>v{v.n} · {v.note}</button>
+                    title={v.provider ?? ""} onClick={() => pick.mutate(v.n)}>v{v.n} · {v.note}</button>
           ))}
         </div>
       )}

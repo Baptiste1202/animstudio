@@ -19,7 +19,7 @@ def test_config_loads_providers(cfg):
         p = cfg.provider(cat, pid)
         assert p.transport == "local_comfyui" and not p.pricing and not p.hidden   # this PC's ComfyUI, free
     assert cfg.provider("video", "seedance15_pro").hidden                     # kept for old scenes, not offered
-    assert not cfg.provider("image", "nano_banana_pro_edit").hidden           # the only paid models left
+    assert cfg.provider("image", "nano_banana_pro_edit").hidden               # paid: not offered, all on the tower
     assert cfg.runpod.gpu_endpoint_id is None                                 # no RunPod GPU session
     assert "seedance25" not in json.dumps(cfg.model_dump(mode="json"))   # dropped: too expensive
 

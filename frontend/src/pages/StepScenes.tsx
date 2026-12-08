@@ -1,10 +1,10 @@
-// Step 5, the scene workshop. Toolbar: the models and batch runs. Left: every scene and where it
-// stands. Right: one scene, everything about it in four tabs (plan, image, animation, voice), each
-// field editable in one place only.
+// Step 5, the scene workshop. Toolbar: definition and batch runs (everything runs on the tower's GPU:
+// no model to pick, no price). Left: every scene and where it stands. Right: one scene, everything
+// about it in four tabs (plan, image, animation, voice), each field editable in one place only.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { api, ApiError, usd } from "../api";
+import { api, ApiError } from "../api";
 import type { ImageTarget } from "../api";
 import SceneActions from "../components/SceneActions";
 import SceneImage, { type ImageGen } from "../components/scene/SceneImage";
@@ -38,16 +38,13 @@ export function StepScenes({ project, sceneId, onSelect }: {
   const imgOpts = useQuery({ queryKey: ["image-options", project.id], queryFn: () => api.imageOptions(project.id) });
   const scenesKey = scenes.map((s) => `${s.id}:${s.video_provider}:${s.duration_s}:${s.voice_method}`).join();
   const vidOpts = useQuery({ queryKey: ["video-options", project.id, scenesKey], queryFn: () => api.videoOptions(project.id) });
-  const [imageModel, setImageModel] = useState(() => remember("scene-image-model"));
   const [quality, setQuality] = useState(() => remember("scene-image-quality") || "hd");
   const [resolution, setResolution] = useState(() => remember("video-resolution") || "480p");
-  const models = imgOpts.data?.models ?? [];
-  const model = models.find((m) => m.id === imageModel && m.available)
-    ?? models.find((m) => m.id === imgOpts.data?.default_model) ?? models.find((m) => m.available);
-  const finalModel = models.find((m) => m.id === imgOpts.data?.final_model && m.id !== model?.id);
-  const mock = !!imgOpts.data?.mock;
-  const unit = model?.estimate_usd[quality] ?? 0;
-  const imagePrice = (n: number) => (mock ? "simulation" : unit ? `≈ ${usd(unit * n)}` : "gratuit");
+  // Images are made with the final model; the draft model (seconds instead of minutes) tries a prompt.
+  const models = (imgOpts.data?.models ?? []).filter((m) => m.available);
+  const model = models.find((m) => m.id === imgOpts.data?.final_model)
+    ?? models.find((m) => m.id === imgOpts.data?.default_model) ?? models[0];
+  const draftModel = models.find((m) => m.id === imgOpts.data?.default_model && m.id !== model?.id);
 
   // batch: start images missing (not chained), end images whose prompt is written
   const missing = scenes.filter((s) => !s.image_path && !isChained(s) && s.image_status !== "running");
@@ -60,11 +57,6 @@ export function StepScenes({ project, sceneId, onSelect }: {
     const prev = scenes.find((o) => o.order === s.order - 1);
     if (isChained(s) ? !!prev && (!!prev.video_path || ready.includes(prev)) : !!s.image_path) ready.push(s);
   }
-  const vModels = vidOpts.data?.models ?? [];
-  const est = (s: Scene) => vidOpts.data?.estimates[s.id]?.[resolution] ?? 0;
-  const coldStart = (list: Scene[]) => [...new Set(list.map((s) => s.video_provider))]
-    .reduce((t, id) => t + (vModels.find((m) => m.id === id)?.cold_start_usd ?? 0), 0);
-  const videoPrice = (v: number) => (vidOpts.data?.mock ? "simulation" : v ? `≈ ${usd(v)}` : "gratuit");
   const running = scenes.filter((s) => s.image_status === "running" || s.end_image_status === "running"
     || s.video_status === "running").length;
 
@@ -94,14 +86,6 @@ export function StepScenes({ project, sceneId, onSelect }: {
   return (
     <div className="stack">
       <div className="card toolbar">
-        <label className="field">Modèle d'image
-          <select value={model?.id ?? ""} onChange={(e) => setImageModel(remember("scene-image-model", e.target.value))}>
-            {models.map((x) => (
-              <option key={x.id} value={x.id} disabled={!x.available}>
-                {x.label} — {usd(x.estimate_usd[quality] ?? 0)}{x.available ? "" : ` (${x.reason})`}</option>
-            ))}
-          </select>
-        </label>
         <label className="field">Définition
           <select value={quality} onChange={(e) => setQuality(remember("scene-image-quality", e.target.value))}>
             {imgOpts.data?.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
@@ -115,11 +99,12 @@ export function StepScenes({ project, sceneId, onSelect }: {
         <div className="toolbar-actions">
           <button disabled={!model || !toMake || genImages.isPending} onClick={() => genImages.mutate(undefined)}
                   title={missingEnds.length ? `dont ${missingEnds.length} image(s) de fin` : ""}>
-            Générer les {toMake} image(s) manquante(s) ({imagePrice(toMake)})</button>
+            Générer les {toMake} image(s) manquante(s)</button>
           <button disabled={!ready.length || genVideos.isPending} onClick={() => genVideos.mutate(undefined)}>
-            Animer les {ready.length} scène(s) prête(s) ({videoPrice(ready.reduce((t, s) => t + est(s), 0) + coldStart(ready))})</button>
+            Animer les {ready.length} scène(s) prête(s)</button>
           {running > 0 && <span className="badge badge-warn">{running} en cours…</span>}
         </div>
+        {!model && imgOpts.data && <p className="error">Aucun modèle d'image disponible : ComfyUI tourne-t-il sur la tour ?</p>}
         {(genImages.error || genVideos.error) && <p className="error">{(genImages.error ?? genVideos.error)?.message}</p>}
       </div>
 
@@ -127,13 +112,10 @@ export function StepScenes({ project, sceneId, onSelect }: {
         <SceneList project={project} selected={current.id} onSelect={select} />
         <ScenePanel key={current.id} project={project} scene={current} dirty={dirty} onSelect={select}
                     videoOptions={vidOpts.data}
-                    imageGen={{ model: model?.id ?? "", modelLabel: model?.label ?? "—", unitPrice: imagePrice(1),
-                                busy: genImages.isPending,
+                    imageGen={{ model: model?.id ?? "", busy: genImages.isPending,
                                 generate: (target) => genImages.mutate({ ids: [current.id], target }),
-                                final: finalModel ? { label: finalModel.label.split(" (")[0],
-                                  generate: () => genImages.mutate({ ids: [current.id], model: finalModel.id }) } : null }}
-                    videoGen={{ resolution, price: videoPrice(est(current) + coldStart([current])), busy: genVideos.isPending,
-                                generate: () => genVideos.mutate([current.id]) }} />
+                                draft: draftModel ? () => genImages.mutate({ ids: [current.id], model: draftModel.id }) : null }}
+                    videoGen={{ resolution, busy: genVideos.isPending, generate: () => genVideos.mutate([current.id]) }} />
       </div>
     </div>
   );
