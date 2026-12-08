@@ -254,7 +254,7 @@ async def _generate_one(c: AppContext, project_id: str, scene_id: str, provider_
         provider = c.providers.get("image", provider_id)
         res = await provider.generate(prompt, f"projects/{project_id}/scenes/{scene_id}/{kind}_v{n}.png",
                                       references=refs.keys, size=SCENE_QUALITIES[quality][1],
-                                      negative_prompt=assets.style.negative)
+                                      negative_prompt=assets.style.negative, style=assets.style.id)
         ProviderRegistry.record(c.costs, res, "image:scene", project_id=project_id, scene_id=scene_id,
                                 note=f"scène {scene.order + 1}{' (fin)' if target == 'end' else ''} · {pcfg.label} {quality}")
         scene = c.repo.get_scene(scene_id)          # it may have been edited meanwhile

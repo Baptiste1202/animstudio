@@ -375,3 +375,8 @@ def test_character_lora_only_when_alone():
     assert character_loras(loras, alone) == [("lena.safetensors", 0.8)]
     assert character_loras(loras, "Reference images: image 1 shows Léna; image 2 shows La Cliente. Draw each") == []
     assert character_loras(loras, "Reference images: image 1 shows Macron. Draw each") == [] and character_loras(loras, "Léna") == []
+    by_style = [{"name": "Léna", "file": "cartoon.safetensors", "styles": ["peinture_arcane"]},
+                {"name": "Léna", "file": "real.safetensors", "strength": 0.9, "styles": ["realiste_1789"]}]
+    assert character_loras(by_style, alone, "realiste_1789") == [("real.safetensors", 0.9)]
+    assert character_loras(by_style, alone, "peinture_arcane") == [("cartoon.safetensors", 1.0)]
+    assert character_loras(by_style, alone) == []

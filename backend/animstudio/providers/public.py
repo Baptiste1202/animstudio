@@ -102,7 +102,7 @@ class SeedreamT2I(PublicEndpoint):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         if references:
             raise GenerationFailed("Seedream T2I n'accepte pas d'image de référence : utilise Seedream Edit")
         payload = {"prompt": prompt, "negative_prompt": negative_prompt, "size": _size(size), "seed": seed,
@@ -131,7 +131,7 @@ class ImageEdit(PublicEndpoint):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         if not references:
             raise GenerationFailed(f"{self.label} a besoin d'au moins une image de référence")
         max_refs = self.cfg.params.get("max_refs", 10)

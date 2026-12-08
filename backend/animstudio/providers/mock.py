@@ -87,7 +87,7 @@ class MockImage(_MockBase):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         started = time.monotonic()
         await asyncio.sleep(MOCK_DELAY_S)
         refs = f" [{len(references)} réf.]" if references else ""

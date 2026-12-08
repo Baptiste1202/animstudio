@@ -197,7 +197,7 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
                                                f"Cette image coûte environ {estimate:.2f} $."))
     prompt = build_prompt(char, style, body.view, len(subject), len(style_refs))
     res = await provider.generate(prompt, f"tmp/stylize/{uuid4().hex}.png", references=subject + style_refs,
-                                  size=size, negative_prompt=style.negative)
+                                  size=size, negative_prompt=style.negative, style=style.id)
     ProviderRegistry.record(c.costs, res, "image:character_sheet",
                             note=f"{char.name} · {VIEWS[body.view].label} · {style.id} · {pcfg.label} {body.quality}")
     suffix = PurePosixPath(res.key).suffix

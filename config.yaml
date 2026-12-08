@@ -223,8 +223,20 @@ providers:
         max_mp: 4.0
         steps: 16
         alpha: 16.0
-        loras:                     # a character's LoRA, used when it is the only character of the image
-          - { name: "Léna", file: lena_flux3_v1.safetensors, strength: 0.8 }
+        # A character's LoRA, used when it is the only character of the image; `styles` limits it to
+        # those styles (no `styles`: every style). The *_reel_* LoRAs were trained on photos (Dec 2026).
+        loras:
+          - { name: "Léna", file: lena_flux3_v1.safetensors, strength: 0.8,
+              styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, aquarelle_2d, anime] }
+          - { name: "Léna", file: lena_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Macron", file: emmanuelle_macron_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Marine Lepen", file: marine_lepen_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Jean-Luc Mélenchon", file: jean_luc_melenchon_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Jordan Bardella", file: jordan_bardella_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Gabriel Attal", file: gabriel_attal_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Donald Trump", file: donald_trump_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Bruno Retailleau", file: bruno_retailleau_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Raphaël Glucksmann", file: raphael_glucksmann_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
         estimated_exec_s: 200
         estimated_cold_start_s: 60
       note: "gratuit ; qualité maximale ; 10 images de référence ; 3 à 5 minutes par image"

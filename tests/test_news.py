@@ -35,7 +35,8 @@ def test_feed_parsing_and_selection(cfg):
                                 ("La réforme est morte au Sénat", "Mon, 07 Dec 2026 09:00:00 +0100"),
                                 ("Le Premier ministre défend son budget", "Mon, 07 Dec 2026 09:00:00 +0100")), "J")
     kept, excluded = news.select_headlines(grim, news.window_start(TODAY), per_feed=10, limit=50)
-    assert [h.title for h in kept] == ["Le Premier ministre défend son budget"] and excluded == 4
+    assert [h.title for h in kept] == ["Procès du député : verdict attendu",           # judicial news allowed
+                                       "Le Premier ministre défend son budget"] and excluded == 3
 
 
 def test_fetch_keeps_going_when_a_feed_fails(cfg):

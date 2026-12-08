@@ -220,7 +220,7 @@ class QwenEditComfyUI(ComfyEndpoint):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         if not references:
             raise GenerationFailed(f"{self.label} a besoin d'au moins une image de référence")
         started = time.monotonic()
@@ -239,13 +239,15 @@ class QwenEditComfyUI(ComfyEndpoint):
                                       "delay_ms": resp.get("delayTime"), "seed": seed})
 
 
-def character_loras(loras: list[dict], prompt: str) -> list[tuple[str, float]]:
+def character_loras(loras: list[dict], prompt: str, style: str = "") -> list[tuple[str, float]]:
     """A character's LoRA, only when it is the one character drawn: with several, its features leak onto
-    the others (Dec 2026: Léna's moles on La Cliente's face). See build_prompt's "Reference images" sentence."""
+    the others (Dec 2026: Léna's moles on La Cliente's face). See build_prompt's "Reference images" sentence.
+    An entry with `styles` only applies to those styles (a cartoon LoRA must not draw a realistic scene)."""
     m = re.search(r"Reference images: (.*?)\. Draw each", prompt)
     if not m or ";" in m.group(1):
         return []
-    return [(x["file"], x.get("strength", 1.0)) for x in loras if m.group(1).endswith(f" {x['name']}")]
+    return [(x["file"], x.get("strength", 1.0)) for x in loras if m.group(1).endswith(f" {x['name']}")
+            and ("styles" not in x or style in x["styles"])]
 
 
 class Flux2ComfyUI(QwenEditComfyUI):
@@ -254,7 +256,7 @@ class Flux2ComfyUI(QwenEditComfyUI):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         prm = self.cfg.params
         started = time.monotonic()
         tag = uuid.uuid4().hex[:10]
@@ -271,7 +273,7 @@ class Flux2ComfyUI(QwenEditComfyUI):
                                             unet=prm.get("unet", comfy_graphs.FLUX3_UNET),
                                             clip=prm.get("clip", comfy_graphs.FLUX3_CLIP),
                                             upsampler=prm.get("upsampler"),
-                                            loras=character_loras(prm.get("loras", []), prompt))
+                                            loras=character_loras(prm.get("loras", []), prompt, style))
         else:
             graph = comfy_graphs.flux2_edit(names, prompt, width, height, seed, f"animstudio/{tag}", steps=steps,
                                             guidance=prm.get("guidance", 4.0), lora=lora, variant=variant,
@@ -293,7 +295,7 @@ class Qwen21ComfyUI(QwenEditComfyUI):
 
     async def generate(self, prompt: str, dest_key: str, references: list[str] | None = None,
                        size: tuple[int, int] = (720, 1280), seed: int = -1,
-                       negative_prompt: str = "") -> GenerationResult:
+                       negative_prompt: str = "", style: str = "") -> GenerationResult:
         prm = self.cfg.params
         started = time.monotonic()
         tag = uuid.uuid4().hex[:10]

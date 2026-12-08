@@ -42,7 +42,9 @@ SATIRE_RULES = """- On se moque des personnalités publiques pour ce qu'elles on
   contre une personne, de violences sexuelles, de maladie, ni impliquant des enfants.
 - Aucun particulier n'est nommé ni montré (témoins, accusés, auteurs d'un geste, anonymes) : seules les personnalités
   publiques le sont, c'est-à-dire les élus, les ministres, les chefs de parti et les dirigeants connus.
-- Pas d'affaire judiciaire en cours ni d'accusation : on ne présente personne comme coupable ou corrompu.
+- Les affaires judiciaires des personnalités publiques sont un sujet permis, en s'en tenant au stade rapporté par
+  les titres : une enquête ou une mise en examen n'est pas une condamnation, une condamnation en première instance
+  peut faire l'objet d'un appel. On n'invente ni délit, ni peine, ni verdict.
 - Pas de violence physique sur une personne réelle (coup, gifle, agression), même pour rire.
 - Pas de propos haineux envers un groupe (origine, religion, sexe, orientation, handicap).
 - Les titres des différents bords politiques sont traités avec la même distance."""
@@ -51,11 +53,12 @@ SATIRE_RULES = """- On se moque des personnalités publiques pour ce qu'elles on
 # Headlines the agent never sees: the local model does not follow the satire rules reliably enough
 # (Dec 2026: an idea built on a death after an ambulance delay, another on a slap before a trial).
 # Word starts, matched on the title and the summary; a few political headlines are lost with them.
+# Judicial words (trial, conviction, investigation) are allowed: public figures' cases are fair game,
+# and crimes against people are still caught by the words for the crime itself.
 SENSITIVE = re.compile(
     r"\b(morte?s?\b|meurt|décè|décéd|tuée?s?\b|tuer\b|homicide|meurtr|assassin|attentat|terroris|viol|agress|gifl|"
     r"frapp|poignard|fusillade|accident|victime|drame|tragédi|suicid|pédo|enfant|mineure?s?\b|bébé|cancer|"
-    r"plainte|procès|tribunal|mise? en examen|garde à vue|condamn|incarcér|prison|détention|détenue?s?\b|enquête|"
-    r"parquet|incendie|noyade|disparue?s?\b|guerre|bombard|otage)", re.IGNORECASE)
+    r"incendie|noyade|disparue?s?\b|guerre|bombard|otage)", re.IGNORECASE)
 
 
 def sensitive(title: str, summary: str = "") -> bool:
