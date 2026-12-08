@@ -59,7 +59,7 @@ def comfyui_jobs(url: str) -> int:
     return len(q.get("queue_running", [])) + len(q.get("queue_pending", []))
 
 
-def free_comfyui(url: str, need_gb: float = 16, wait_s: float = 20) -> None:
+def free_comfyui(url: str, need_gb: float = 21, wait_s: float = 20) -> None:
     """Before a local LLM call: ComfyUI keeps its last models on the GPU, ask it to let them go and
     wait until it did (it frees them between two jobs, not at once)."""
     base = url.rstrip("/")

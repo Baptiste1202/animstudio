@@ -4,11 +4,11 @@ from tests.conftest import needs_ffmpeg
 
 
 def test_health_and_settings(client, monkeypatch):
-    monkeypatch.setattr("animstudio.api.system.installed_models", lambda cfg: ["mistral-small3.2", "qwen3:14b"])
+    monkeypatch.setattr("animstudio.api.system.installed_models", lambda cfg: ["gemma4:31b", "qwen3:14b"])
     assert client.get("/api/health").json() == {"ok": True, "mock": True, "llm": "mock"}
     s = client.get("/api/settings").json()
-    assert s["mock"] is True and s["llm"]["model"] == "mistral-small3.2" and s["llm_provider"] == "ollama"
-    assert s["available_models"] == ["mistral-small3.2", "qwen3:14b"] and s["efforts"] == []   # local: no effort
+    assert s["mock"] is True and s["llm"]["model"] == "gemma4:31b" and s["llm_provider"] == "ollama"
+    assert s["available_models"] == ["gemma4:31b", "qwen3:14b"] and s["efforts"] == []   # local: no effort
     assert s["keys"] == {"ANTHROPIC_API_KEY": False, "RUNPOD_API_KEY": False}
     r = client.put("/api/settings", json={"model": "qwen3:14b"})
     assert r.status_code == 200 and r.json()["llm"]["model"] == "qwen3:14b"

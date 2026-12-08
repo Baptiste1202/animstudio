@@ -14,7 +14,7 @@ from animstudio.core.storage import StorageError, check_key
 
 def test_config_loads_providers(cfg):
     assert cfg.mock is True
-    assert (cfg.llm.provider, cfg.llm.model) == ("ollama", "mistral-small3.2")     # local LLM
+    assert (cfg.llm.provider, cfg.llm.model) == ("ollama", "gemma4:31b")     # local LLM
     for cat, pid in (("video", "ltx25_selfhosted"), ("video", "wan22_selfhosted"), ("image", "qwen_edit_selfhosted")):
         p = cfg.provider(cat, pid)
         assert p.transport == "local_comfyui" and not p.pricing and not p.hidden   # this PC's ComfyUI, free

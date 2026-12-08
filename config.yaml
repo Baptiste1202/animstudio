@@ -21,7 +21,7 @@ llm:
   provider: ollama
   ollama_url: http://127.0.0.1:11434
   num_ctx: 32768                 # contexte Ollama (les prompts des modes sont longs)
-  model: mistral-small3.2
+  model: gemma4:31b             # local, vision + reasoning; better French writing than mistral-small3.2
   effort: medium                 # Claude seulement : low | medium | high | xhigh | max
   max_tokens: 16000
   fallbacks: default             # Claude seulement : repli serveur si un modèle refuse (beta)
