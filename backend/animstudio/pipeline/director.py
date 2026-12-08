@@ -50,6 +50,12 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
         arriving = [names.get(x, x) for x in nxt.characters if x not in scene.characters]
         lines.append("La scène d'après démarre sur la dernière image de celle-ci (plan enchaîné)"
                      + (f" : l'image de fin doit déjà montrer {', '.join(arriving)}, qui arrive." if arriving else "."))
+    loc = next((l for l in ctx.project.bible.locations if l.name.strip().lower() == scene.location.strip().lower()), None)
+    if loc:
+        axis = next((v for v in ctx.views(loc.name) if v.id == scene.view), None)
+        lines.append(f"Lieu : {loc.name} ({loc.description.strip().rstrip('.')})"
+                     + (f" ; axe de caméra : {axis.name} ({axis.description})" if axis else "")
+                     + ". Le décor de l'image reste ce lieu, vu de cet axe : n'en invente pas d'autre (palais, bureau...).")
     lines.append(f"Personnages à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}.")
     lines += [f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues]
     if off:
@@ -68,7 +74,7 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
               "brusques des personnages (springs, jumps, wildly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
               "personnages se répondent dans le même plan, la caméra est fixe. Propose une image de fin quand le mouvement "
               "doit arriver sur un cadrage précis (recul qui découvre la pièce, quelqu'un qui entre, révélation), sinon "
-              "laisse-la vide ; si la scène d'après est enchaînée, l'image de fin montre ceux qui y arrivent. Chaque remarque cite un défaut réellement écrit dans les prompts "
+              "laisse-la vide : un simple push-in vers un visage n'en a pas besoin ; si la scène d'après est enchaînée, l'image de fin montre ceux qui y arrivent. Chaque remarque cite un défaut réellement écrit dans les prompts "
               "actuels : n'en invente pas."]
     return "\n".join(lines)
 

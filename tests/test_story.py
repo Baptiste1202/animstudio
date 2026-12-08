@@ -232,3 +232,12 @@ def test_identifiers_in_prompts_become_names():
     names = {"emmanuelle-macron-4": "Macron", "lena": "Léna"}
     assert story.unbracket("[lena] behind the counter, [emmanuelle-macron-4] in the doorway, [x]", names) == \
         "Léna behind the counter, Macron in the doorway, x"
+
+
+def test_director_is_told_the_place_and_axis(root):
+    from animstudio.core.schemas import Scene
+    from animstudio.pipeline import director
+    ctx = _ctx(root)
+    scene = Scene(project_id=ctx.project.id, order=3, summary="s", location="Boulangerie")
+    text = director.director_request(ctx, scene)
+    assert "Lieu : Boulangerie (bakery)" in text and "n'en invente pas d'autre" in text
