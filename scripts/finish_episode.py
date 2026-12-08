@@ -6,7 +6,8 @@ our voice (Chatterbox TTS + VC) -> LTX-2.5 around the imposed voice -> MMAudio e
 
 work_dir/voix: lignes.json (id, scene, char, text) and choix.json (line id -> wav file name).
 Each clip becomes a new version of the scene (never validated here). film: work_dir/episode.mp4
-(+ _sous_titres.mp4 with burnt-in subtitles and the AI notice).
+(+ _sous_titres.mp4 with burnt-in subtitles). The AI notice is not burnt in: TikTok shows it from the
+video's metadata ("Contenu généré par IA", ticked when publishing).
 """
 
 from __future__ import annotations
@@ -220,12 +221,11 @@ def film(c, pid: str, work: Path) -> None:
     ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out))
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\n"
             "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-            "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n"
-            "Style: IA,DejaVu Sans,28,&H60FFFFFF,&H60000000,&H00000000,0,1,2,0,9,30,30,40,1\n\n[Events]\n"
+            "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n\n[Events]\n"
             "Format: Layer, Start, End, Style, Text\n")
     ass = work / "sous_titres.ass"
-    ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events)
-                   + f"Dialogue: 0,{ass_time(0)},{ass_time(t)},IA,Contenu généré par IA\n", encoding="utf-8")
+    ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events),
+                   encoding="utf-8")
     ffmpeg("-i", str(out), "-vf", f"ass={ass}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(work / "episode_sous_titres.mp4"))
     print("film", round(t, 1), "s")
 

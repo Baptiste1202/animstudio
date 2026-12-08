@@ -99,7 +99,9 @@ class Character(BaseModel):
 
 class Place(BaseModel):
     """A set (bakery, Hall of Mirrors, street). Its images are a guide, not a fixed backdrop:
-    scene images may reframe it, widen it, add furniture or props."""
+    scene images may reframe it, widen it, add furniture or props. A plate is different: one of its
+    images, empty and vertical, drawn in a given style from a fixed camera position; scenes of that
+    style are then drawn into it, so the room stays the same from one shot to the next."""
 
     id: str = Field(default_factory=lambda: new_id("plc"))
     slug: str
@@ -107,6 +109,7 @@ class Place(BaseModel):
     description: str = ""          # visual description, in English, reused in image prompts
     notes: str = ""                # author's notes (what may change, era, mood)
     images: list[str] = Field(default_factory=list)
+    plates: dict[str, str] = Field(default_factory=dict)   # style id -> image name: the fixed set of that style
     tags: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -120,7 +123,7 @@ class ProjectSettings(BaseModel):
     audience: str = "tout_public"
     dialogue_density: str = "peu"
     subtitles: bool = True
-    ai_label: bool = True          # "Contenu généré par IA" burnt into the video
+    ai_label: bool = True          # reminder to tick TikTok's "Contenu généré par IA" label (metadata, not burnt in)
     sfx: bool = True               # sound effects (MMAudio or native audio)
 
 

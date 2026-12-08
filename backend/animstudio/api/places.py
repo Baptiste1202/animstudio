@@ -57,6 +57,15 @@ async def upload_images(slug: str, files: list[UploadFile] = File(...), c: AppCo
     return _out(c, c.places.add_images(slug, batch))
 
 
+class Plate(BaseModel):
+    image: str | None = None       # None: no plate for this style
+
+
+@router.put("/{slug}/plates/{style}")
+def set_plate(slug: str, style: str, body: Plate, c: AppContext = Depends(ctx)):
+    return _out(c, c.places.set_plate(slug, style, body.image))
+
+
 @router.delete("/{slug}/images/{name}")
 def delete_image(slug: str, name: str, c: AppContext = Depends(ctx)):
     return _out(c, c.places.remove_image(slug, name))

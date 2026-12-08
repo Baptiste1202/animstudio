@@ -88,6 +88,7 @@ export interface Place {
   notes: string;
   images: string[];
   image_urls: string[];
+  plates: Record<string, string>;   // style id -> image name: the fixed set scenes of that style are drawn into
   tags: string[];
 }
 
@@ -342,7 +343,7 @@ export interface SceneImageOptions {
 
 export interface SceneImagePreview {
   prompt: string;
-  references: { url: string; label: string; role: "start" | "character" | "place" | "style" }[];
+  references: { url: string; label: string; role: "start" | "character" | "place" | "plate" | "style" }[];
   model: string;
   max_refs: number;
   characters: string[];

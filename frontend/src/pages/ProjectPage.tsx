@@ -167,7 +167,7 @@ function SettingsCard({ project, mode, styles, onChange, setSetting }: {
         <label className="check"><input type="checkbox" checked={s.sfx}
           onChange={(e) => setSetting("sfx", e.target.checked)} />Bruitages</label>
         <label className="check"><input type="checkbox" checked={s.ai_label}
-          onChange={(e) => setSetting("ai_label", e.target.checked)} />Mention « Contenu généré par IA »</label>
+          onChange={(e) => setSetting("ai_label", e.target.checked)} />Rappel : cocher « Contenu généré par IA » sur TikTok</label>
       </div>
       {rhythm && (
         <p className="muted">

@@ -45,6 +45,7 @@ class SceneAssets:
     # Finished frames of the film showing one character (from the style board): they carry the art
     # style better than model sheets, which may be drawn in another style.
     frames: set[str] = field(default_factory=set)
+    plates: dict[str, str] = field(default_factory=dict)    # place slug -> its plate in this style (image key)
 
 
 def scene_location(project: Project, scene: Scene) -> Location | None:
@@ -54,14 +55,18 @@ def scene_location(project: Project, scene: Scene) -> Location | None:
 
 def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_refs: int,
                     with_place: bool = True) -> References:
-    """Characters first (those with finished frames of the film first), then the place; style
+    """The place's plate first when it has one in this style (the scene is drawn into it), then the
+    characters (those with finished frames of the film first), then the place's other images; style
     examples only when no character is drawn (characters' frames carry the style, and examples of
-    another subject pull the rendering away). Trimmed to the model's limit (style first, then
-    place, then one image per character)."""
+    another subject pull the rendering away). Trimmed to the model's limit (style first, then extra
+    character views; the place keeps one slot even in a crowded scene)."""
     chars = [(slug, assets.characters[slug]) for slug in scene.characters if slug in assets.characters]
     chars.sort(key=lambda sc: not any(k in assets.frames for k in sc[1][1]))
     loc = scene_location(project, scene)
-    place = assets.place_images.get(loc.place, []) if with_place and loc and loc.place else []
+    plate = assets.plates.get(loc.place) if with_place and loc and loc.place else None
+    # With a plate, the place's loose images (other angles, another style) would only contradict it.
+    place = [] if plate else assets.place_images.get(loc.place, []) if with_place and loc and loc.place else []
+    max_refs -= 1 if plate else 0
     # The board may hold a character's own final images (Léna defines the Arcane style): sending them
     # again as "style only, do not copy the characters" contradicts the character references.
     in_scene = {assets.digests.get(k, k) for _, (_, keys) in chars for k in keys}
@@ -79,9 +84,10 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
         per, cap_place, cap_style = {slug: 0 for slug in caps}, n_place, n_style
         n_place = n_style = 0
         left = max_refs
-        steps = [(slug, 1) for slug in caps] \
+        # The place comes first: without it, each shot invents another room.
+        steps = [("<place>", 1)] + [(slug, 1) for slug in caps] \
             + [(slug, 2) for slug, (_, keys) in chars if caps[slug] >= 2 and keys[1] in assets.frames] \
-            + [("<place>", 1), ("<style>", 1)]
+            + [("<style>", 1)]
         steps += [(slug, n) for n in range(2, max(caps.values(), default=0) + 1) for slug in caps] \
             + [("<place>", n) for n in range(2, cap_place + 1)] + [("<style>", n) for n in range(2, cap_style + 1)]
         for who, n in steps:
@@ -96,6 +102,9 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
             elif n <= caps[who] and per[who] == n - 1:
                 per[who], left = n, left - 1
     refs = References()
+    if plate:
+        refs.keys.append(plate), refs.labels.append(loc.name), refs.roles.append("plate")
+        max_refs += 1
     for slug, (char, keys) in chars:
         for k in keys[:per[slug]]:
             if len(refs.keys) < max_refs:
@@ -166,7 +175,15 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
                      "same side, with the same light, colors and rendering, so that the video can move continuously "
                      "from one to the other.")
     loc = scene_location(project, scene)
-    if loc and loc.description:
+    if "plate" in refs.roles:
+        # Drawn into the plate, like an edit of it: the room stays the same from one shot to the next.
+        parts.append(f"{_show(refs, 'plate').capitalize()} the set of this film, empty, seen from the camera "
+                     "position of this shot: draw this shot inside it. Keep the room exactly as it is (same walls, "
+                     "beams, oven, counter, shelves, windows, door, floor, light and camera angle) and place the "
+                     "people of the scene in it at the scale of the room; only add the people and the props the "
+                     "scene needs, never move, rebuild or restyle the room. A close-up keeps this room behind the "
+                     "people, out of focus.")
+    elif loc and loc.description:
         parts.append(f"Setting: {loc.description.strip().rstrip('.')}.")
     names = list(dict.fromkeys(lab for lab, r in zip(refs.labels, refs.roles) if r == "character"))
     if names:

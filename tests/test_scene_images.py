@@ -52,8 +52,8 @@ def test_small_limit_keeps_a_finished_frame(root):
     assets.characters["lena"] = (assets.characters["lena"][0], ["l1", "frame1", "frame2", "l2"])
     assets.frames = {"frame1", "frame2"}
     assert pick_references(p, sc, assets, 3).keys == ["l1", "frame1", "p1"]
-    sc.characters = ["lena", "macron"]                          # two characters: both faces, then her frame
-    assert pick_references(p, sc, assets, 3).keys == ["l1", "frame1", "m1"]
+    sc.characters = ["lena", "macron"]                          # two characters: both faces, and the place
+    assert pick_references(p, sc, assets, 3).keys == ["l1", "m1", "p1"]      # (else each shot invents a room)
 
 
 def test_finished_frames_lead_and_set_the_style(root):
@@ -284,3 +284,37 @@ def test_end_image_of_a_chained_scene_starts_from_the_previous_image(root):
     sc.end_image_prompt = "close-up of Léna behind the counter"
     _, refs = pick_end_references(p, sc, _assets(root), 10, start_key="previous.png")
     assert refs.keys[0] == "previous.png" and "stale.png" not in refs.keys
+
+
+def _crowd(root, plate=True):
+    names = ["Léna", "Macron", "Marine", "Jean-Luc", "Jordan"]
+    chars = {n.lower(): (Character(slug=n.lower(), name=n), [f"{n}_1", f"{n}_2", f"{n}_3"]) for n in names}
+    assets = SceneAssets(characters=chars, place_images={"boulangerie": ["p1", "p2"]}, board=["s1"],
+                         style=load_styles(root)[0], plates={"boulangerie": "plate_a"} if plate else {})
+    p, sc = _project_scene()
+    return p, sc.model_copy(update={"characters": list(chars)}), assets
+
+
+def test_plate_comes_first_and_replaces_the_place_images(root):
+    p, sc, assets = _crowd(root)
+    refs = pick_references(p, sc, assets, max_refs=10)
+    assert refs.keys[0] == "plate_a" and refs.roles[0] == "plate" and len(refs.keys) == 10
+    assert "p1" not in refs.keys and refs.roles.count("character") == 9
+    prompt = build_prompt(p, sc, assets, refs)
+    assert "Image 1 shows the set of this film" in prompt and "Keep the room exactly as it is" in prompt
+    assert "Setting:" not in prompt
+
+
+def test_crowded_scene_keeps_a_place_slot(root):
+    p, sc, assets = _crowd(root, plate=False)
+    refs = pick_references(p, sc, assets, max_refs=6)
+    assert refs.roles.count("place") == 1 and refs.roles.count("character") == 5
+
+
+def test_place_plate_per_style(client):
+    slug = client.post("/api/places", json={"name": "Boulangerie"}).json()["slug"]
+    client.post(f"/api/places/{slug}/images", files=[("files", ("a.png", b"\x89PNG", "image/png"))])
+    pl = client.put(f"/api/places/{slug}/plates/realiste_1789", json={"image": "img_01.png"}).json()
+    assert pl["plates"] == {"realiste_1789": "img_01.png"}
+    assert client.put(f"/api/places/{slug}/plates/anime", json={"image": "absent.png"}).status_code == 404
+    assert client.delete(f"/api/places/{slug}/images/img_01.png").json()["plates"] == {}

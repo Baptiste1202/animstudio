@@ -108,6 +108,7 @@ label.check input { width: auto; }
 .strip { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
 .strip-item { position: relative; flex: 0 0 auto; }
 .strip-item img { height: 160px; width: auto; border-radius: 8px; display: block; background: var(--border); }
+.strip-item select { display: block; width: 100%; margin-top: 4px; font-size: 12px; }
 .strip-remove {
   position: absolute; top: 6px; right: 6px; padding: 0 8px; line-height: 22px; border-radius: 999px;
   background: rgba(0, 0, 0, 0.6); color: #fff; border: none;

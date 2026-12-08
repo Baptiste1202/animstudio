@@ -91,7 +91,7 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
             char = c.library.get(m.slug)
             keys = [c.library.image_key(m.slug, n) for n in char.reference_images]
         chars[m.slug] = (char, keys)
-    places = {}
+    places, plates = {}, {}
     for loc in project.bible.locations:
         if loc.place:
             try:
@@ -99,6 +99,8 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
             except PlaceNotFound:
                 continue
             places[pl.slug] = [c.places.image_key(pl.slug, n) for n in pl.images]
+            if project.style in pl.plates:
+                plates[pl.slug] = c.places.image_key(pl.slug, pl.plates[project.style])
     style = next((s for s in load_styles(c.root) if s.id == project.style), None)
     if style is None:
         raise CatalogError(f"style inconnu : {project.style}")
@@ -123,7 +125,8 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
                  for k in [c.boards.key(style.id, n)] if k in digests and digests[k] not in known]
         chars[slug] = (char, own[:1] + extra + own[1:])
         frames.update(extra)
-    return SceneAssets(characters=chars, place_images=places, board=board, style=style, digests=digests, frames=frames)
+    return SceneAssets(characters=chars, place_images=places, board=board, style=style, digests=digests, frames=frames,
+                       plates=plates)
 
 
 def _max_refs(c: AppContext, provider_id: str) -> int:
@@ -162,7 +165,7 @@ def preview(project_id: str, scene_id: str, provider_id: str = Query(DEFAULT_MOD
             "model": pcfg.label, "max_refs": _max_refs(c, provider_id),
             "characters": names,
             "characters_without_reference": [n for n in names if n not in sent],
-            "place_sent": "place" in refs.roles,
+            "place_sent": "place" in refs.roles or "plate" in refs.roles,
             # cast members the scene's own prompt names although they are not ticked for this scene
             "named_not_ticked": [ch.name for slug, (ch, _) in assets.characters.items()
                                  if slug not in drawn_slugs and mentions(ch.name, text)]}

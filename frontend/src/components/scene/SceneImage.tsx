@@ -11,7 +11,8 @@ import ImageDropZone from "../ImageDropZone";
 import { chainedStart } from "../StartFrame";
 import { isChained, sceneTitle } from "./state";
 
-const ROLE_LABEL = { start: "image de départ", character: "personnage", place: "lieu (appui)", style: "style" } as const;
+const ROLE_LABEL = { start: "image de départ", character: "personnage", place: "lieu (appui)", plate: "plateau (décor fixe)",
+                     style: "style" } as const;
 
 export interface ImageGen {
   model: string;          // the final image model (local), used for every image

@@ -2,7 +2,8 @@
 
 Layout: storage/library/places/<slug>/
   place.json   the place
-  images/      reference images (img_XX): a guide for the set, not a fixed backdrop
+  images/      reference images (img_XX): a guide for the set, not a fixed backdrop; one of them may
+               be the plate of a style (Place.plates): the fixed set scenes of that style are drawn into
 """
 
 from __future__ import annotations
@@ -86,7 +87,20 @@ class PlaceLibrary:
         if name not in place.images:
             raise PlaceNotFound(f"image introuvable pour {slug} : {name}")
         place.images.remove(name)
+        place.plates = {s: n for s, n in place.plates.items() if n != name}
         self.storage.delete(self.image_key(slug, name))
+        return self._write(place)
+
+    def set_plate(self, slug: str, style: str, name: str | None) -> Place:
+        """`name` becomes the plate of `style` (None: the style has no plate any more)."""
+        place = self.get(slug)
+        if name is None:
+            place.plates.pop(style, None)
+        elif name not in place.images:
+            raise PlaceNotFound(f"image introuvable pour {slug} : {name}")
+        else:
+            place.plates[style] = name
+        place.updated_at = utc_now()
         return self._write(place)
 
     def image_key(self, slug: str, name: str) -> str:

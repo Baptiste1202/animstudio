@@ -78,7 +78,7 @@ def build_notes(project: Project, scenes: list[tuple[Scene, float]], names: dict
     out += ["", "Légende TikTok :", project.caption or "(aucune)",
             " ".join(f"#{h}" for h in project.hashtags)]
     if project.settings.ai_label:
-        out += ["", "Penser à la mention « Contenu généré par IA » (réglage du projet)."]
+        out += ["", "À la publication sur TikTok : cocher « Contenu généré par IA » (affiché au-dessus de la description)."]
     return "\n".join(out) + "\n"
 
 

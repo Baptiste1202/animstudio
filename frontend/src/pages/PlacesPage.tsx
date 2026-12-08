@@ -27,7 +27,9 @@ export default function PlacesPage() {
       <h1>Lieux</h1>
       <p className="muted">Les décors réutilisables d'une série (boulangerie, galerie des Glaces, rue…). Leurs images
         servent d'appui, pas de fond figé : le modèle d'image peut recadrer, agrandir la pièce, ajouter un siège ou
-        un comptoir selon la scène.</p>
+        un comptoir selon la scène. Une image marquée « plateau » d'un style (la pièce vide, verticale, vue d'un axe
+        de caméra) devient au contraire le décor fixe : les scènes de ce style sont dessinées dedans, la pièce ne
+        change plus d'un plan à l'autre. Un lieu par axe de caméra (face au four, vers la porte…).</p>
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) create.mutate(); }}>
         <h3>Nouveau lieu</h3>
         <div className="form-grid">
@@ -69,9 +71,13 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
   const upload = useMutation({ mutationFn: (files: File[]) => api.uploadPlaceImages(p.slug, files),
                                onSuccess: () => { setAdding(false); onChanged(); } });
   const removeImg = useMutation({ mutationFn: (name: string) => api.deletePlaceImage(p.slug, name), onSuccess: onChanged });
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const plate = useMutation({ mutationFn: ({ style, image }: { style: string; image: string | null }) =>
+    api.setPlacePlate(p.slug, style, image), onSuccess: onChanged });
+  const plateOf = (name: string) => Object.keys(p.plates).find((st) => p.plates[st] === name) ?? "";
   const save = useMutation({ mutationFn: () => api.updatePlace(p.slug, f), onSuccess: () => { setEditing(false); onChanged(); } });
   const del = useMutation({ mutationFn: () => api.deletePlace(p.slug), onSuccess: onChanged });
-  const error = upload.error ?? removeImg.error ?? save.error ?? del.error;
+  const error = upload.error ?? removeImg.error ?? save.error ?? del.error ?? plate.error;
 
   return (
     <div className="card stack">
@@ -93,6 +99,13 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
               <a href={p.image_urls[i]} target="_blank" rel="noreferrer"><img src={preview(p.image_urls[i])} alt={name} /></a>
               <button className="strip-remove" title="Retirer cette image"
                       onClick={() => confirm("Retirer cette image du lieu ?") && removeImg.mutate(name)}>×</button>
+              <select value={plateOf(name)} title="Plateau : le décor fixe dans lequel les scènes de ce style sont dessinées"
+                      onChange={(e) => e.target.value
+                        ? plate.mutate({ style: e.target.value, image: name })
+                        : plate.mutate({ style: plateOf(name), image: null })}>
+                <option value="">appui</option>
+                {styles.data?.map((st) => <option key={st.id} value={st.id}>plateau {st.name}</option>)}
+              </select>
             </div>
           ))}
         </div>
