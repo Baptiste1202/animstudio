@@ -2,8 +2,8 @@
 
 Layout: storage/library/places/<slug>/
   place.json   the place
-  images/      reference images (img_XX): a guide for the set, not a fixed backdrop; one of them may
-               be the plate of a style (Place.plates): the fixed set scenes of that style are drawn into
+  images/      reference images (img_XX): a guide for the set, not a fixed backdrop; some of them are
+               the plates of a camera axis (Place.views): the fixed set scenes of a style are drawn into
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from animstudio.core.schemas import Place, slugify, utc_now
+from animstudio.core.schemas import Place, PlaceView, slugify, utc_now
 from animstudio.core.storage import LocalStorage, StorageError, check_key
 
 PLACES = "library/places"
@@ -87,19 +87,25 @@ class PlaceLibrary:
         if name not in place.images:
             raise PlaceNotFound(f"image introuvable pour {slug} : {name}")
         place.images.remove(name)
-        place.plates = {s: n for s, n in place.plates.items() if n != name}
+        for v in place.views:
+            v.plates = {s: n for s, n in v.plates.items() if n != name}
         self.storage.delete(self.image_key(slug, name))
         return self._write(place)
 
-    def set_plate(self, slug: str, style: str, name: str | None) -> Place:
-        """`name` becomes the plate of `style` (None: the style has no plate any more)."""
+    def set_views(self, slug: str, views: list[PlaceView]) -> Place:
+        """Replaces the camera axes of the place (ids made unique, plates among its images)."""
         place = self.get(slug)
-        if name is None:
-            place.plates.pop(style, None)
-        elif name not in place.images:
-            raise PlaceNotFound(f"image introuvable pour {slug} : {name}")
-        else:
-            place.plates[style] = name
+        seen: set[str] = set()
+        for v in views:
+            v.id = slugify(v.id or v.name) or "axe"
+            base, n = v.id, 2
+            while v.id in seen:
+                v.id, n = f"{base}-{n}", n + 1
+            seen.add(v.id)
+            missing = [n for n in v.plates.values() if n not in place.images]
+            if missing:
+                raise PlaceNotFound(f"image introuvable pour {slug} : {', '.join(missing)}")
+        place.views = views
         place.updated_at = utc_now()
         return self._write(place)
 

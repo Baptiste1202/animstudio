@@ -30,6 +30,7 @@ from animstudio.core.schemas import (
     HookVariant,
     Location,
     Place,
+    PlaceView,
     Project,
     Question,
     Scene,
@@ -88,6 +89,12 @@ class StoryContext:
     @property
     def scene_range(self) -> tuple[float, float]:
         return tuple(self.mode.rhythms[self.project.settings.rhythm].scene_duration_s)  # type: ignore[return-value]
+
+    def views(self, location: str) -> list[PlaceView]:
+        """Camera axes of a bible location's place that have a plate in the project's style."""
+        loc = next((x for x in self.project.bible.locations if x.name.strip().lower() == location.strip().lower()), None)
+        place = next((p for p in self.places if loc and p.slug == loc.place), None)
+        return [v for v in place.views if self.project.style in v.plates] if place else []
 
     def option(self, field: str) -> str:
         value = getattr(self.project.settings, field)
@@ -166,6 +173,12 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
     if with_bible and (b.locations or b.palette or b.mood):
         lines += ["", "## Bible (validée par l'auteur)"]
         lines += [f"- Lieu « {loc.name} » : {loc.description}" for loc in b.locations]
+        for loc in b.locations:
+            views = ctx.views(loc.name)
+            if views:
+                lines.append(f"  Axes de caméra fixes de « {loc.name} » (identifiants entre crochets) : "
+                             + " ; ".join(f"[{v.id}] {v.name}" + (f" ({v.description})" if v.description else "")
+                                          for v in views))
         if b.palette:
             lines.append(f"Palette : {', '.join(b.palette)}")
         if b.mood:
@@ -403,6 +416,8 @@ class SceneOut(BaseModel):
     summary: str = Field(description="Ce qui se passe, en français, une ou deux phrases")
     script_excerpt: str = Field(description="Passage du pseudo-scénario couvert par la scène (peut être vide)")
     location: str = Field(description="Nom exact d'un lieu de la bible")
+    view: str = Field("", description="Identifiant de l'axe de caméra fixe du lieu (entre crochets dans la bible), "
+                                  "ou chaîne vide si le lieu n'a pas d'axes")
     characters: list[str] = Field(description="Identifiants des personnages du casting visibles")
     duration_s: float
     continues_previous: bool = Field(description="Vrai si le plan continue la scène précédente sans coupure "
@@ -444,6 +459,10 @@ def breakdown_task(ctx: StoryContext) -> str:
   l'histoire, même si le pseudo-scénario ne le nomme pas. Un personnage hors casting peut apparaître
   en figurant décrit dans le prompt, mais pas dans `characters`.
 - `characters` ne contient que des identifiants du casting ; `location` reprend le nom exact d'un lieu de la bible.
+- Quand le lieu a des axes de caméra fixes, `view` en choisit un : le décor est alors exactement le même d'un plan
+  à l'autre. Un dialogue se tourne en champ / contrechamp sur deux axes qui se font face (un personnage par plan
+  quand c'est possible) ; une entrée se voit depuis l'axe qui montre la porte ; on varie les axes plutôt que de
+  rester sur un seul.
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
   référence sont fournies au modèle). Pas de texte dans l'image.
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
@@ -499,6 +518,9 @@ def check_breakdown(ctx: StoryContext):
             seen.update(s.characters)
             if locations and s.location.strip().lower() not in locations:
                 problems.append(f"scène {i} : lieu « {s.location} » absent de la bible")
+            views = [v.id for v in ctx.views(s.location)]
+            if views and s.view not in views and not s.continues_previous:
+                problems.append(f"scène {i} : axe « {s.view} » inconnu pour {s.location} ({', '.join(views)})")
             speakers = {d.character for d in s.dialogues}
             if len(speakers) > 2:
                 problems.append(f"scène {i} : {len(speakers)} personnages parlent, deux au plus")
@@ -542,12 +564,14 @@ def _mock_breakdown(ctx: StoryContext) -> BreakdownOut:
     n = max(1, math.ceil((ctx.project.target_duration_s - hook_s) / hi - 1e-6))
     durations = [hook_s] + [hi] * n
     location = ctx.project.bible.locations[0].name if ctx.project.bible.locations else ""
+    views = [v.id for v in ctx.views(location)] or [""]
     scenes = []
     for i, d in enumerate(durations):
         who = [ctx.slugs[i % len(ctx.slugs)]] if ctx.slugs else []
         talk = [] if ctx.no_dialogue or not who else [DialogueOut(character=who[0], line="Bonjour !", emotion="happy")]
         scenes.append(SceneOut(
             summary=f"(simulation) Scène {i + 1}", script_excerpt="", location=location, characters=who,
+            view=views[i % len(views)],
             duration_s=d, continues_previous=False, end_image_prompt="",
             image_prompt=f"medium shot of {', '.join(who) or 'a village'}, morning light",
             animation_prompt="gentle push-in, natural movements, no background music", camera="medium shot, slow push-in",
@@ -582,6 +606,7 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig) -> tuple[list[S
             ambience=s.ambience.strip() or ambience.get(s.location.strip().lower(), ""),
             project_id=ctx.project.id, order=i, is_hook=i == 0, summary=s.summary.strip(),
             script_excerpt=s.script_excerpt.strip(), location=s.location.strip(), characters=s.characters,
+            view=s.view.strip() if s.view.strip() in {v.id for v in ctx.views(s.location)} else "",
             duration_s=s.duration_s, image_prompt=s.image_prompt.strip(), animation_prompt=s.animation_prompt.strip(),
             camera=s.camera.strip(), sfx=s.sfx.strip(),
             dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)

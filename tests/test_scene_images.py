@@ -290,7 +290,9 @@ def _crowd(root, plate=True):
     names = ["Léna", "Macron", "Marine", "Jean-Luc", "Jordan"]
     chars = {n.lower(): (Character(slug=n.lower(), name=n), [f"{n}_1", f"{n}_2", f"{n}_3"]) for n in names}
     assets = SceneAssets(characters=chars, place_images={"boulangerie": ["p1", "p2"]}, board=["s1"],
-                         style=load_styles(root)[0], plates={"boulangerie": "plate_a"} if plate else {})
+                         style=load_styles(root)[0],
+                         plates={"boulangerie": {"four": ("plate_a", "facing the oven"),
+                                                 "porte": ("plate_b", "toward the door")}} if plate else {})
     p, sc = _project_scene()
     return p, sc.model_copy(update={"characters": list(chars)}), assets
 
@@ -311,10 +313,24 @@ def test_crowded_scene_keeps_a_place_slot(root):
     assert refs.roles.count("place") == 1 and refs.roles.count("character") == 5
 
 
-def test_place_plate_per_style(client):
+def test_scene_axis_picks_its_plate(root):
+    p, sc, assets = _crowd(root)
+    assert pick_references(p, sc, assets, 10).keys[0] == "plate_a"           # no axis: the first one
+    sc.view = "porte"                                                          # reverse shot
+    refs = pick_references(p, sc, assets, 10)
+    assert refs.keys[0] == "plate_b" and "toward the door" in build_prompt(p, sc, assets, refs)
+    sc.view = "unknown"
+    assert pick_references(p, sc, assets, 10).keys[0] == "plate_a"
+
+
+def test_place_views_with_plates(client):
     slug = client.post("/api/places", json={"name": "Boulangerie"}).json()["slug"]
     client.post(f"/api/places/{slug}/images", files=[("files", ("a.png", b"\x89PNG", "image/png"))])
-    pl = client.put(f"/api/places/{slug}/plates/realiste_1789", json={"image": "img_01.png"}).json()
-    assert pl["plates"] == {"realiste_1789": "img_01.png"}
-    assert client.put(f"/api/places/{slug}/plates/anime", json={"image": "absent.png"}).status_code == 404
-    assert client.delete(f"/api/places/{slug}/images/img_01.png").json()["plates"] == {}
+    views = [{"id": "", "name": "Face au four", "plates": {"realiste_1789": "img_01.png"}},
+             {"id": "porte", "name": "Vers la porte"}, {"id": "porte", "name": "Encore la porte"}]
+    pl = client.put(f"/api/places/{slug}/views", json=views).json()
+    assert [v["id"] for v in pl["views"]] == ["face-au-four", "porte", "porte-2"]
+    assert pl["views"][0]["plates"] == {"realiste_1789": "img_01.png"}
+    bad = [{"id": "x", "name": "x", "plates": {"anime": "absent.png"}}]
+    assert client.put(f"/api/places/{slug}/views", json=bad).status_code == 404
+    assert client.delete(f"/api/places/{slug}/images/img_01.png").json()["views"][0]["plates"] == {}

@@ -88,8 +88,17 @@ export interface Place {
   notes: string;
   images: string[];
   image_urls: string[];
-  plates: Record<string, string>;   // style id -> image name: the fixed set scenes of that style are drawn into
+  views: PlaceView[];               // camera axes, each with its plate per style
   tags: string[];
+}
+
+// A camera axis of a place: its plates (empty room seen from there, one image per style) are the fixed
+// set the scenes are drawn into.
+export interface PlaceView {
+  id: string;
+  name: string;
+  description: string;
+  plates: Record<string, string>;   // style id -> image name of the place
 }
 
 export interface Bible {
@@ -124,6 +133,7 @@ export interface Scene {
   script_excerpt: string;
   characters: string[];
   location: string;
+  view: string;                     // camera axis of the location's place ("": its first axis with a plate)
   validated: boolean;
   image_prompt: string;
   image_status: Status;

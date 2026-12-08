@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from animstudio.api.characters import MAX_UPLOAD_MB
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
+from animstudio.core.schemas import PlaceView
 
 router = APIRouter(prefix="/api/places", tags=["places"])
 
@@ -57,13 +58,10 @@ async def upload_images(slug: str, files: list[UploadFile] = File(...), c: AppCo
     return _out(c, c.places.add_images(slug, batch))
 
 
-class Plate(BaseModel):
-    image: str | None = None       # None: no plate for this style
-
-
-@router.put("/{slug}/plates/{style}")
-def set_plate(slug: str, style: str, body: Plate, c: AppContext = Depends(ctx)):
-    return _out(c, c.places.set_plate(slug, style, body.image))
+@router.put("/{slug}/views")
+def set_views(slug: str, views: list[PlaceView], c: AppContext = Depends(ctx)):
+    """Camera axes of the place, each with its plate per style (the whole list is replaced)."""
+    return _out(c, c.places.set_views(slug, views))
 
 
 @router.delete("/{slug}/images/{name}")

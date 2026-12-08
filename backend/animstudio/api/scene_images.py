@@ -99,8 +99,8 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
             except PlaceNotFound:
                 continue
             places[pl.slug] = [c.places.image_key(pl.slug, n) for n in pl.images]
-            if project.style in pl.plates:
-                plates[pl.slug] = c.places.image_key(pl.slug, pl.plates[project.style])
+            plates[pl.slug] = {v.id: (c.places.image_key(pl.slug, v.plates[project.style]), v.description)
+                               for v in pl.views if project.style in v.plates}
     style = next((s for s in load_styles(c.root) if s.id == project.style), None)
     if style is None:
         raise CatalogError(f"style inconnu : {project.style}")

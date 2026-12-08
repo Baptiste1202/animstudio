@@ -14,7 +14,7 @@ from animstudio.pipeline.story import adapt_scene_prompts, mentions, script_hash
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 SCENE_EDITABLE = {
-    "summary", "script_excerpt", "characters", "location", "video_prompt_override", "image_prompt", "animation_prompt", "camera", "dialogues",
+    "summary", "script_excerpt", "characters", "location", "view", "video_prompt_override", "image_prompt", "animation_prompt", "camera", "dialogues",
     "sfx", "ambience", "duration_s", "use_last_image", "end_image_prompt", "end_location", "video_provider", "voice_method", "lipsync_method",
     "validated", "image_validated", "animation_validated", "video_validated",
 }

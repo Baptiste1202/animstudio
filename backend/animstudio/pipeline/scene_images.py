@@ -45,7 +45,17 @@ class SceneAssets:
     # Finished frames of the film showing one character (from the style board): they carry the art
     # style better than model sheets, which may be drawn in another style.
     frames: set[str] = field(default_factory=set)
-    plates: dict[str, str] = field(default_factory=dict)    # place slug -> its plate in this style (image key)
+    # place slug -> camera axis id -> (its plate in this style: image key, what the axis shows)
+    plates: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
+
+
+def scene_plate(project: Project, scene: Scene, assets: SceneAssets) -> tuple[str, str, str] | None:
+    """(axis id, plate key, axis description) of the scene: its own axis, else the place's first axis
+    with a plate in this style; None when the place has no plate in this style."""
+    loc = scene_location(project, scene)
+    views = assets.plates.get(loc.place, {}) if loc and loc.place else {}
+    vid = scene.view if scene.view in views else next(iter(views), None)
+    return (vid, *views[vid]) if vid else None
 
 
 def scene_location(project: Project, scene: Scene) -> Location | None:
@@ -63,7 +73,8 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     chars = [(slug, assets.characters[slug]) for slug in scene.characters if slug in assets.characters]
     chars.sort(key=lambda sc: not any(k in assets.frames for k in sc[1][1]))
     loc = scene_location(project, scene)
-    plate = assets.plates.get(loc.place) if with_place and loc and loc.place else None
+    found = scene_plate(project, scene, assets) if with_place else None
+    plate = found[1] if found else None
     # With a plate, the place's loose images (other angles, another style) would only contradict it.
     place = [] if plate else assets.place_images.get(loc.place, []) if with_place and loc and loc.place else []
     max_refs -= 1 if plate else 0
@@ -177,10 +188,12 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
     loc = scene_location(project, scene)
     if "plate" in refs.roles:
         # Drawn into the plate, like an edit of it: the room stays the same from one shot to the next.
+        found = scene_plate(project, scene, assets)
+        axis = f" ({found[2].strip().rstrip('.')})" if found and found[2].strip() else ""
         parts.append(f"{_show(refs, 'plate').capitalize()} the set of this film, empty, seen from the camera "
-                     "position of this shot: draw this shot inside it. Keep the room exactly as it is (same walls, "
-                     "beams, oven, counter, shelves, windows, door, floor, light and camera angle) and place the "
-                     "people of the scene in it at the scale of the room; only add the people and the props the "
+                     f"position of this shot{axis}: draw this shot inside it. Keep the room exactly as it is (same "
+                     "walls, beams, oven, counter, shelves, windows, door, floor, light and camera angle) and place "
+                     "the people of the scene in it at the scale of the room; only add the people and the props the "
                      "scene needs, never move, rebuild or restyle the room. A close-up keeps this room behind the "
                      "people, out of focus.")
     elif loc and loc.description:

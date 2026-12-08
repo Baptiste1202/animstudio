@@ -97,11 +97,21 @@ class Character(BaseModel):
 
 # --- Places ---------------------------------------------------------------------------
 
+class PlaceView(BaseModel):
+    """A camera axis of a set (facing the oven, toward the door, from behind the counter). Its plates
+    are images of the place, empty and vertical, seen from that axis, one per style: scenes of that
+    style are drawn into the plate, so the room stays the same from one shot to the next and a
+    dialogue can cut between two axes (shot / reverse shot)."""
+    id: str                        # short id used by the scenes ("four", "porte")
+    name: str
+    description: str = ""          # what the camera sees from there, in English
+    plates: dict[str, str] = Field(default_factory=dict)   # style id -> image name of the place
+
+
 class Place(BaseModel):
     """A set (bakery, Hall of Mirrors, street). Its images are a guide, not a fixed backdrop:
-    scene images may reframe it, widen it, add furniture or props. A plate is different: one of its
-    images, empty and vertical, drawn in a given style from a fixed camera position; scenes of that
-    style are then drawn into it, so the room stays the same from one shot to the next."""
+    scene images may reframe it, widen it, add furniture or props, unless the scene uses one of the
+    place's camera axes that has a plate in the project's style (see PlaceView)."""
 
     id: str = Field(default_factory=lambda: new_id("plc"))
     slug: str
@@ -109,7 +119,7 @@ class Place(BaseModel):
     description: str = ""          # visual description, in English, reused in image prompts
     notes: str = ""                # author's notes (what may change, era, mood)
     images: list[str] = Field(default_factory=list)
-    plates: dict[str, str] = Field(default_factory=dict)   # style id -> image name: the fixed set of that style
+    views: list[PlaceView] = Field(default_factory=list)   # camera axes, each with its plates
     tags: list[str] = Field(default_factory=list)
     created_at: datetime = Field(default_factory=utc_now)
     updated_at: datetime = Field(default_factory=utc_now)
@@ -249,6 +259,7 @@ class Scene(BaseModel):
     passage_ids: list[int] = Field(default_factory=list)
     characters: list[str] = Field(default_factory=list)       # slugs
     location: str = ""                 # name of a bible location
+    view: str = ""                     # camera axis of the location's place ("": its first axis with a plate)
     validated: bool = False            # step 4 (breakdown)
 
     image_prompt: str = ""

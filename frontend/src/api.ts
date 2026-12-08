@@ -7,6 +7,7 @@ import type {
   ImageRole,
   ModeDefinition,
   Place,
+  PlaceView,
   Project,
   ProjectFile,
   SceneImageOptions,
@@ -182,8 +183,7 @@ export const api = {
   updatePlace: (slug: string, changes: Record<string, unknown>) => request<Place>("PUT", `/api/places/${slug}`, changes),
   deletePlace: (slug: string) => request<unknown>("DELETE", `/api/places/${slug}`),
   uploadPlaceImages: (slug: string, files: File[]) => request<Place>("POST", `/api/places/${slug}/images`, toForm(files)),
-  setPlacePlate: (slug: string, style: string, image: string | null) =>
-    request<Place>("PUT", `/api/places/${slug}/plates/${style}`, { image }),
+  setPlaceViews: (slug: string, views: PlaceView[]) => request<Place>("PUT", `/api/places/${slug}/views`, views),
   deletePlaceImage: (slug: string, name: string) => request<Place>("DELETE", `/api/places/${slug}/images/${name}`),
 
   costs: (projectId?: string) =>

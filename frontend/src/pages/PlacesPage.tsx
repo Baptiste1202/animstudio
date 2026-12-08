@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import ImageDropZone from "../components/ImageDropZone";
-import type { Place } from "../types";
+import type { Place, PlaceView } from "../types";
 import { preview } from "../media";
 
 const EMPTY = { name: "", description: "", notes: "" };
@@ -71,13 +71,10 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
   const upload = useMutation({ mutationFn: (files: File[]) => api.uploadPlaceImages(p.slug, files),
                                onSuccess: () => { setAdding(false); onChanged(); } });
   const removeImg = useMutation({ mutationFn: (name: string) => api.deletePlaceImage(p.slug, name), onSuccess: onChanged });
-  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
-  const plate = useMutation({ mutationFn: ({ style, image }: { style: string; image: string | null }) =>
-    api.setPlacePlate(p.slug, style, image), onSuccess: onChanged });
-  const plateOf = (name: string) => Object.keys(p.plates).find((st) => p.plates[st] === name) ?? "";
+
   const save = useMutation({ mutationFn: () => api.updatePlace(p.slug, f), onSuccess: () => { setEditing(false); onChanged(); } });
   const del = useMutation({ mutationFn: () => api.deletePlace(p.slug), onSuccess: onChanged });
-  const error = upload.error ?? removeImg.error ?? save.error ?? del.error ?? plate.error;
+  const error = upload.error ?? removeImg.error ?? save.error ?? del.error;
 
   return (
     <div className="card stack">
@@ -99,17 +96,12 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
               <a href={p.image_urls[i]} target="_blank" rel="noreferrer"><img src={preview(p.image_urls[i])} alt={name} /></a>
               <button className="strip-remove" title="Retirer cette image"
                       onClick={() => confirm("Retirer cette image du lieu ?") && removeImg.mutate(name)}>×</button>
-              <select value={plateOf(name)} title="Plateau : le décor fixe dans lequel les scènes de ce style sont dessinées"
-                      onChange={(e) => e.target.value
-                        ? plate.mutate({ style: e.target.value, image: name })
-                        : plate.mutate({ style: plateOf(name), image: null })}>
-                <option value="">appui</option>
-                {styles.data?.map((st) => <option key={st.id} value={st.id}>plateau {st.name}</option>)}
-              </select>
+              <span className="muted strip-name">{name}</span>
             </div>
           ))}
         </div>
       ) : <p className="muted">Aucune image : ajoutes-en une pour guider le décor.</p>}
+      {p.images.length > 0 && <ViewsEditor place={p} onChanged={onChanged} />}
       {editing ? (
         <div className="stack panel">
           <label className="field">Nom<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
@@ -126,6 +118,54 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
         </div>
       )}
       {error && <p className="error">{error.message}</p>}
+    </div>
+  );
+}
+
+// Camera axes of the place (the plateau): for each axis, the image that is its plate in a style.
+function ViewsEditor({ place: p, onChanged }: { place: Place; onChanged: () => void }) {
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const [style, setStyle] = useState("realiste_1789");
+  const [views, setViews] = useState<PlaceView[]>(p.views);
+  useEffect(() => setViews(p.views), [p.views]);
+  const dirty = JSON.stringify(views) !== JSON.stringify(p.views);
+  const save = useMutation({ mutationFn: () => api.setPlaceViews(p.slug, views), onSuccess: onChanged });
+  const setV = (i: number, ch: Partial<PlaceView>) => setViews(views.map((v, j) => (j === i ? { ...v, ...ch } : v)));
+  const setPlate = (i: number, image: string) => {
+    const plates = { ...views[i].plates };
+    if (image) plates[style] = image; else delete plates[style];
+    setV(i, { plates });
+  };
+  return (
+    <div className="panel stack">
+      <div className="row">
+        <strong>Plateau : axes de caméra</strong>
+        <span className="spacer" />
+        <label className="field">Style
+          <select value={style} onChange={(e) => setStyle(e.target.value)}>
+            {styles.data?.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+          </select></label>
+      </div>
+      <span className="muted">Chaque axe a son image fixe (la pièce vide, verticale, vue de là) : les scènes de ce style
+        sont dessinées dedans et choisissent leur axe (champ / contrechamp). Sans axe, les images servent d'appui.</span>
+      {views.map((v, i) => (
+        <div key={i} className="row">
+          <input value={v.name} placeholder="Nom (ex. Face au four)" onChange={(e) => setV(i, { name: e.target.value })} />
+          <input value={v.description} placeholder="Ce que voit la caméra (anglais)" style={{ flex: 1 }}
+                 onChange={(e) => setV(i, { description: e.target.value })} />
+          <select value={v.plates[style] ?? ""} onChange={(e) => setPlate(i, e.target.value)}>
+            <option value="">pas de plateau</option>
+            {p.images.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <button className="danger" onClick={() => setViews(views.filter((_, j) => j !== i))}>✕</button>
+        </div>
+      ))}
+      <div className="row">
+        <button onClick={() => setViews([...views, { id: "", name: "Nouvel axe", description: "", plates: {} }])}>Ajouter un axe</button>
+        {dirty && <button onClick={() => setViews(p.views)}>Annuler</button>}
+        <button className="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Enregistrer les axes</button>
+      </div>
+      {save.error && <p className="error">{save.error.message}</p>}
     </div>
   );
 }

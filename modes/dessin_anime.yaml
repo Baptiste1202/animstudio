@@ -83,7 +83,7 @@ ending:
 
 dialogue:
   rules:
-    - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp)."
+    - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp), de préférence un personnage par plan, tournés sur deux axes de caméra du lieu qui se font face."
     - "Répliques courtes, en français, entre guillemets doubles, avec le personnage qui parle."
     - "Plan parlant : plan rapproché taille, caméra fixe."
     - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde)."

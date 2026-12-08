@@ -32,13 +32,17 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const chained = isChained(s);
   const preview = useQuery({
-    queryKey: ["image-preview", s.id, gen.model, s.image_prompt, s.characters.join(), s.location],
+    queryKey: ["image-preview", s.id, gen.model, s.image_prompt, s.characters.join(), s.location, s.view],
     queryFn: () => api.imagePreview(project.id, s.id, gen.model), enabled: active && !!gen.model && !chained,
   });
   const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
   const pick = useMutation({ mutationFn: (n: number) => api.setCurrentImage(project.id, s.id, n), onSuccess: set });
   const running = s.image_status === "running";
   const images = s.versions.filter((v) => v.kind === "image" && v.path);
+  // Camera axes of the scene's place that have a plate in the project's style
+  const places = useQuery({ queryKey: ["places"], queryFn: api.places });
+  const place = places.data?.find((pl) => pl.slug === project.bible.locations.find((l) => l.name === s.location)?.place);
+  const views = place?.views.filter((v) => v.plates[project.style]) ?? [];
 
   if (chained) {
     const chain = chainedStart(project, s);
@@ -54,6 +58,14 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
 
   return (
     <div className="stack">
+      {views.length > 0 && (
+        <label className="field" style={{ maxWidth: 420 }}>Axe de caméra ({s.location})
+          <select value={views.some((v) => v.id === s.view) ? s.view : views[0].id} disabled={running}
+                  onChange={(e) => save.mutate({ view: e.target.value })}>
+            {views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        </label>
+      )}
       <label className="field">Prompt de l'image (anglais)
         <textarea className="short" value={prompt} onChange={(e) => setPrompt(e.target.value)} />
       </label>
