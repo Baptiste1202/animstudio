@@ -217,3 +217,12 @@ def test_scenes_are_planned_longer_for_the_sped_up_edit(root):
     ctx = _ctx(root)
     assert ctx.speed == 1.2 and ctx.planned_s == 60
     assert "au moins 60 s de scènes" in story.brief(ctx) and "x1.2" in story.brief(ctx)
+
+
+def test_bracketed_identifiers_are_accepted(root):
+    ctx = _ctx(root)
+    hooks = story.HooksOut(variants=[story.HookOut(title="t", opening_image="o", action="a", line="Salut !",
+                                                   speaker="[lena]", characters=["[lena]"], why="w")
+                                     for _ in range(ctx.mode.hook.variants)])
+    problems = story.check_hooks(ctx)(hooks)
+    assert not [p for p in problems if "casting" in p] and hooks.variants[0].characters == ["lena"]

@@ -372,8 +372,15 @@ Propose exactement {ctx.mode.hook.variants} variantes différentes pour la scèn
 conflit, gag visuel). Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
 
 
+def _bare(ident: str | None) -> str | None:
+    """Identifiers are shown as "[lena]" in the prompts; some models copy the brackets."""
+    return ident.strip().strip("[]").strip() if ident else ident
+
+
 def check_hooks(ctx: StoryContext):
     def check(h: HooksOut) -> list[str]:
+        for v in h.variants:
+            v.characters, v.speaker = [_bare(s) for s in v.characters], _bare(v.speaker)
         problems = []
         n = ctx.mode.hook.variants
         if len(h.variants) != n:
@@ -525,6 +532,10 @@ def check_breakdown(ctx: StoryContext):
         if total > target * 1.25 + 0.01:
             problems.append(f"durée totale {total:g} s, {math.ceil(target * 1.25)} s au plus")
         seen: set[str] = set()
+        for s in b.scenes:
+            s.characters, s.view = [_bare(c) for c in s.characters], _bare(s.view) or ""
+            for d in s.dialogues:
+                d.character = _bare(d.character)
         for i, s in enumerate(b.scenes, 1):
             dlo, dhi = (hlo, hhi) if i == 1 else (lo, hi)
             if not dlo - 0.01 <= s.duration_s <= dhi + 0.01:
