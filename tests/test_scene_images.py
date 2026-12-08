@@ -158,17 +158,14 @@ def test_running_scenes_reset_on_restart(context):
     assert context.repo.list_scenes(pid)[0].image_error.startswith("interrompu")
 
 
-def test_over_budget_asks_for_confirmation(live, context):
+def test_hidden_paid_model_is_refused(live, context):
     pid = live.post("/api/projects", json={"title": "Petit budget"}).json()["id"]
     live.patch(f"/api/projects/{pid}", json={"budget_usd": 0.01})
     context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, image_prompt="x"))
     assert live.post(f"/api/projects/{pid}/images/generate", json={}).status_code == 200   # local model: free
     _wait(live, pid)
-    paid = {"provider_id": "nano_banana_pro_edit"}
-    r = live.post(f"/api/projects/{pid}/images/generate", json=paid)
-    assert r.status_code == 428 and "pas ton solde RunPod" in r.json()["detail"]
-    assert live.post(f"/api/projects/{pid}/images/generate", json={**paid, "confirmed": True}).status_code == 200
-    _wait(live, pid)
+    paid = {"provider_id": "nano_banana_pro_edit", "confirmed": True}
+    assert live.post(f"/api/projects/{pid}/images/generate", json=paid).status_code == 503
 
 
 def test_end_image_references_start_frame_and_named_characters(root):

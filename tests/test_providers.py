@@ -60,7 +60,7 @@ def test_registry_real_mode_reports_reasons(cfg, context, monkeypatch):
     assert not statuses["ltx25_selfhosted"].available
     assert "ComfyUI" in statuses["ltx25_selfhosted"].reason                 # local: no RunPod key needed
     assert "ComfyUI" in statuses["qwen_edit_selfhosted"].reason
-    assert "RUNPOD_API_KEY" in statuses["nano_banana_pro_edit"].reason      # paid models still go through RunPod
+    assert "nano_banana_pro_edit" not in statuses                          # paid, hidden: everything runs on the tower
     assert "P1" in statuses["chatterbox"].reason
     monkeypatch.setattr(local_comfy, "unreachable_reason", lambda url: None)
     assert reg.unavailable_reason("video", "ltx25_selfhosted") is None
