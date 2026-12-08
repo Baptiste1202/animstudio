@@ -244,7 +244,8 @@ def character_loras(loras: list[dict], prompt: str, style: str = "") -> list[tup
     the others (Dec 2026: Léna's moles on La Cliente's face). See build_prompt's "Reference images" sentence.
     An entry with `styles` only applies to those styles (a cartoon LoRA must not draw a realistic scene)."""
     m = re.search(r"Reference images: (.*?)\. Draw each", prompt)
-    if not m or ";" in m.group(1):
+    # Characters without reference images (a crowd) are only described: the LoRA would give them its face too.
+    if not m or ";" in m.group(1) or prompt.count(" looks like this (as in the references") > 1:
         return []
     return [(x["file"], x.get("strength", 1.0)) for x in loras if m.group(1).endswith(f" {x['name']}")
             and ("styles" not in x or style in x["styles"])]

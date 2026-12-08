@@ -380,3 +380,6 @@ def test_character_lora_only_when_alone():
     assert character_loras(by_style, alone, "realiste_1789") == [("real.safetensors", 0.9)]
     assert character_loras(by_style, alone, "peinture_arcane") == [("cartoon.safetensors", 1.0)]
     assert character_loras(by_style, alone) == []
+    crowd = (alone + "... Léna looks like this (as in the references, face first): x. "
+             "Foule looks like this (as in the references, face first): y.")
+    assert character_loras(loras, crowd) == []

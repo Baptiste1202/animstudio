@@ -145,11 +145,20 @@ def _show(refs: References, role: str, label: str | None = None) -> str:
 
 def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: References) -> str:
     style = assets.style
-    parts = ["Vertical 9:16 frame: one single shot from an animated film (not a character sheet, not a collage)."]
-    if refs.keys:
-        parts.append("Art style: every reference image is already drawn in the art style of this film. Render the "
-                     "whole frame, characters and setting alike, in exactly that style (same brushwork, linework, "
-                     "shading, lighting and color treatment), never in a different illustration style.")
+    live = style.live_action
+    if live:
+        parts = ["Vertical 9:16 frame: one single shot from a live-action period film, a real photograph "
+                 "(not a drawing, not a painting, not a character sheet, not a collage)."]
+        if refs.keys:
+            parts.append("Rendering: the character references are photos of the actors in costume. Render the whole "
+                         "frame, people and setting alike, as a real photograph of real people on a real set, "
+                         "whatever the rendering of the place reference.")
+    else:
+        parts = ["Vertical 9:16 frame: one single shot from an animated film (not a character sheet, not a collage)."]
+        if refs.keys:
+            parts.append("Art style: every reference image is already drawn in the art style of this film. Render the "
+                         "whole frame, characters and setting alike, in exactly that style (same brushwork, linework, "
+                         "shading, lighting and color treatment), never in a different illustration style.")
     parts.append(scene.image_prompt.strip().rstrip(".") + ".")
     if "start" in refs.roles:
         parts.append(f"{_show(refs, 'start').capitalize()} the first frame of this same shot; draw its last frame, "
@@ -171,7 +180,8 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
         if frames:
             which = f"Image {frames[0]} is a finished frame of this film: it sets" if len(frames) == 1 else                 f"Images {', '.join(map(str, frames[:-1]))} and {frames[-1]} are finished frames of this film: they set"
             parts.append(f"{which} the art style of the whole image "
-                         "(painted rendering, realistic proportions, lighting). The other references only give "
+                         f"({'photographic' if live else 'painted'} rendering, realistic proportions, lighting). "
+                         "The other references only give "
                          "each character's look (face, hair, outfit, colors): redraw every character in the style "
                          "of the finished frames, with the same proportions and level of realism, never as a "
                          "caricature or a cartoon with a big head, whatever the style of their own sheet.")
@@ -184,8 +194,9 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
                 parts.append(f"{char.name} wears: {char.outfit.strip().rstrip('.')}.")
     if "place" in refs.roles:
         parts.append(f"{_show(refs, 'place').capitalize()} the place: use it as a guide for the architecture, "
-                     "materials and mood, not as a fixed backdrop, and not for its drawing style (render it in the "
-                     "film's style). Reframe it for this shot, change the camera angle, widen the space, add or move "
+                     "materials and mood, not as a fixed backdrop, and not for its drawing style ("
+                     + ("show it as a real location, photographed" if live else "render it in the film's style")
+                     + "). Reframe it for this shot, change the camera angle, widen the space, add or move "
                      "furniture and props as the scene needs.")
     if "style" in refs.roles:
         parts.append(f"{_show(refs, 'style').capitalize()} more examples of the art style: match their rendering, "

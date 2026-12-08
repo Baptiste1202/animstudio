@@ -19,6 +19,9 @@ class Style(BaseModel):
     # shadows, "expressive acting" becomes grimaces), so it gets a calmer description.
     video_suffix_ltx: str = ""
     negative: str = ""
+    # Photographed style (real actors, real sets): the scene prompts talk about a live-action film and
+    # photos instead of an animated film and its drawing style.
+    live_action: bool = False
 
 
 class RhythmPreset(BaseModel):
