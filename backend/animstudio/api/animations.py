@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from animstudio.api.deps import ctx
 from animstudio.api.projects import get_project
+from animstudio.api.story import needs_restaging, restage
 from animstudio.context import AppContext
 from animstudio.core import media
 from animstudio.core.budget import guard
@@ -173,6 +174,11 @@ async def _run_batch(c: AppContext, project_id: str, scene_ids: list[str], resol
     project = c.repo.get_project(project_id)
     wanted = set(scene_ids)
     by_order = {s.order: s.id for s in project.scenes if s.id in wanted}
+    # Motion fitted to the start images that changed since it was written. All of it before the first video:
+    # the local LLM and the video model share the GPU.
+    for s in project.scenes:
+        if s.id in wanted and needs_restaging(s):
+            await asyncio.to_thread(_restage_or_note, c, project_id, s.id)
     done = {sid: asyncio.Event() for sid in scene_ids}
 
     async def one(sid: str):
@@ -186,6 +192,16 @@ async def _run_batch(c: AppContext, project_id: str, scene_ids: list[str], resol
         finally:
             done[sid].set()
     await asyncio.gather(*(one(sid) for sid in scene_ids))
+
+
+def _restage_or_note(c: AppContext, project_id: str, scene_id: str) -> None:
+    try:
+        restage(c, project_id, scene_id)
+    except Exception as e:                          # noqa: BLE001 - the video is made with the motion as written
+        log.warning("restaging %s failed: %s", scene_id, e)
+        scene = c.repo.get_scene(scene_id)
+        scene.staging_note = f"Mouvement non adapté à l'image ({str(e)[:200]}) : animé tel qu'écrit."
+        c.repo.save_scene(scene)
 
 
 def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:

@@ -7,6 +7,7 @@ import type { ModeDefinition, Project, Style } from "../types";
 import { StepExport } from "./StepExport";
 import { StepScenes } from "./StepScenes";
 import { AnalysisCard, StepBible, StepBreakdown, StepClarifications } from "./StorySteps";
+import { preview } from "../media";
 
 // n = the project's step number as stored by the server (1-7). The former steps 5 (images) and 6
 // (animations) are now one scene workshop: 6 opens it too.
@@ -200,7 +201,7 @@ function CastCard({ project }: { project: Project }) {
         const c = bySlug.get(m.slug);
         return (
           <div key={m.slug} className="row">
-            {c?.image_urls[0] ? <img className="thumb-sm" src={c.image_urls[0]} alt="" /> : <span className="thumb-sm" />}
+            {c?.image_urls[0] ? <img className="thumb-sm" src={preview(c.image_urls[0], 160)} alt="" /> : <span className="thumb-sm" />}
             <div style={{ minWidth: 140 }}>
               <strong>{c?.name ?? m.slug}</strong>
               <div className="muted">version {m.character_version}</div>

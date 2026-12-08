@@ -1,5 +1,6 @@
 // Left column of the scene workshop: every scene, with a thumbnail and where its plan, image and
 // video stand. Clicking a scene opens it on the right.
+import { preview } from "../../media";
 import type { Project, Scene } from "../../types";
 import { imageState, planState, sceneTitle, STATE_LABEL, videoState, type StageState } from "./state";
 
@@ -21,7 +22,7 @@ export default function SceneList({ project, selected, onSelect }: {
       {project.scenes.map((s: Scene) => (
         <button key={s.id} className={`scene-item ${s.id === selected ? "active" : ""}`} onClick={() => onSelect(s.id)}>
           {s.image_path
-            ? <img src={`/media/${s.image_path}`} alt="" />
+            ? <img src={preview(`/media/${s.image_path}`, 160)} alt="" />
             : <span className="scene-item-ph">{s.order + 1}</span>}
           <span className="scene-item-text">
             <strong>{sceneTitle(s)}</strong> <span className="muted">{s.duration_s} s</span>

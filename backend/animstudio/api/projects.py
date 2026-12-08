@@ -267,6 +267,8 @@ def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = 
         raise CatalogError(f"modèle vidéo inconnu : {changes['video_provider']}")
     if follow and "characters" in changes:
         _follow_characters(c, project_id, scene, changes)
+    if scene.image_path and any(k in changes and changes[k] != getattr(scene, k) for k in ("animation_prompt", "camera")):
+        changes["animation_image"] = scene.image_path   # written by the author with the image in front of them
     c.repo.save_scene(Scene.model_validate({**scene.model_dump(), **changes}))
     c.repo.renumber(project_id)          # durations changed -> timecodes
     return get_project(project_id, c)

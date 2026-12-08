@@ -38,6 +38,13 @@ def _text(content: str | list[dict]) -> str:
     return "\n\n".join(b.get("text", "") for b in content if b.get("type") == "text")
 
 
+def _images(content: str | list[dict]) -> list[str]:
+    """Base64 images of the message (blocks {"type": "image", "source": {"data": ...}}), for a vision model."""
+    if isinstance(content, str):
+        return []
+    return [b["source"]["data"] for b in content if b.get("type") == "image"]
+
+
 class OllamaClient:
     name = "ollama"
 
@@ -92,7 +99,10 @@ class OllamaClient:
         # The schema is enforced by Ollama; repeating it in the prompt helps the model fill it well.
         system = (f"{system}\n\nRéponds uniquement avec un objet JSON conforme à ce schéma :\n"
                   f"{json.dumps(schema, ensure_ascii=False)}")
-        messages: list[dict] = [{"role": "system", "content": system}, {"role": "user", "content": _text(user)}]
+        first: dict = {"role": "user", "content": _text(user)}
+        if _images(user):
+            first["images"] = _images(user)
+        messages: list[dict] = [{"role": "system", "content": system}, first]
         for attempt in (1, 2):
             resp = self._chat(messages, schema)
             self._log(resp, purpose, project_id)

@@ -255,6 +255,10 @@ class Scene(BaseModel):
     image_validated: bool = False
 
     animation_prompt: str = ""
+    # Start image the animation prompt was last fitted to (by the director looking at it, or by the author
+    # editing the prompt): when the image changes, the motion is fitted again before animating.
+    animation_image: str | None = None
+    staging_note: str = ""             # what the director changed, or why the image does not fit the story
     # Full video prompt written by the author at step 6; replaces the one built from the scene.
     video_prompt_override: str = ""
     camera: str = ""

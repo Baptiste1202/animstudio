@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import type { Bible, Character, HookVariant, Project, StoryStep } from "../types";
+import { preview } from "../media";
 
 const STEP_LABELS: Record<StoryStep, string> = {
   analyze: "Analyser le scénario",
@@ -198,7 +199,7 @@ export function StepBible({ project, goTo }: { project: Project; goTo: (n: numbe
         {bible.locations.map((loc, i) => (
           <div key={i} className="row panel" style={{ alignItems: "flex-start" }}>
             {loc.place && placeBySlug.get(loc.place)?.image_urls[0]
-              ? <img className="thumb-sm" style={{ width: 86 }} src={placeBySlug.get(loc.place)!.image_urls[0]}
+              ? <img className="thumb-sm" style={{ width: 86 }} src={preview(placeBySlug.get(loc.place)!.image_urls[0], 160)}
                      alt="" title={`Lieu de la bibliothèque : ${placeBySlug.get(loc.place)!.name}`} />
               : <span className="thumb-sm" style={{ width: 86 }} title="Pas d'image : décor inventé par le modèle" />}
             <input style={{ maxWidth: 220 }} value={loc.name} onChange={(e) => setLoc(i, { name: e.target.value })} />
@@ -269,7 +270,7 @@ function CastReferences({ project, library }: { project: Project; library: Map<s
               {newer && <span className="badge badge-warn">version {c.version} disponible (carte Casting, étape 1)</span>}
             </div>
             {c && c.image_urls.length > 0 ? (
-              <div className="strip">{c.image_urls.map((u) => <div key={u} className="strip-item"><img src={u} alt="" /></div>)}</div>
+              <div className="strip">{c.image_urls.map((u) => <div key={u} className="strip-item"><img src={preview(u)} alt="" /></div>)}</div>
             ) : (
               <p className="badge badge-warn">Aucune image finale : génère-en une dans <Link to="/personnages">Personnages</Link>.</p>
             )}

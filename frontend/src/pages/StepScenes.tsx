@@ -14,6 +14,7 @@ import SceneVideo, { type VideoGen } from "../components/scene/SceneVideo";
 import { imageState, isChained, sceneTitle, STATE_LABEL, videoState } from "../components/scene/state";
 import StartFrame from "../components/StartFrame";
 import VoicePanel from "../components/VoicePanel";
+import { preview } from "../media";
 import { remember } from "../prefs";
 import type { Project, Scene, VideoOptions } from "../types";
 
@@ -177,7 +178,7 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
         <figure>
           {s.video_path
             ? <video className="scene-image" src={`/media/${s.video_path}`} controls
-                     poster={s.image_path && !isChained(s) ? `/media/${s.image_path}` : undefined} />
+                     poster={s.image_path && !isChained(s) ? preview(`/media/${s.image_path}`, 640) : undefined} />
             : <div className="scene-image placeholder">{s.video_status === "running" ? "Animation en cours…" : "Pas encore de vidéo"}</div>}
           <figcaption className="muted">Vidéo : {STATE_LABEL[vState]}</figcaption>
         </figure>

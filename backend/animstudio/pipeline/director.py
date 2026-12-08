@@ -91,3 +91,64 @@ def direct(llm: LLMClient, ctx: StoryContext, scene: Scene) -> DirectionOut:
                             camera=scene.camera or "medium shot, static")
     return llm.structured(output_model=DirectionOut, system=DIRECTOR_SYSTEM, user=director_request(ctx, scene),
                           purpose="direct", project_id=ctx.project.id, check=check_direction(ctx, scene), mock_answer=mock)
+
+
+# --- Staging fitted to the drawn image ---------------------------------------------------------------
+# The animation prompt is written with the scenario, before any image exists. Once the start image is
+# drawn (or replaced), a vision model looks at it and rewrites the motion so it can be played from that
+# exact picture: same story beat, same lines, gestures that start from the positions actually drawn.
+
+class ImageStagingOut(BaseModel):
+    seen: str = Field(description="Ce que montre l'image, en français, une ou deux phrases : qui est où, à quelle "
+                                  "distance des objets, ce que chacun tient, vers où il regarde")
+    fits_story: bool = Field(description="false seulement si l'image empêche de raconter la scène (personnage qui "
+                                         "parle absent, mauvais lieu, action principale impossible même adaptée)")
+    remarks: list[str] = Field(description="Ce qui a été changé dans l'animation et pourquoi, en français, phrases "
+                                           "courtes ; liste vide si l'ancienne animation allait déjà avec l'image")
+    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, jouable depuis cette image ; "
+                                              "se termine par 'no background music'")
+    camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
+
+
+IMAGE_STAGING_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. L'image de départ d'une
+scène vient d'être dessinée : tu la regardes et tu réécris le prompt d'animation pour qu'il se joue à partir de cette
+image exacte. Le modèle vidéo part de l'image : un personnage ne peut pas toucher un objet trop loin de lui, ni montrer
+un visage caché, ni tenir un accessoire qu'il n'a pas. Tu gardes le sens de la scène, les répliques et les
+personnages ; si l'action prévue est impossible depuis l'image, tu la remplaces par l'action jouable la plus proche
+qui raconte la même chose (trop loin du comptoir pour le frapper avec la baguette : elle pointe la baguette vers la
+foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
+Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""
+
+
+def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> list[dict]:
+    names = {m.slug: c.name for m, c in ctx.cast}
+    lines = [f"## Scène {scene.order + 1} ({scene.duration_s:g} s)", f"Ce qui se passe : {scene.summary}",
+             f"Personnages prévus à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}."]
+    lines += [f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues]
+    lines += [f"Prompt qui a servi à dessiner l'image : {scene.image_prompt or '(image importée)'}",
+              f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
+              f"Caméra actuelle : {scene.camera or '(vide)'}", "",
+              "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, une action "
+              "simple par personnage, à vitesse naturelle, puis la caméra (fixe si deux personnages parlent). "
+              "Les répliques ne vont pas dans le prompt d'animation."]
+    return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
+            {"type": "text", "text": "\n".join(lines)}]
+
+
+def check_image_staging(d: ImageStagingOut) -> list[str]:
+    if not d.animation_prompt.strip():
+        return ["animation_prompt vide"]
+    if "no background music" not in d.animation_prompt.lower():
+        return ["animation_prompt doit se terminer par 'no background music'"]
+    return []
+
+
+def stage_from_image(llm: LLMClient, ctx: StoryContext, scene: Scene, image_b64: str) -> ImageStagingOut:
+    def mock() -> ImageStagingOut:
+        anim = scene.animation_prompt.strip() or "calm natural movements"
+        return ImageStagingOut(seen="(simulation) image non regardée", fits_story=True, remarks=[],
+                               animation_prompt=anim if "no background music" in anim.lower()
+                               else anim + ", no background music", camera=scene.camera or "medium shot, static")
+    return llm.structured(output_model=ImageStagingOut, system=IMAGE_STAGING_SYSTEM,
+                          user=image_staging_request(ctx, scene, image_b64), purpose="stage_from_image",
+                          project_id=ctx.project.id, check=check_image_staging, mock_answer=mock)

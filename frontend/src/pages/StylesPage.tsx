@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
 import type { Style } from "../types";
+import { preview } from "../media";
 
 export default function StylesPage() {
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
@@ -52,7 +53,7 @@ function StyleCard({ style: s }: { style: Style }) {
         <div className="strip">
           {s.board.map((b) => (
             <div key={b.name} className="strip-item">
-              <a href={b.url} target="_blank" rel="noreferrer"><img src={b.url} alt={b.name} /></a>
+              <a href={b.url} target="_blank" rel="noreferrer"><img src={preview(b.url)} alt={b.name} /></a>
               <button className="strip-remove" title="Retirer de la planche"
                       onClick={() => confirm("Retirer cette image de la planche ?") && remove.mutate(b.name)}>×</button>
               <div className="muted" style={{ fontSize: 12 }}>

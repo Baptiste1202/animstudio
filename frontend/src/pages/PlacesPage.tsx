@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api";
 import ImageDropZone from "../components/ImageDropZone";
 import type { Place } from "../types";
+import { preview } from "../media";
 
 const EMPTY = { name: "", description: "", notes: "" };
 
@@ -89,7 +90,7 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
         <div className="strip">
           {p.images.map((name, i) => (
             <div key={name} className="strip-item">
-              <a href={p.image_urls[i]} target="_blank" rel="noreferrer"><img src={p.image_urls[i]} alt={name} /></a>
+              <a href={p.image_urls[i]} target="_blank" rel="noreferrer"><img src={preview(p.image_urls[i])} alt={name} /></a>
               <button className="strip-remove" title="Retirer cette image"
                       onClick={() => confirm("Retirer cette image du lieu ?") && removeImg.mutate(name)}>×</button>
             </div>

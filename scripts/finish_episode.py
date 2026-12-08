@@ -19,6 +19,7 @@ import subprocess
 from pathlib import Path
 
 from animstudio.api.animations import _characters, _style, _take_last_frame
+from animstudio.api.story import needs_restaging, restage
 from animstudio.context import build_context
 from animstudio.core import media
 from animstudio.core.schemas import Status, Version
@@ -170,6 +171,18 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
 
 async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, full: bool) -> None:
     client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
+    # Motion fitted to the start images drawn or replaced since it was written (a staging chosen in
+    # mise_en_scene_choisie.json is the author's and stays as is). Before any clip: the GPU is shared.
+    chosen = work / "mise_en_scene_choisie.json"
+    staged = set(json.loads(chosen.read_text())) if chosen.is_file() else set()
+    for s in c.repo.get_project(pid).scenes:
+        order = s.order + 1
+        if (not only or order in only) and str(order) not in staged and needs_restaging(s):
+            try:
+                s = restage(c, pid, s.id)
+                print(f"scene {order} : mouvement adapté à l'image : {s.staging_note or 'inchangé'}", flush=True)
+            except Exception as e:                  # noqa: BLE001 - animated with the motion as written
+                print(f"scene {order} : mouvement non adapté ({e})", flush=True)
     for order in [s.order + 1 for s in c.repo.get_project(pid).scenes]:
         if only and order not in only:
             continue

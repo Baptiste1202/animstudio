@@ -3,7 +3,11 @@ costs; the answer is stored in the project and the updated project is returned."
 
 from __future__ import annotations
 
+import base64
+import io
+
 from fastapi import APIRouter, Depends
+from PIL import Image
 from pydantic import BaseModel
 
 from animstudio.api.deps import ctx
@@ -12,7 +16,7 @@ from animstudio.context import AppContext
 from animstudio.core.budget import guard
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.repository import HookSceneProtected
-from animstudio.core.schemas import Hook, Project
+from animstudio.core.schemas import Hook, Project, Scene, Version
 from animstudio.pipeline import director, story
 
 router = APIRouter(prefix="/api/projects/{project_id}/story", tags=["story"])
@@ -130,3 +134,54 @@ def direct(project_id: str, scene_id: str, body: Run, c: AppContext = Depends(ct
         raise CatalogError("cette scène n'appartient pas à ce projet")
     guard(c.cfg, c.costs, project, story.estimate_usd(c.cfg, "direct"), body.confirmed)
     return director.direct(c.llm, _context(c, project), scene).model_dump()
+
+
+def needs_restaging(scene: Scene) -> bool:
+    """The start image changed since the motion was written for it. A chained scene starts on the last
+    frame of the previous video (known only while animating) and a custom video prompt is the author's."""
+    return (bool(scene.image_path) and scene.animation_image != scene.image_path
+            and not scene.video_prompt_override.strip() and not (scene.use_last_image and scene.order > 0))
+
+
+def _jpeg_b64(c: AppContext, key: str, max_side: int = 1024) -> str:
+    path = c.storage.path(key)
+    if not path.is_file():
+        raise CatalogError(f"image introuvable : {key}")
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((max_side, max_side))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=85)
+    return base64.b64encode(buf.getvalue()).decode()
+
+
+def restage(c: AppContext, project_id: str, scene_id: str) -> Scene:
+    """The director looks at the scene's start image and fits the motion and camera to it (local vision
+    model). The previous motion is kept in the versions; the story and the lines do not change."""
+    project = c.repo.get_project(project_id)
+    scene = next((s for s in project.scenes if s.id == scene_id), None)
+    if scene is None:
+        raise CatalogError("cette scène n'appartient pas à ce projet")
+    if not scene.image_path:
+        raise CatalogError(f"la scène {scene.order + 1} n'a pas d'image de départ")
+    image = scene.image_path
+    out = director.stage_from_image(c.llm, _context(c, project), scene, _jpeg_b64(c, image))
+    scene = c.repo.get_scene(scene_id)
+    motion = out.animation_prompt.strip()
+    if motion != scene.animation_prompt.strip():
+        n = 1 + max((v.n for v in scene.versions if v.kind == "animation_prompt"), default=0)
+        scene.versions.append(Version(n=n, kind="animation_prompt", prompt=scene.animation_prompt,
+                                      note="mouvement d'avant l'adaptation à l'image"))
+    scene.animation_prompt, scene.camera = motion, out.camera.strip() or scene.camera
+    scene.animation_image = image
+    warn = [] if out.fits_story else ["L'image ne permet pas de raconter la scène : régénère-la."]
+    scene.staging_note = " ".join(warn + out.remarks)
+    c.repo.save_scene(scene)
+    return scene
+
+
+@router.post("/restage/{scene_id}")
+def restage_scene(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
+    """Fits the scene's motion to its current start image now (it is also done before animating)."""
+    restage(c, project_id, scene_id)
+    return get_project(project_id, c)

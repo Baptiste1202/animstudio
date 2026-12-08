@@ -73,10 +73,12 @@ hook:
     - "Si dialogue : une réplique courte et intrigante."
     - "Même en rythme contemplatif : image saisissante et mouvement."
     - "Si l'histoire le permet, au moins une variante ouvre sur Léna qui se filme en selfie (bras tendu, face caméra, format vertical) et lance le sujet comme une créatrice de contenu : anachronisme assumé. Son prompt d'image contient le mot « selfie »."
+    - "Sinon, une variante ouvre sur Léna assise sur le comptoir (ou sur un bureau), jambes croisées, une jambe dénudée par la fente de sa jupe, qui regarde le spectateur et lance le sujet. Son prompt d'image contient « sitting on the counter »."
 
 ending:
   rules:
     - "Terminer sur une chute, un gag ou un retournement."
+    - "La dernière scène boucle sur la première : si l'épisode s'ouvre sur Léna en selfie, il se ferme le plus souvent sur Léna en selfie (même cadrage, bras tendu, face caméra) qui tire la conclusion avec un clin d'œil ; s'il s'ouvre sur Léna assise sur le comptoir, il se ferme sur elle assise au même endroit. Le dernier mot est à Léna."
     - "Pas de fondu au noir interminable."
 
 dialogue:

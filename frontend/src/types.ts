@@ -132,6 +132,8 @@ export interface Scene {
   versions: { n: number; kind: string; path: string | null; provider: string | null; cost_usd: number; note: string;
               created_at: string }[];
   animation_prompt: string;
+  animation_image: string | null;   // start image the motion was fitted to
+  staging_note: string;             // what the director changed when fitting the motion to the image
   video_prompt_override: string;
   camera: string;
   dialogues: DialogueLine[];

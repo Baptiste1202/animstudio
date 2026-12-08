@@ -34,6 +34,9 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
   const sentDirty = !!preview.data && sent.trim() !== preview.data.prompt;
   useEffect(() => onDirty(dirty || sentDirty), [dirty, sentDirty, onDirty]);
   const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
+  const restage = useMutation({ mutationFn: () => api.restageScene(project.id, s.id), onSuccess: set });
+  // The start image changed since the motion was written: it is fitted again before animating.
+  const stale = !!s.image_path && s.animation_image !== s.image_path && !custom && !isChained(s);
   const pick = useMutation({ mutationFn: (n: number) => api.setCurrentVideo(project.id, s.id, n), onSuccess: set });
   const saveSent = () => save.mutate({ video_prompt_override: sent.trim() === preview.data?.auto_prompt ? "" : sent.trim() });
   const videos = s.versions.filter((v) => v.kind === "video" && v.path);
@@ -67,6 +70,9 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
       </div>
       {custom && <p className="badge badge-warn">Prompt envoyé personnalisé : le mouvement, la caméra et les répliques ne
         le modifient plus (« Revenir au prompt automatique » ci-dessous pour les réutiliser).</p>}
+      {stale && <p className="badge badge-warn">L'image a changé depuis l'écriture du mouvement : le metteur en scène
+        l'adaptera à l'image avant d'animer.</p>}
+      {!stale && s.staging_note && <p className="muted">Adapté à l'image : {s.staging_note}</p>}
       <label className="field">Mouvement (anglais)
         <textarea className="short" value={draft.animation_prompt} onChange={(e) => setDraft({ ...draft, animation_prompt: e.target.value })} />
       </label>
@@ -76,13 +82,16 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
       <div className="row">
         {dirty && <button onClick={() => setDraft(draftOf(s))}>Annuler</button>}
         <button disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>Enregistrer</button>
+        <button disabled={!s.image_path || isChained(s) || dirty || running || restage.isPending} onClick={() => restage.mutate()}
+                title="Le metteur en scène regarde l'image de départ et réécrit le mouvement pour qu'il se joue depuis elle">
+          {restage.isPending ? "Adaptation…" : "Adapter à l'image"}</button>
         <button className={s.video_path ? "" : "primary"} disabled={!canStart || running || gen.busy || dirty || sentDirty}
                 onClick={gen.generate} title={!canStart ? "Il faut d'abord une image de départ (onglet Image)" : dirty || sentDirty ? "Enregistre d'abord" : ""}>
           {running ? "Animation en cours…" : s.video_path ? "Réanimer" : "Animer"} en {gen.resolution}</button>
       </div>
       {!canStart && <span className="muted">Il faut d'abord une image de départ (onglet Image).</span>}
       {s.video_status === "failed" && <p className="error">Échec : {s.video_error}</p>}
-      {(save.error || pick.error) && <p className="error">{(save.error ?? pick.error)?.message}</p>}
+      {(save.error || pick.error || restage.error) && <p className="error">{(save.error ?? pick.error ?? restage.error)?.message}</p>}
 
       <details className="panel" onToggle={(e) => setShowSent((e.target as HTMLDetailsElement).open)}>
         <summary className="muted">Prompt envoyé au modèle vidéo{custom ? " (personnalisé)" : ""}</summary>

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import type { ImageTarget } from "../../api";
 import type { Project, Scene, SceneImagePreview } from "../../types";
+import { preview as thumb } from "../../media";
 import ImageDropZone from "../ImageDropZone";
 import { chainedStart } from "../StartFrame";
 import { isChained, sceneTitle } from "./state";
@@ -127,7 +128,7 @@ export function Versions({ scene: s, kind, current, onPick }: {
     <div className="row">
       <span className="muted">Versions :</span>
       {list.map((v) => (
-        <img key={v.n} src={`/media/${v.path}`} alt={`v${v.n}`} title={`v${v.n} · ${v.provider ?? ""} ${v.note}`}
+        <img key={v.n} src={thumb(`/media/${v.path}`, 160)} alt={`v${v.n}`} title={`v${v.n} · ${v.provider ?? ""} ${v.note}`}
              className={`version-thumb ${v.path === current ? "current" : ""}`}
              onClick={() => v.path !== current && onPick(v.n)} />
       ))}
@@ -210,7 +211,7 @@ function EndImage({ project, scene: s, gen, active }: { project: Project; scene:
         <div className="row" style={{ alignItems: "flex-start" }}>
           {s.end_image_path
             ? <a href={`/media/${s.end_image_path}`} target="_blank" rel="noreferrer">
-                <img src={`/media/${s.end_image_path}`} alt="" style={{ width: 110, borderRadius: 6 }} /></a>
+                <img src={thumb(`/media/${s.end_image_path}`)} alt="" style={{ width: 110, borderRadius: 6 }} /></a>
             : <div className="scene-image placeholder" style={{ width: 110, height: 196 }}>{running ? "Génération…" : "Pas d'image de fin"}</div>}
           <div className="stack" style={{ flex: 1 }}>
             <label className="field">Cadrage d'arrivée (anglais) : nomme les personnages visibles

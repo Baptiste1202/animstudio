@@ -1,5 +1,6 @@
 // What a scene's video starts from. A chained scene starts on the last frame of the previous scene's
 // video: its own image is only up to date once taken from that video (provider "dernière image").
+import { preview } from "../media";
 import type { Project, Scene } from "../types";
 
 export function chainedStart(project: Project, s: Scene) {
@@ -32,7 +33,7 @@ export default function StartFrame({ project, scene: s }: { project: Project; sc
     if (prev?.image_path) {
       return (
         <div className="stack" style={{ gap: 4 }}>
-          <img className="scene-image" src={`/media/${prev.image_path}`} alt="" style={{ opacity: 0.6 }} />
+          <img className="scene-image" src={preview(`/media/${prev.image_path}`, 640)} alt="" style={{ opacity: 0.6 }} />
           <span className="muted">Départ : fin de la vidéo de la scène {prev.order + 1} (pas encore animée ; image de départ de la scène {prev.order + 1} affichée)</span>
         </div>
       );
@@ -40,6 +41,6 @@ export default function StartFrame({ project, scene: s }: { project: Project; sc
     return <div className="scene-image placeholder">Démarre sur la fin de la scène {s.order}</div>;
   }
   return s.image_path
-    ? <a href={`/media/${s.image_path}`} target="_blank" rel="noreferrer"><img className="scene-image" src={`/media/${s.image_path}`} alt="" /></a>
+    ? <a href={`/media/${s.image_path}`} target="_blank" rel="noreferrer"><img className="scene-image" src={preview(`/media/${s.image_path}`, 640)} alt="" /></a>
     : <div className="scene-image placeholder">Pas d'image de départ</div>;
 }

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import ImageDropZone from "../components/ImageDropZone";
+import { preview } from "../media";
 import { VOICE_LANGUAGES, type Character, type ImageRole } from "../types";
 
 const EMPTY = { name: "", description: "", outfit: "", personality: "", voice_notes: "", voice_language: "fr-FR" };
@@ -166,7 +167,7 @@ function ImageStrip({ title, help, names, urls, onRemove, onFirst }: {
       <div className="strip">
         {names.map((name, i) => (
           <div key={name} className="strip-item">
-            <a href={urls[i]} target="_blank" rel="noreferrer"><img src={urls[i]} alt={name} /></a>
+            <a href={urls[i]} target="_blank" rel="noreferrer"><img src={preview(urls[i])} alt={name} /></a>
             <button className="strip-remove" title="Retirer cette image"
                     onClick={() => confirm("Retirer cette image du personnage ?") && onRemove(name)}>×</button>
             {onFirst && (i === 0
