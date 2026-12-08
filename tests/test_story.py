@@ -226,3 +226,9 @@ def test_bracketed_identifiers_are_accepted(root):
                                      for _ in range(ctx.mode.hook.variants)])
     problems = story.check_hooks(ctx)(hooks)
     assert not [p for p in problems if "casting" in p] and hooks.variants[0].characters == ["lena"]
+
+
+def test_identifiers_in_prompts_become_names():
+    names = {"emmanuelle-macron-4": "Macron", "lena": "Léna"}
+    assert story.unbracket("[lena] behind the counter, [emmanuelle-macron-4] in the doorway, [x]", names) == \
+        "Léna behind the counter, Macron in the doorway, x"

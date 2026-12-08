@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.schemas import Scene
 from animstudio.llm.base import LLMClient
-from animstudio.pipeline.story import StoryContext, mentions
+from animstudio.pipeline.story import StoryContext, mentions, unbracket
 
 
 class DirectionOut(BaseModel):
@@ -77,6 +77,8 @@ def check_direction(ctx: StoryContext, scene: Scene):
     names = {m.slug: c.name for m, c in ctx.cast}
 
     def check(d: DirectionOut) -> list[str]:
+        d.image_prompt, d.animation_prompt, d.end_image_prompt = (
+            unbracket(t, names) for t in (d.image_prompt, d.animation_prompt, d.end_image_prompt))
         problems = []
         if bool(d.image_prompt.strip()) != bool(scene.image_prompt.strip()):
             problems.append(f"image_prompt doit rester {'rempli' if scene.image_prompt.strip() else 'vide'}")
@@ -169,4 +171,13 @@ def stage_from_image(llm: LLMClient, ctx: StoryContext, scene: Scene, image_b64:
                                else anim + ", no background music", camera=scene.camera or "medium shot, static")
     return llm.structured(output_model=ImageStagingOut, system=IMAGE_STAGING_SYSTEM,
                           user=image_staging_request(ctx, scene, image_b64), purpose="stage_from_image",
-                          project_id=ctx.project.id, check=check_image_staging, mock_answer=mock)
+                          project_id=ctx.project.id, check=_unbracketed(ctx, check_image_staging), mock_answer=mock)
+
+
+def _unbracketed(ctx: StoryContext, check):
+    names = {m.slug: c.name for m, c in ctx.cast}
+
+    def wrapped(d: ImageStagingOut) -> list[str]:
+        d.animation_prompt = unbracket(d.animation_prompt, names)
+        return check(d)
+    return wrapped

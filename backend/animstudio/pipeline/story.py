@@ -372,6 +372,15 @@ Propose exactement {ctx.mode.hook.variants} variantes différentes pour la scèn
 conflit, gag visuel). Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
 
 
+_BRACKETED = re.compile(r"\[([A-Za-z0-9_\-]+)\]")
+
+
+def unbracket(text: str, names: dict[str, str]) -> str:
+    """Prompts go to image and video models, which know names, not identifiers: "[emmanuelle-macron-4]"
+    (copied from the cast list of the brief) becomes the character's name."""
+    return _BRACKETED.sub(lambda m: names.get(m.group(1), m.group(1)), text) if text else text
+
+
 def _bare(ident: str | None) -> str | None:
     """Identifiers are shown as "[lena]" in the prompts; some models copy the brackets."""
     return ident.strip().strip("[]").strip() if ident else ident
@@ -532,8 +541,11 @@ def check_breakdown(ctx: StoryContext):
         if total > target * 1.25 + 0.01:
             problems.append(f"durée totale {total:g} s, {math.ceil(target * 1.25)} s au plus")
         seen: set[str] = set()
+        names = {m.slug: c.name for m, c in ctx.cast}
         for s in b.scenes:
             s.characters, s.view = [_bare(c) for c in s.characters], _bare(s.view) or ""
+            s.image_prompt, s.end_image_prompt, s.animation_prompt = (
+                unbracket(t, names) for t in (s.image_prompt, s.end_image_prompt, s.animation_prompt))
             for d in s.dialogues:
                 d.character = _bare(d.character)
         for i, s in enumerate(b.scenes, 1):
