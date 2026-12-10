@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
-from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene
+from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene, Status
 from animstudio.pipeline.story import adapt_scene_prompts, mentions, script_hash
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -267,6 +267,8 @@ def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = 
         raise CatalogError(f"modèle vidéo inconnu : {changes['video_provider']}")
     if follow and "characters" in changes:
         _follow_characters(c, project_id, scene, changes)
+    if "end_image_prompt" in changes and not changes["end_image_prompt"].strip():
+        changes.update(end_image_path=None, end_image_status=Status.DRAFT, end_image_error="")   # no longer aimed at
     if scene.image_path and any(k in changes and changes[k] != getattr(scene, k) for k in ("animation_prompt", "camera")):
         changes["animation_image"] = scene.image_path   # written by the author with the image in front of them
     c.repo.save_scene(Scene.model_validate({**scene.model_dump(), **changes}))

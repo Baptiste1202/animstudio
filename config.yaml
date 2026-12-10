@@ -158,7 +158,7 @@ providers:
     # en mémoire vive. Avec la LoRA Turbo : 8 étapes au lieu de 20. Licence FLUX.2 [dev] : non commerciale.
     flux2_local:
       kind: flux2_comfyui
-      hidden: true      # ~5 min per image, no better than klein 4B (bench of Dec 2026)
+      hidden: true      # ~5 min per image, no better than klein 4B (bench of Dec 2026); files deleted 9 Dec 2026
       label: "FLUX.2 dev (local, lent, plus fidèle)"
       transport: local_comfyui
       params:
@@ -171,29 +171,29 @@ providers:
         estimated_exec_s: 150
         estimated_cold_start_s: 90
       note: "gratuit ; 4 images de référence ; quelques minutes par image"
-    # FLUX.2 [klein] 4B distillé (Apache 2.0, usage commercial permis) : 4 Md de paramètres, 4 étapes,
-    # tient entièrement dans la carte avec son encodeur Qwen3 4B. Réglages du modèle ComfyUI officiel.
-    flux2_klein_local:
+    # Drafts ("essai rapide"): FLUX 3 Image [klein] int8 (same license as flux3_klein_local), fewer steps and no
+    # prompt upsampler. Replaces FLUX.2 klein 4B, whose files were deleted on 9 Dec 2026 to free the disk.
+    flux3_klein_draft:
       kind: flux2_comfyui
-      label: "FLUX.2 klein 4B (local, essais)"
+      label: "FLUX 3 klein (local, essais)"
       transport: local_comfyui
       params:
-        variant: klein
-        unet: flux-2-klein-4b.safetensors
-        clip: qwen_3_4b.safetensors
-        model_name: flux2-klein-4b
-        max_refs: 4
-        max_mp: 1.6
-        guidance: 1.0
-        steps: 4
-        estimated_exec_s: 15
-        estimated_cold_start_s: 20
-      note: "gratuit ; 4 images de référence ; quelques secondes par image"
+        variant: flux3
+        unet: flux3-image-klein-int8-convrot.safetensors
+        clip: qwen3vl_4b_int8_convrot.safetensors
+        model_name: flux3-klein-int8
+        max_refs: 10
+        max_mp: 2.0
+        steps: 8
+        alpha: 16.0
+        estimated_exec_s: 40
+        estimated_cold_start_s: 40
+      note: "gratuit ; 10 images de référence ; environ une minute par image"
     # FLUX.2 [klein] 9B distilled, fp8 (FLUX Non-Commercial License: images usable commercially, the model
     # itself only for non-paid use). Same graph as the 4B, with the Qwen3 8B text encoder.
     flux2_klein9b_local:
       kind: flux2_comfyui
-      hidden: true      # more errors than FLUX 3 and a non-commercial license (bench of Dec 2026)
+      hidden: true      # more errors than FLUX 3 and a non-commercial license (bench of Dec 2026); files deleted 9 Dec 2026
       label: "FLUX.2 klein 9B (local, licence non commerciale)"
       transport: local_comfyui
       params:
@@ -230,7 +230,7 @@ providers:
         loras:
           - { name: "Léna", file: lena_flux3_v1.safetensors, strength: 0.8,
               styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, aquarelle_2d, anime] }
-          - { name: "Léna", file: lena_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+          - { name: "Léna", file: lena_reel_flux3_v2.safetensors, strength: 0.8, styles: [realiste_1789] }
           - { name: "Macron", file: emmanuelle_macron_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
           - { name: "Marine Lepen", file: marine_lepen_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
           - { name: "Jean-Luc Mélenchon", file: jean_luc_melenchon_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
@@ -239,6 +239,8 @@ providers:
           - { name: "Donald Trump", file: donald_trump_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
           - { name: "Bruno Retailleau", file: bruno_retailleau_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
           - { name: "Raphaël Glucksmann", file: raphael_glucksmann_reel_flux3_v1.safetensors, strength: 0.8, styles: [realiste_1789] }
+        # realistic styles: small faces redrawn large with their character's LoRA, then pasted back (face_fix)
+        face_fix: true
         estimated_exec_s: 200
         estimated_cold_start_s: 60
       note: "gratuit ; qualité maximale ; 10 images de référence ; 3 à 5 minutes par image"

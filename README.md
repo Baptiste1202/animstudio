@@ -5,6 +5,8 @@ d'au moins 60 s, prêt pour TikTok. V1 : un seul mode, « Dessin animé ».
 
 danslepetrin@proton.me
 
+**Journal de bord** (étapes, découvertes, solutions) : [docs/JOURNAL.md](docs/JOURNAL.md).
+
 > État : bibliothèque de personnages (images finales générées par Seedream ou Nano Banana) et
 > **agent scénario (étapes 1 à 4)**, bibliothèque de lieux, **images de scène (étape 5)** et
 > **animations (étape 6 : Seedance avec voix native, Wan 2.2 sur ton endpoint)** opérationnels.
@@ -33,10 +35,17 @@ en `.env`, le remplir, puis mettre `env_file: .env`.
 
 ## Lancement
 
-```powershell
-.venv\Scripts\activate
-animstudio serve            # http://127.0.0.1:8770 (interface déjà construite dans frontend/dist)
+Sur la tour (Linux), après un redémarrage, deux terminaux (Ollama démarre tout seul) :
+
+```bash
+# 1. ComfyUI (images, vidéo)
+cd ~/ComfyUI && .venv/bin/python main.py --listen 127.0.0.1 --port 8188
+
+# 2. AnimStudio : http://127.0.0.1:8770 (interface déjà construite dans frontend/dist)
+cd ~/workspace/animstudio && source .venv/bin/activate && animstudio serve
 ```
+
+Sous Windows (ancienne installation) : `.venv\Scripts\activate` puis `animstudio serve`.
 
 Pour développer l'interface avec rechargement à chaud, dans deux terminaux :
 

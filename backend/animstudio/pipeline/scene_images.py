@@ -21,7 +21,7 @@ SCENE_QUALITIES = {
     "hd": ("HD vertical (1080×1920)", (1080, 1920)),
     "2k": ("2K vertical (1440×2560)", (1440, 2560)),
 }
-MAX_PER_CHARACTER = 2
+MAX_PER_CHARACTER = 2             # at least, with several characters: they share the model's slots
 MAX_SINGLE_CHARACTER = 4         # a scene with one character: more views of them
 MAX_PLACE = 2
 MAX_STYLE = 2
@@ -82,7 +82,10 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     # again as "style only, do not copy the characters" contradicts the character references.
     in_scene = {assets.digests.get(k, k) for _, (_, keys) in chars for k in keys}
     board = [] if chars else [k for k in assets.board if assets.digests.get(k, k) not in in_scene]
-    per_char = MAX_SINGLE_CHARACTER if len(chars) == 1 else MAX_PER_CHARACTER
+    # Alone, a character also has their LoRA (when they have one); with others there is no LoRA (it would
+    # leak onto the other faces), so the characters share every slot left after the place's.
+    per_char = MAX_SINGLE_CHARACTER if len(chars) == 1 else \
+        max(MAX_PER_CHARACTER, (max_refs - (1 if place else 0)) // max(1, len(chars)))
     # a character with finished frames gets one more image: their face and the film's style
     per = {slug: per_char + (1 if len(chars) > 1 and any(k in assets.frames for k in keys) else 0)
            for slug, (_, keys) in chars}

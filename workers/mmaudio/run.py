@@ -1,7 +1,10 @@
 """MMAudio on one clip: video (+ text) -> ambience and sound effects synchronized with the image.
 
   python /opt/run.py <video> <out.wav> --prompt "..." [--negative "..."] [--variant large_44k_v2]
-                     [--seed 42] [--steps 25] [--cfg 4.5]
+                     [--seed 42] [--steps 25] [--cfg 4.5] [--text-only]
+
+--text-only: the sound comes from the text alone, the video only gives the duration. Needed when people
+speak on screen: from the image, MMAudio invents speech that matches the moving lips.
 
 Runs in /cache: the model weights (./weights, ./ext_weights) and Hugging Face files land there on
 the first run. Prints one JSON line (seconds, sampling rate, timings) on success.
@@ -43,6 +46,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--steps", type=int, default=25)
     p.add_argument("--cfg", type=float, default=4.5)
+    p.add_argument("--text-only", action="store_true", help="ignore the images (no invented speech)")
     a = p.parse_args()
 
     t0 = time.monotonic()
@@ -67,12 +71,13 @@ def main() -> None:
     rng.manual_seed(a.seed)
     fm = FlowMatching(min_sigma=0, inference_mode="euler", num_steps=a.steps)
     with torch.inference_mode():
-        audio = generate(info.clip_frames.unsqueeze(0), info.sync_frames.unsqueeze(0), [a.prompt],
+        clip, sync = (None, None) if a.text_only else (info.clip_frames.unsqueeze(0), info.sync_frames.unsqueeze(0))
+        audio = generate(clip, sync, [a.prompt],
                          negative_text=[a.negative], feature_utils=features, net=net, fm=fm, rng=rng,
                          cfg_strength=a.cfg)
     torchaudio.save(a.out, audio.float().cpu()[0], seq.sampling_rate)
     print(json.dumps({"seconds": info.duration_sec, "sampling_rate": seq.sampling_rate, "variant": a.variant,
-                      "device": device, "load_s": round(t_load - t0, 1),
+                      "text_only": a.text_only, "device": device, "load_s": round(t_load - t0, 1),
                       "generate_s": round(time.monotonic() - t_load, 1)}))
 
 

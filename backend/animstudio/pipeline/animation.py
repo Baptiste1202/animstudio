@@ -114,6 +114,9 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
         parts.append(motion + ".")
     if scene.camera.strip():
         parts.append(f"The camera: {_clean(scene.camera)}.")
+    # One scene = one generation: a cut invented by LTX breaks the way to the end image and the chaining
+    # to the next scene (wording recommended by Black Forest Labs for an uncut shot)
+    parts.append("Single continuous shot, no cuts.")
     lines = scene.dialogues
     for i, d in enumerate(lines):
         char = characters.get(d.character)

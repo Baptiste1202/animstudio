@@ -17,6 +17,7 @@ dependencies = [
     "httpx>=0.28",
     "anthropic>=2.8",
     "pillow>=11.0",
+    "opencv-python-headless>=4.10",     # face_fix: YuNet detection, SFace recognition
     "python-multipart>=0.0.12",
     "tzdata; sys_platform == 'win32'",     # Europe/Paris for the news agent: Windows has no zoneinfo base
 ]

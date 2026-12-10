@@ -1,4 +1,4 @@
-// Step 7 (for now): download the validated clips in film order, to edit them elsewhere.
+// Step 7 (for now): download the edited film when there is one, and the clips in film order to edit elsewhere.
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
@@ -13,10 +13,30 @@ export function StepExport({ project }: { project: Project }) {
     queryFn: () => api.exportSummary(project.id, all),
   });
   const files = summary.data?.files ?? [];
+  const film = summary.data?.film ?? [];
   const href = `/api/projects/${project.id}/export/clips.zip${all ? "?include_unvalidated=true" : ""}`;
 
   return (
     <div className="stack">
+      <div className="card stack">
+        <h3 style={{ margin: 0 }}>Télécharger le film</h3>
+        {film.length > 0 ? (
+          <>
+            <p className="muted">Le film monté (voix, sons, accéléré), monté le{" "}
+              {new Date(film[0].updated_at * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}.</p>
+            <div className="row">
+              {film.map((f) => (
+                <a key={f.name} className="button-link" href={f.url} download={f.name}>
+                  Télécharger le film {f.label} ({f.size_mb} Mo)</a>
+              ))}
+              <a href={film[0].url} target="_blank" rel="noreferrer">voir</a>
+            </div>
+          </>
+        ) : (
+          <p className="muted">Pas encore de film monté pour ce projet : il apparaît ici une fois le montage
+            final fait (étape « film » de la finition).</p>
+        )}
+      </div>
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Télécharger les clips</h3>
         <p className="muted">Un fichier zip avec les clips dans l'ordre du film (01_accroche.mp4, 02_…), sans

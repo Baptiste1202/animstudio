@@ -58,6 +58,12 @@ def test_scenes_insert_edit_delete(client, context):
     p = client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"duration_s": 7, "summary": "Il saute"}).json()
     assert p["scenes"][1]["start_s"] == 3 and p["scenes"][1]["summary"] == "Il saute"
     assert client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"is_hook": True}).status_code == 400
+    # An end image emptied is no longer aimed at by the video
+    s = context.repo.get_scene(sid)
+    s.end_image_prompt, s.end_image_path = "Close-up", "projects/x/end.png"
+    context.repo.save_scene(s)
+    client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"end_image_prompt": ""})
+    assert context.repo.get_scene(sid).end_image_path is None
     assert client.delete(f"/api/projects/{pid}/scenes/{hook.id}").status_code == 409
     assert len(client.delete(f"/api/projects/{pid}/scenes/{sid}").json()["scenes"]) == 1
 
@@ -196,7 +202,7 @@ def test_stylize_in_mock_mode(client, context):
 def test_sheet_views_list_models_and_qualities(client):
     v = client.get("/api/characters/sheet-views").json()
     ids = [m["id"] for m in v["models"]]
-    assert ids == ["qwen_edit_selfhosted", "flux2_klein_local", "flux3_klein_local"]   # local models only
+    assert ids == ["qwen_edit_selfhosted", "flux3_klein_draft", "flux3_klein_local"]   # local models only
     qwen = next(m for m in v["models"] if m["id"] == "qwen_edit_selfhosted")
     assert qwen["estimate_usd"] == {"2k": 0, "4k": 0}                                       # local: free
     assert v["default_model"] == "qwen_edit_selfhosted" and [q["id"] for q in v["qualities"]] == ["2k", "4k"]

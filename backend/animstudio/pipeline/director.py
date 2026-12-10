@@ -9,20 +9,21 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.schemas import Scene
 from animstudio.llm.base import LLMClient
-from animstudio.pipeline.story import StoryContext, mentions, unbracket
+from animstudio.pipeline.story import StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
 
 
 class DirectionOut(BaseModel):
     remarks: list[str] = Field(description="Ce qui ne va pas dans la mise en scène actuelle, en français, phrases courtes ; "
                                            "liste vide si la scène est déjà bonne")
     image_prompt: str = Field(description="Image de départ, en anglais, réécrite si besoin ; vide si elle l'était")
-    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, gestes naturels, caméra qui "
-                                              "bouge (travelling, push-in, panoramique) ; "
+    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais, gestes naturels, ceux qui "
+                                              "écoutent réagissent, caméra fixe ou lente pendant une réplique ; "
                                               "se termine par 'no background music'")
     camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
-    end_image_prompt: str = Field("", description="Image de fin, en anglais : le cadrage où le mouvement arrive (recul "
-                                                  "qui découvre la pièce, personnage qui entre ou apparaît) ; vide si le "
-                                                  "mouvement n'a pas à finir sur un cadrage précis")
+    end_image_prompt: str = Field("", description="Image de fin, en anglais : le cadrage où un mouvement lent arrive "
+                                                  "(recul qui découvre la pièce, personnage qui entre ou apparaît), "
+                                                  "jamais plus serré que l'image de départ, avec tous ses personnages ; "
+                                                  "vide si le mouvement n'a pas à finir sur un cadrage précis")
 
 
 DIRECTOR_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. On te donne une scène déjà
@@ -69,12 +70,15 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
               "Écris chaque prompt au propre, complet, sans renvoyer à l'ancien. L'image de départ nomme chaque personnage "
               "visible avec sa place, son orientation (facing camera, three-quarter view), son regard et son expression. "
               "Un personnage dessiné en entier n'apparaît qu'une fois. Le prompt d'animation dit qui fait quoi, dans l'ordre, "
-              "avec des gestes naturels, puis le mouvement de caméra, franc et rapide (travelling, push-in, recul, "
-              "panoramique) : c'est la caméra qui donne le rythme. Réduis-le à une action par personnage et retire les gestes "
+              "avec des gestes naturels ; ceux qui écoutent réagissent (hochement, regard, respiration), jamais immobiles. "
+              "Puis la caméra : fixe ou lente (slow push-in, gentle handheld) pendant une réplique, mouvement à vitesse "
+              "naturelle sinon (travelling, recul lent, panoramique), jamais rapide (fast, quick, whip, crash zoom). "
+              "Réduis-le à une action par personnage et retire les gestes "
               "brusques des personnages (springs, jumps, wildly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
-              "personnages se répondent dans le même plan, la caméra est fixe. Propose une image de fin quand le mouvement "
-              "doit arriver sur un cadrage précis (recul qui découvre la pièce, quelqu'un qui entre, révélation), sinon "
-              "laisse-la vide : un simple push-in vers un visage n'en a pas besoin ; si la scène d'après est enchaînée, l'image de fin montre ceux qui y arrivent. Chaque remarque cite un défaut réellement écrit dans les prompts "
+               "personnages se répondent dans le même plan, la caméra est fixe. Propose une image de fin seulement quand un "
+               "mouvement lent doit arriver sur un cadrage précis (recul qui découvre la pièce, quelqu'un qui entre, révélation) : "
+               "jamais plus serrée que l'image de départ (un gros plan est une autre scène) et avec tous ses "
+               "personnages ; sinon laisse-la vide : un simple push-in vers un visage n'en a pas besoin ; si la scène d'après est enchaînée, l'image de fin montre ceux qui y arrivent. Chaque remarque cite un défaut réellement écrit dans les prompts "
               "actuels : n'en invente pas."]
     return "\n".join(lines)
 
@@ -85,7 +89,13 @@ def check_direction(ctx: StoryContext, scene: Scene):
     def check(d: DirectionOut) -> list[str]:
         d.image_prompt, d.animation_prompt, d.end_image_prompt = (
             unbracket(t, names) for t in (d.image_prompt, d.animation_prompt, d.end_image_prompt))
-        problems = []
+        d.camera, d.animation_prompt = soften(d.camera), soften(d.animation_prompt)
+        prev = max((s for s in ctx.project.scenes if s.order < scene.order), key=lambda s: s.order, default=None)
+        start = prev.end_image_prompt if scene.use_last_image and prev else d.image_prompt
+        problems = staging_problems(d.camera, d.animation_prompt, start, d.end_image_prompt,
+                                    [names.get(s, s) for s in scene.characters])
+        if scene.dialogues and (wide := wide_framing(d)):
+            problems.append(f"plan large sur une réplique (« {wide} ») : plan moyen, rapproché ou gros plan")
         if bool(d.image_prompt.strip()) != bool(scene.image_prompt.strip()):
             problems.append(f"image_prompt doit rester {'rempli' if scene.image_prompt.strip() else 'vide'}")
         if not d.animation_prompt.strip():
@@ -154,8 +164,9 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
               f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
               f"Caméra actuelle : {scene.camera or '(vide)'}", "",
               "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, une action "
-              "simple par personnage, à vitesse naturelle, puis un mouvement de caméra franc et rapide (fixe seulement "
-              "si deux personnages se répondent dans le même plan). "
+              "simple par personnage, à vitesse naturelle ; ceux qui écoutent réagissent (hochement, regard, "
+              "respiration), jamais immobiles. Puis la caméra : fixe ou lente pendant une réplique, à vitesse naturelle "
+              "sinon, jamais rapide (fast, quick, whip, crash zoom). "
               "Les répliques ne vont pas dans le prompt d'animation."]
     return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
             {"type": "text", "text": "\n".join(lines)}]
@@ -184,6 +195,7 @@ def _unbracketed(ctx: StoryContext, check):
     names = {m.slug: c.name for m, c in ctx.cast}
 
     def wrapped(d: ImageStagingOut) -> list[str]:
-        d.animation_prompt = unbracket(d.animation_prompt, names)
+        d.animation_prompt = soften(unbracket(d.animation_prompt, names))
+        d.camera = soften(d.camera)
         return check(d)
     return wrapped

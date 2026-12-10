@@ -2,7 +2,10 @@
 
 The zip holds the clips (01_…mp4, 02_…mp4), an SRT of the lines on the timeline of the real
 clip durations (a starting point: each line is spread over its clip), and montage.txt (order,
-durations, lines, TikTok caption). Videos are stored without recompression."""
+durations, lines, TikTok caption). Videos are stored without recompression.
+
+The edited film (scripts/finish_episode.py film) is stored under projects/<id>/film/; the summary lists it
+so the page can offer it for download."""
 
 from __future__ import annotations
 
@@ -21,6 +24,24 @@ from animstudio.core.catalog import CatalogError
 from animstudio.core.schemas import Project, Scene, slugify
 
 router = APIRouter(prefix="/api/projects/{project_id}/export", tags=["export"])
+
+# Stored name -> (label, suffix of the downloaded file name)
+FILM_FILES = {"episode_sous_titres.mp4": ("avec sous-titres", "_sous_titres"), "episode.mp4": ("sans sous-titres", "")}
+
+
+def film_key(project_id: str, name: str) -> str:
+    return f"projects/{project_id}/film/{name}"
+
+
+def _film(c: AppContext, project: Project) -> list[dict]:
+    out = []
+    for name, (label, suffix) in FILM_FILES.items():
+        key = film_key(project.id, name)
+        if c.storage.exists(key):
+            st = c.storage.path(key).stat()
+            out.append({"label": label, "name": f"{project.slug}{suffix}.mp4", "url": f"/media/{key}",
+                        "size_mb": round(st.st_size / 1e6, 1), "updated_at": st.st_mtime})
+    return out
 
 
 def _selected(project: Project, include_unvalidated: bool) -> list[Scene]:
@@ -108,7 +129,8 @@ def summary(project_id: str, include_unvalidated: bool = Query(False), c: AppCon
                        "url": f"/media/{s.video_path}"} for s in chosen],
             "missing": [s.order + 1 for s in project.scenes if s not in chosen],
             "size_mb": round(sum(c.storage.path(s.video_path).stat().st_size for s in chosen
-                                 if c.storage.path(s.video_path).is_file()) / 1e6, 1)}
+                                 if c.storage.path(s.video_path).is_file()) / 1e6, 1),
+            "film": _film(c, project)}
 
 
 @router.get("/clips.zip")

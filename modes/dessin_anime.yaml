@@ -48,7 +48,7 @@ rhythms:
   equilibre:
     name: "Équilibré"
     scene_duration_s: [5, 8]
-    camera: "dynamic camera: tracking shots, quick push-ins and pull-backs, pans; static only for a close-up line"
+    camera: "camera that follows the action at natural speed: tracking shots, slow push-ins and pull-backs, pans; static or slow during a line"
     motion: "natural movements"
     dialogues: "normal pace"
     transitions: "simple cuts"
@@ -56,7 +56,7 @@ rhythms:
   tres_vif:
     name: "Très vif"
     scene_duration_s: [3, 5]
-    camera: "dynamic camera, quick zooms, tight shots"
+    camera: "tight shots and frequent cuts; static or slow camera during a line"
     motion: "fast, exaggerated movements, squash and stretch"
     dialogues: "short, fast lines"
     transitions: "hard cuts"
@@ -96,7 +96,9 @@ staging:
     - "Deux personnages qui se répondent montrent tous les deux leur visage, décalés en profondeur ou côte à côte, tournés de trois quarts ; sinon, un gros plan pour chacun."
     - "Un visage qui doit se voir dans la vidéo est déjà visible sur l'image de départ : sinon le modèle vidéo l'invente."
     - "Une seule action simple par personnage et par plan, à vitesse naturelle. L'émotion passe d'abord par le visage."
-    - "Caméra vivante et rapide : un travelling, un push-in ou un recul rapide, un panoramique par plan ; caméra fixe seulement pour une réplique en gros plan. Les gestes des personnages restent naturels : c'est la caméra qui donne le rythme (les gestes brusques déforment les corps en vidéo)."
+    - "Le rythme vient des coupes entre plans, pas de la vitesse de la caméra. Pendant une réplique : caméra fixe ou mouvement lent (slow push-in). Sans réplique : travelling, recul lent ou panoramique à vitesse naturelle. Jamais de mouvement rapide (fast, quick, whip pan, crash zoom) : le modèle vidéo en fait un zoom saccadé. Les gestes restent naturels (les gestes brusques déforment les corps en vidéo)."
+    - "Ceux qui écoutent vivent : hochement de tête, regard, sourcil levé, respiration, petit geste. Jamais « remains still » : un personnage figé devient une statue."
+    - "Une image de fin garde tous les personnages de l'image de départ et n'est jamais plus serrée : un gros plan est un plan à part, avec une coupe (sinon le modèle vidéo y saute dans les dernières images)."
     - "Le corps et la tête regardent du même côté ; on sait toujours qui regarde qui. Léna peut prendre le spectateur à témoin."
     - "Le décor dit la même chose que l'histoire : si le pain manque, les étagères sont vides."
     - "Garder libres le bas de l'image (légende et sous-titres) et le bord droit (boutons de TikTok) : pas de visage ni d'objet important."
@@ -105,7 +107,7 @@ staging:
 
 video:
   aspect_ratio: "9:16"
-  speed: 1.2                      # montage accéléré (image et voix) : les scènes sont prévues 1,2 fois plus longues
+  speed: 1.0                      # montage sans accélération (x1.2 rendait certaines voix et images trop rapides) ; > 1 : image et voix accélérées, scènes prévues d'autant plus longues
   no_background_music: true      # la musique éventuelle est une piste séparée, ajoutée au montage
 
 system_prompt: |

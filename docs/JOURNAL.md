@@ -1,0 +1,166 @@
+# AnimStudio : journal de bord
+
+Projet d'apprentissage : fabriquer de courtes séries satiriques verticales (TikTok) entièrement par IA,
+sur un seul PC, sans service payant. Ce journal garde les étapes, ce qu'on a découvert et ce qui l'a
+réglé. Le plus récent est en bas de chaque section.
+
+## En bref (pour présenter le projet)
+
+- **Le problème** : un épisode de 60 à 90 s demande un scénario, des personnages reconnaissables d'un
+  plan à l'autre, des voix, du son et un montage. À la main, c'est des jours. Avec les services en
+  ligne, c'est cher et on ne contrôle rien.
+- **La solution** : une application web locale qui enchaîne des agents et des modèles ouverts, avec un
+  humain qui valide chaque étape. Un pseudo-scénario devient un épisode monté.
+- **La machine** : une tour Ubuntu avec une RTX 3090 (24 Go). Tout tourne dessus, coût par épisode : 0 €.
+- **Ce que ça apprend** : choisir et faire cohabiter des modèles sur une seule carte graphique, mesurer
+  la qualité au lieu de la juger à l'œil, et transformer des règles de mise en scène en vérifications
+  automatiques.
+
+## La chaîne actuelle
+
+```
+pseudo-scénario
+ → agent scénario (Gemma 4 31B, local) : analyse, bible, 3 accroches, découpage en scènes
+   + vérifications automatiques (durées, casting, cadrage, caméra, images de fin)
+ → metteur en scène (même modèle) : cadrage, jeu, caméra, scène par scène ; puis il regarde l'image
+ → images de scène : FLUX 3 klein + LoRA du personnage quand il est seul, sinon jusqu'à 10 images
+   de référence partagées ; retouche automatique des petits visages
+ → voix : Qwen3-TTS qui clone la voix de chaque personnage (Léna : sa vraie voix des épisodes 1 et 2)
+ → vidéo : LTX-2.5 (704x1280) autour de la voix imposée
+ → lèvres : LatentSync 1.6, une passe par personnage qui parle
+ → ambiance et bruitages : MMAudio, à partir du texte seulement
+ → mixage et montage (ffmpeg), sous-titres, bouton « Télécharger le film »
+```
+
+## Étapes
+
+| Date | Étape |
+|---|---|
+| nov. 2026 | Prototype sur services en ligne (RunPod, Seedance, Seedream, Minimax) et banc d'essai des voix. |
+| 30 nov. | Passage au 100 % local sur la tour : plus aucun service payant. |
+| 3 déc. | Banc d'essai des modèles d'image : FLUX 3 klein fait le moins d'erreurs. LTX-2.5 « dev » est plus stable que la version rapide. |
+| 4-8 déc. | LoRA par personnage (ai-toolkit), style réaliste « 1789 », agent d'actualité, metteur en scène, décors fixes et axes de caméra. |
+| 8 déc. | Images de fin et plans enchaînés ; Gemma 4 31B remplace Mistral (meilleur français, voit les images). |
+| 8-9 déc. | Épisode 4 : voix refaites, planches de personnages, LoRA v2 de Léna, retouche des petits visages, épisode régénéré. |
+| 9 déc. | Retour de visionnage, épisode jugé impubliable : nouvelles règles de caméra et de jeu, synchronisation des lèvres. |
+
+## Découvertes et solutions
+
+### Voix
+
+- **Voix native de LTX** : métallique. → On génère la voix à part et on l'impose à LTX.
+- **Chatterbox** (premier TTS local) : bruit de fond, accent québécois, mots avalés. → Banc d'essai avec
+  transcription automatique (Whisper) : **Qwen3-TTS comprend 99 % des mots contre 87 % pour Chatterbox**.
+  Adopté.
+- **Voix de Léna trop générique** : elle était clonée sur une voix de synthèse. → Clonée sur sa vraie voix,
+  extraite de l'intro de l'épisode 2 (séparation voix / fond avec Demucs).
+- **Mots coupés au montage** : le tri des prises coupait des mots. → On garde la prise entière et on ne
+  retire que les silences.
+- **Voix trop rapides** : le montage accélérait tout de 20 %. → Vitesse normale.
+
+### Son
+
+- **MMAudio inventait des voix** (du charabia sous les vraies répliques, vu à la transcription) : il
+  regardait les lèvres bouger. → Il travaille à partir du texte seulement, avec un prompt négatif
+  (« voix, parole… »), et l'ambiance est mise à un niveau fixe (−30 LUFS), sous la voix.
+
+### Personnages et images
+
+- **Visages trop identiques aux photos de départ**, et le LoRA de Léna n'était pas utilisé quand elle
+  n'était pas seule. → Règle : personnage seul = son LoRA ; à plusieurs = le maximum d'images de
+  référence, réparti à parts égales entre les personnages (jusqu'à 10).
+- **Pas assez de vues par personnage** → Planches de 10 vues (face, trois quarts, profil, dos, en pied,
+  rire, colère, surprise, moue, lassitude), générées puis triées à l'œil. Exemple d'écart : 3 vues de
+  Mélenchon rejetées pour une troisième main.
+- **LoRA de Léna v2** : 43 images (36 photos + 7 vues de planche), 2 000 pas, environ 70 min de nuit.
+- **Petits visages déformés** (plan à deux, personnage à la porte) → Retouche automatique : on détecte
+  chaque visage petit (YuNet), on reconnaît le personnage (SFace contre ses références), on recadre, on
+  le redessine 4 fois plus grand avec son LoRA, puis on le recolle avec un masque ovale flou. Si le
+  visage a bougé ou changé de taille au redessin, on garde l'original.
+- **Plans larges sur les répliques** : les visages deviennent illisibles sur téléphone. → Le découpage
+  est refusé s'il met un plan large sur une réplique. Le modèle d'image dessine parfois en pied malgré
+  « plan moyen » : on précise « cadré à la taille, visages grands ».
+
+### Vidéo et mise en scène (retour du 9 déc.)
+
+Ce qu'on voyait, et la cause trouvée dans les textes du découpage :
+
+| Ce qu'on voyait | Cause | Solution |
+|---|---|---|
+| Zoom brutal (scène 4) | Le découpage écrivait « fast push-in » | Caméra fixe ou lente pendant une réplique ; « fast » est réécrit en « slow » automatiquement |
+| Gros plan de 0,3 s à la fin (scène 3) | Image de fin en gros plan alors que le plan partait large : LTX y saute dans les dernières images | Une image de fin n'est jamais plus serrée que le départ ; un gros plan devient une scène à part, avec une coupe |
+| Mélenchon disparaît puis revient (scène 6) | L'image de fin ne contenait plus tous les personnages | L'image de fin garde tous ceux qui sont à l'image (vérifié) |
+| Léna figée quand Macron parle (scène 2) | Le découpage écrivait « remains still » | Ceux qui écoutent réagissent (hochement, regard, respiration) ; « remains still » est réécrit automatiquement |
+| Lèvres pas synchro, ou personne ne parle | LTX entend la voix mais ne sait pas qui parle quand ils sont plusieurs | LatentSync redessine la bouche après coup (voir plus bas) |
+
+- **Coupes inventées par LTX** : chez nous, un plan = une génération. Une coupe que LTX inventerait
+  casserait le trajet vers l'image de fin et l'enchaînement avec la scène suivante. → Chaque prompt
+  vidéo contient « Single continuous shot, no cuts. », la formule recommandée par Black Forest Labs.
+- **Répliques trop longues** : la règle était 2,5 mots par seconde, sans plafond par réplique. → Une
+  réplique fait 12 mots au plus (conseil de BFL, environ 2 mots par seconde) : meilleur rythme, et le
+  sous-titre se lit d'un coup d'œil. Le découpage est refusé au-delà de 15 mots (marge, car le modèle
+  n'a qu'une relance). Les répliques de l'épisode 4 font de 7 à 14 mots.
+- **Leçon** : écrire une règle dans le prompt ne suffit pas, le modèle de langage l'oublie. Chaque règle
+  importante a maintenant une **vérification automatique** qui renvoie le découpage avec le problème
+  précis. Et quand une correction est mécanique (un mot à changer), on la fait nous-mêmes : le modèle
+  n'a droit qu'à une relance.
+- **Bug trouvé au passage** : vider l'image de fin d'une scène dans l'interface laissait l'ancienne image
+  branchée sur la vidéo. Corrigé.
+
+### Synchronisation des lèvres (LatentSync 1.6)
+
+- **Choix** : LatentSync 1.6 (ByteDance ; code Apache 2.0, poids OpenRAIL++, environ 18 Go de mémoire
+  carte), le plus net des outils ouverts. MuseTalk (MIT) est l'alternative plus rapide.
+- **Une passe par personnage qui parle**, avec une piste qui ne contient que ses répliques : sa bouche
+  reste fermée pendant que l'autre parle.
+- **Problème** : LatentSync redessine toujours le plus grand visage de l'image. Un recadrage fixe ne marche
+  pas : les visages bougent, la caméra avance, un plan peut finir en gros plan. → L'application suit le
+  visage de celui qui parle image par image (reconnaissance faciale), et LatentSync redessine le visage le
+  plus proche de ce suivi.
+- **Robustesse** : une image où le visage n'est pas trouvé (tête tournée) garde son image d'origine au lieu
+  d'arrêter tout le plan.
+- **Mesure** : environ 2 min de calcul pour un plan de 8 s.
+- **Visage de trois quarts non reconnu** (scène 3 : Léna reconnue sur la moitié des images seulement, donc
+  ignorée). → Reconnaissance par élimination : si tous les autres visages sont reconnus et qu'il en reste
+  un seul, c'est celui de la personne qui parle.
+- **Vérifié sur les exemples** : la bouche bouge pendant la réplique et se ferme après (Léna en scène 3,
+  Mélenchon en scène 6, Macron en scènes 2 et 4).
+
+### Vidéos d'exemple (9 déc. au soir)
+
+Scènes 2, 3, 4 et 6 refaites avec les nouvelles règles (environ 15 min par scène sur la tour) :
+
+- **Scène 2** : Macron entre en marchant, Léna croise les bras et réagit, la caméra avance doucement.
+- **Scène 3** : lente avancée, les deux restent à l'image, Léna parle bien.
+- **Scène 4** : plus de zoom brutal, mais l'avancée lente continue après la réplique et finit très serrée.
+- **Scène 6** : Mélenchon parle bien, mais l'avancée vers lui sort Léna et Macron du cadre.
+- **Reste à régler** : une avancée lente reste une avancée. Si elle dure tout le plan, elle finit trop
+  serrée ou fait sortir les autres personnages.
+- **Incident** : manque de mémoire carte quand Ollama restait chargé pendant les lèvres. → Ollama est
+  déchargé avant chaque passe.
+
+### Modèles concurrents et fine-tuning (10 déc.)
+
+- **Comparatif** : FLUX 3.1 Video, Black Falcon, Seedance, Kling et Wan 3.0 sont fermés (API payante). MAGI-2
+  Preview (114 Md de paramètres) et MiniMax H3 (licence qui exclut l'UE) ont des poids ouverts, mais ils sont
+  inutilisables ici. → LTX-2.5 reste notre modèle vidéo.
+- **Idée retenue d'après la doc BFL** : écrire « Single continuous shot, no cuts. » dans chaque prompt vidéo,
+  pour qu'un plan reste une seule prise.
+- **Plan de fine-tuning** : une LoRA vidéo LTX sur des clips choisis (vidéos Gemini), un journal des
+  corrections de l'auteur pour fine-tuner plus tard les agents, et des clips populaires analysés. Le détail
+  et l'état d'avancement sont dans [DONNEES_FINE_TUNE.md](DONNEES_FINE_TUNE.md).
+
+### Machine et organisation
+
+- **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
+  étape libère la carte avant la suivante (ComfyUI et Ollama déchargés).
+- **Place disque** : 122 Go libérés en supprimant les modèles écartés (Wan 2.2, FLUX 2 dev, FLUX 2 klein).
+- **Tout se teste sur des copies** avant de toucher au projet, et les bonnes prises sont gardées : on ne
+  regénère que ce qui a été jugé raté.
+
+## Prochaines étapes
+
+- Données de fine-tuning : voir [DONNEES_FINE_TUNE.md](DONNEES_FINE_TUNE.md) (vidéos Gemini sur clé USB, journal des corrections à terminer).
+- Valider les vidéos d'exemple (scènes 2, 3, 4, 6) avec les nouvelles règles et la synchro des lèvres.
+- Si validé : regénérer tout l'épisode 4, puis le monter.
+- Plus tard : un gros plan peut devenir une scène séparée dès le découpage (champ / contrechamp).

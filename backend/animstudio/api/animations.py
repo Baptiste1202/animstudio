@@ -11,6 +11,7 @@ import zlib
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
+from animstudio.api.scene_images import fix_chained_frame
 from animstudio.api.deps import ctx
 from animstudio.api.projects import get_project
 from animstudio.api.story import needs_restaging, restage
@@ -226,6 +227,7 @@ async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution
         scene = c.repo.get_scene(scene_id)
         if _chained(scene):
             scene = await asyncio.to_thread(_take_last_frame, c, project_id, scene)
+            await fix_chained_frame(c, c.repo.get_project(project_id), scene)
         req = _request(c, project, scene, resolution)
         pcfg = c.cfg.provider("video", scene.video_provider)
         n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)

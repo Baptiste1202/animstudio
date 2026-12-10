@@ -1,5 +1,6 @@
 """Clips of an episode with the validated voice chain, all local and free:
-our voice (Chatterbox TTS + VC) -> LTX-2.5 around the imposed voice -> MMAudio effects -> mix.
+our voice (Qwen3-TTS) -> LTX-2.5 around the imposed voice -> lips synced to it (LatentSync, one pass per
+speaker) -> MMAudio effects -> mix.
 
   python scripts/finish_episode.py <project_id> <work_dir> clips [--scenes 1,2] [--res 720p]
   python scripts/finish_episode.py <project_id> <work_dir> film [--speed 1.2]
@@ -21,20 +22,24 @@ from pathlib import Path
 
 from animstudio.api.animations import _characters, _style, _take_last_frame
 from animstudio.api.story import needs_restaging, restage
+from animstudio.api.export import FILM_FILES, film_key
+from animstudio.api.scene_images import _assets, fix_chained_frame
 from animstudio.context import build_context
 from animstudio.core.catalog import load_mode
 from animstudio.core import media
 from animstudio.core.schemas import Status, Version
 from animstudio.core.storage import compact_image
+from animstudio.pipeline import lipsync
 from animstudio.pipeline.animation import video_prompt
 from animstudio.providers import comfy_graphs as cg
-from animstudio.providers.local_comfy import LocalComfyClient, free_comfyui
+from animstudio.providers.local_comfy import LocalComfyClient, free_comfyui, unload_ollama
 
 import base64
 
 SIZES = {"480p": (480, 832), "720p": (704, 1280)}
 LEAD, GAP, TAIL = 0.8, 0.7, 1.2        # silences around the lines, seconds: time to see the reactions
 MAX_EXTRA = 1.5                        # more silence at most, to get closer to the planned duration
+NEGATIVE_SFX = "human voice, speech, talking, whispering, crowd chatter, singing, music"
 TRIM = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
 
 
@@ -109,10 +114,13 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     return raw, padded, clip_s
 
 
-async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool) -> None:
+async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
     if scene.use_last_image and scene.order > 0:
         scene = _take_last_frame(c, project.id, scene)
+        fixed = await fix_chained_frame(c, project, scene)     # small faces of a 704x1280 frame redrawn
+        if fixed:
+            print(f"scene {order}: visages retouchés sur l'image de départ : {', '.join(fixed)}", flush=True)
     pcfg = c.cfg.provider("video", "ltx25_selfhosted")
     prompt, _ = video_prompt(project, scene, _characters(c, project), _style(c, project), pcfg)
     if scene.video_prompt_override.strip():
@@ -146,8 +154,20 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
                "-c:v", "libx264", "-crf", "14", "-preset", "slow", "-pix_fmt", "yuv420p", str(raw))
         ffmpeg(*sum((["-i", str(p)] for p in pads), []), "-filter_complex",
                "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]", "-map", "[a]", str(padded))
-    # Sound effects from the image (MMAudio), under the voice
-    free_comfyui(client.url, need_gb=12, wait_s=60)
+    free_comfyui(client.url, need_gb=20, wait_s=60)
+    await unload_ollama(c.cfg.llm.ollama_url)    # LatentSync needs ~18 GB
+    synced = []
+    if sync and times:                      # LTX often moves the wrong mouth, or none: lips redrawn on the voice
+        assets = _assets(c, project)
+        on_screen = {s: assets.characters[s][1] for s in scene.characters if s in assets.characters}
+        names = {s: assets.characters[s][0].name for s in on_screen}
+        out = work / "tmp" / f"scene_{order:02d}_levres.mp4"
+        synced = lipsync.sync(c.storage, raw, padded, times, on_screen, names, out)
+        if synced:
+            raw = out
+            print(f"scene {order}: lèvres synchronisées : {', '.join(synced)}", flush=True)
+    # Ambience and sound effects from the scene's text alone (MMAudio), under the voice: from the image,
+    # MMAudio invents speech that matches the moving lips (gibberish under the real lines)
     mm = c.storage.path("tmp/mmaudio")
     mm.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(raw, mm / raw.name)
@@ -157,13 +177,13 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     text = ", ".join(x for x in (scene.sfx.strip(), scene.ambience.strip()) if x)
     p = subprocess.run(["docker", "run", "--rm", "--gpus", "all", "-v", f"{cache}:/cache", "-v", f"{mm}:/data",
                         "animstudio-mmaudio:dev", f"/data/{raw.name}", f"/data/{sfx.name}", "--prompt", text,
-                        "--variant", "large_44k_v2"], capture_output=True, text=True)
+                        "--negative", NEGATIVE_SFX, "--text-only", "--variant", "large_44k_v2"], capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError("MMAudio : " + (p.stderr or p.stdout)[-600:])
     mix = work / "tmp" / f"scene_{order:02d}_mix.wav"
     ffmpeg("-i", str(padded), "-i", str(sfx), "-filter_complex",
            "[0:a]atrim=start=0.05,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][key];"
-           "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=-8dB[bg];"
+           "[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-30:TP=-6:LRA=15[bg];"
            "[bg][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[duck];"
            "[v][duck]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[m]",
            "-map", "[m]", "-ar", "48000", str(mix))
@@ -173,14 +193,15 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     ffmpeg("-i", str(raw), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
            "-shortest", str(c.storage.path(key)))
     scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
-                                  note=f"{res}{' · LTX complet' if full else ''} · voix imposée + bruitages"))
+                                  note=f"{res}{' · LTX complet' if full else ''} · voix imposée + bruitages"
+                                       + (f" · lèvres synchronisées : {', '.join(synced)}" if synced else "")))
     scene.video_path, scene.video_status, scene.video_error, scene.video_validated = key, Status.READY, "", False
     c.repo.save_scene(scene)
     (work / "tmp" / f"scene_{order:02d}.json").write_text(json.dumps({"clip_s": clip_s, "lines": times}, ensure_ascii=False))
     print(f"ok scene {order} {clip_s:.1f} s v{n}", flush=True)
 
 
-async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, full: bool) -> None:
+async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, full: bool, sync: bool = True) -> None:
     client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
     # Motion fitted to the start images drawn or replaced since it was written (a staging chosen in
     # mise_en_scene_choisie.json is the author's and stays as is). Before any clip: the GPU is shared.
@@ -200,7 +221,7 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
         project = c.repo.get_project(pid)
         scene = next(s for s in project.scenes if s.order == order - 1)
         try:
-            await clip(c, client, project, scene, work, res, seed, full)
+            await clip(c, client, project, scene, work, res, seed, full, sync)
         except Exception as e:                      # noqa: BLE001 - the other scenes go on
             print(f"ECHEC scene {order}: {e}", flush=True)
 
@@ -241,6 +262,8 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
     ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events),
                    encoding="utf-8")
     ffmpeg("-i", str(out), "-vf", f"ass={ass}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(work / "episode_sous_titres.mp4"))
+    for name in FILM_FILES:                 # offered for download at the app's export step
+        c.storage.copy_in(work / name, film_key(pid, name))
     print("film", round(t, 1), "s", f"(accéléré x{speed:g})" if speed != 1 else "")
 
 
@@ -249,12 +272,13 @@ if __name__ == "__main__":
     ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "film"])
     ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
+    ap.add_argument("--no-lipsync", action="store_true", help="keep the mouths as LTX drew them")
     ap.add_argument("--speed", type=float, default=None, help="film: speed-up of every scene (default: the mode's)")
     a = ap.parse_args()
     work = a.work.resolve()
     (work / "tmp").mkdir(parents=True, exist_ok=True)
     ctx = build_context()
     if a.what == "clips":
-        asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full))
+        asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full, not a.no_lipsync))
     else:
         film(ctx, a.project, work, a.speed)

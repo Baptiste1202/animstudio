@@ -40,6 +40,8 @@ from animstudio.core.schemas import (
 from animstudio.llm.base import LLMClient
 
 WORDS_PER_SECOND = 2.5
+# Words per line: asked for (BFL advises about 12: rhythm, subtitles readable at a glance), and refused above
+LINE_WORDS, MAX_LINE_WORDS = 12, 15
 MAX_QUESTIONS = 5
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -435,7 +437,7 @@ def propose_hooks(llm: LLMClient, ctx: StoryContext) -> list[HookVariant]:
 
 class DialogueOut(BaseModel):
     character: str = Field(description="Identifiant du personnage qui parle")
-    line: str = Field(description="La réplique, dans la langue du projet, sans guillemets")
+    line: str = Field(description="La réplique, dans la langue du projet, sans guillemets, 12 mots au plus")
     emotion: str = Field(description="Émotion en un mot anglais (neutral, angry, happy, sad, surprised...)")
 
 
@@ -451,10 +453,13 @@ class SceneOut(BaseModel):
                                                  "(départ sur sa dernière image, pas d'image à dessiner)")
     image_prompt: str = Field(description="Image de départ, en anglais : sujet, personnages nommés, pose, décor, cadrage, "
                                           "lumière ; vide si continues_previous")
-    end_image_prompt: str = Field(description="Image de fin imposée, en anglais (cadrage où la caméra doit arriver), "
+    end_image_prompt: str = Field(description="Image de fin imposée, en anglais (cadrage où la caméra doit arriver, "
+                                              "jamais plus serré que l'image de départ, mêmes personnages), "
                                               "ou chaîne vide (le plus souvent)")
-    animation_prompt: str = Field(description="Mouvement des personnages et de la caméra, en anglais ; se termine par 'no background music'")
-    camera: str = Field(description="Valeur de plan et mouvement de caméra, en anglais, quelques mots (ex. 'wide shot, tracking shot following Léna')")
+    animation_prompt: str = Field(description="Mouvement des personnages et de la caméra, en anglais : qui parle, comment "
+                                              "réagissent ceux qui écoutent, caméra fixe ou lente ; se termine par "
+                                              "'no background music'")
+    camera: str = Field(description="Valeur de plan et mouvement de caméra, en anglais, quelques mots (ex. 'medium close-up, slow push-in on Léna') ; jamais de plan large quand quelqu'un parle")
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
@@ -493,22 +498,27 @@ def breakdown_task(ctx: StoryContext) -> str:
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
   référence sont fournies au modèle). Pas de texte dans l'image.
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
-- Caméra : évite l'enchaînement de plans fixes à hauteur de taille. Varie les valeurs de plan (large,
-  moyen, rapproché, gros plan, plongée, contre-plongée) et fais bouger la caméra : au plus un tiers
-  de plans fixes. Les mouvements suivent l'action : travelling qui suit un personnage qui marche
-  (tracking shot), travelling latéral (truck), travelling avant / arrière (dolly in / out),
-  panoramique (pan), arc autour d'un personnage (orbit), descente (crane down). Écris le mouvement
-  dans `camera` et dans le prompt d'animation : d'où part la caméra, où elle va, ce qu'elle révèle.
-  Mets « static » seulement pour un plan vraiment fixe. Pour un travelling, l'image de départ
-  cadre le point de départ du mouvement, avec de la place autour.
+- Caméra : varie les valeurs de plan d'une scène à l'autre (moyen, rapproché, gros plan, plongée,
+  contre-plongée) : le rythme vient des coupes entre plans, pas de la vitesse de la caméra.
+  - Quand quelqu'un parle : caméra fixe ou mouvement lent (slow push-in, gentle handheld), visage de
+    celui qui parle grand et de face ou de trois quarts.
+  - Sans réplique, la caméra peut bouger, à vitesse naturelle : travelling qui suit un personnage qui
+    marche (tracking shot), travelling latéral (truck), recul lent qui découvre la pièce (slow pull
+    back), panoramique (pan). Écris le mouvement dans `camera` et dans le prompt d'animation.
+  - Jamais de mouvement rapide (fast, quick, whip pan, crash zoom) : le modèle vidéo en fait un zoom
+    saccadé. Pour un travelling, l'image de départ cadre le point de départ, avec de la place autour.
+- Jeu : chaque personnage à l'image vit pendant tout le plan. Celui qui écoute réagit (hochement de
+  tête, regard, sourcil levé, respiration, petit geste) ; n'écris jamais qu'il reste immobile
+  (remains still, motionless).
 - Raccords : pense le film comme une suite de mouvements qui s'enchaînent, pas comme des images
   posées côte à côte. Chaque scène a une image de départ ; le modèle vidéo peut aussi viser une
   image de fin (end_image_prompt) et une scène peut démarrer sur la dernière image de la précédente
   (continues_previous). Décide-les toi-même pour tout le film :
-  - Image de fin : quand le mouvement doit arriver sur un cadrage précis : un recul de caméra qui
-    découvre la pièce, quelqu'un qui entre ou apparaît à la porte, un zoom qui finit sur un détail,
-    une révélation. Décris ce dernier cadrage dans end_image_prompt et nomme les personnages visibles.
-    Sinon laisse-le vide.
+  - Image de fin : rare, quand un mouvement lent doit arriver sur un cadrage précis : un recul qui
+    découvre la pièce, quelqu'un qui entre ou apparaît à la porte. Elle garde tous les personnages
+    de l'image de départ et n'est jamais plus serrée qu'elle : un gros plan est une scène à part,
+    avec une coupe. Décris ce dernier cadrage dans end_image_prompt et nomme les personnages
+    visibles. Sinon laisse-le vide.
   - Plans enchaînés : quand l'action continue dans le même lieu (la caméra suit un personnage qui
     traverse la pièce, le nouveau venu qui s'avance), mets continues_previous à vrai : la scène démarre
     sur la dernière image de la précédente, sans coupure et sans image à dessiner (laisse image_prompt
@@ -517,12 +527,71 @@ def breakdown_task(ctx: StoryContext) -> str:
   - Exemple : l'accroche est un selfie de Léna ; son image de fin recule et montre la boulangerie avec
     Macron dans l'embrasure de la porte ; la scène suivante est enchaînée et Macron entre.
 - De préférence un seul personnage parle par scène, deux au plus (une question et sa réponse) ; les
-  répliques d'une scène font au plus {WORDS_PER_SECOND:g} mots par seconde de scène. Un personnage absent
+  répliques d'une scène font au plus {WORDS_PER_SECOND:g} mots par seconde de scène, et chaque réplique
+  {LINE_WORDS} mots au plus (une phrase courte, lisible d'un coup d'œil en sous-titre ; une idée de plus
+  devient une autre réplique ou une autre scène). Un personnage absent
   de `characters` parle hors champ (voix off, il n'est pas dessiné).
   Un échange devient une suite de plans (champ / contrechamp). Chaque personnage parle la langue indiquée au casting.
 {"- Aucun dialogue dans ce film (narration visuelle)." if ctx.no_dialogue else ""}
 {SOUND_RULE if ctx.project.settings.sfx else "- Pas de son d'ambiance : laisse sfx et ambience vides."}
 - Termine sur une chute. Donne aussi la légende TikTok et les hashtags."""
+
+
+# A wide framing makes the faces tiny on a phone (and the image model and LTX then deform them): never on a line.
+WIDE_SHOT = re.compile(r"\b(?:(?:extreme |very )?(?:wide|long|establishing|full[- ]body)[- ]?shot|wide (?:view|angle|framing)"
+                       r"|full[- ]body|plan (?:large|d'ensemble|général))\b", re.I)
+
+
+def wide_framing(s: "SceneOut") -> str:
+    """The wide-shot words of a scene's framing texts ('' when none)."""
+    m = WIDE_SHOT.search(" ".join((s.camera, s.image_prompt, s.end_image_prompt)))
+    return m.group(0) if m else ""
+
+
+# What LTX renders badly (episode 4, Dec 2026): a fast camera move becomes a jerky zoom; a listener told to "remain
+# still" turns into a statue; an end image tighter than the start (or without someone who was there) is reached by
+# a sudden jump in the last frames or by people vanishing and coming back.
+FAST_CAMERA = re.compile(r"\b(?:fast|quick|rapid|swift|sudden|abrupt|snappy|whip|crash)(?:ly)?\b"
+                         r"(?:[\w\s'-]{0,25}?)\b(?:push|zoom|pull|dolly|pan|track|truck|orbit|crane|camera|move|tilt)", re.I)
+STILL = re.compile(r"\b(?:remains?|remaining|stays?|staying|stands?|standing|keeps?|keeping|sits?|sitting|holds?)\s+"
+                   r"(?:(?:perfectly|completely|totally|very|quite)\s+)?(?:still|motionless|immobile|frozen)\b|\bmotionless\b",
+                   re.I)
+CLOSE_UP = re.compile(r"\b(?:(?:extreme |medium )?close[- ]?up|gros plan|tight shot|fills? the frame|filling the frame)\b",
+                      re.I)
+
+
+def soften(text: str) -> str:
+    """Rewrites what the LLM keeps writing anyway: fast camera moves become slow ones, still listeners react."""
+    text = re.sub(r"\bwhip[- ]pan\b", "slow pan", text, flags=re.I)
+    text = re.sub(r"\bcrash[- ]zoom\b", "slow push-in", text, flags=re.I)
+    text = FAST_CAMERA.sub(lambda m: re.sub(r"^\w+", lambda w: "slowly" if w.group(0).lower().endswith("ly") else "slow",
+                                            m.group(0)), text)
+    text = STILL.sub(lambda m: re.sub(r"(?:(?:perfectly|completely|totally|very|quite)\s+)?(?:still|motionless|immobile|frozen)$",
+                                      "attentive, nodding and blinking naturally", m.group(0), flags=re.I)
+                     if " " in m.group(0) else "attentive", text)
+    return text
+
+
+def staging_problems(camera: str, animation: str, start: str, end: str, names: list[str]) -> list[str]:
+    """Camera and acting that LTX turns into a jerky zoom, a statue or a jump. `start` is the framing the shot
+    starts on (the start image, or the previous end image of a chained shot), `names` the characters in it."""
+    problems = []
+    if m := FAST_CAMERA.search(f"{camera} . {animation}"):
+        problems.append(f"mouvement de caméra rapide (« {m.group(0)} ») : le modèle vidéo en fait un zoom saccadé ; "
+                        "caméra fixe ou mouvement lent (slow push-in, gentle pull back)")
+    if m := STILL.search(animation):
+        problems.append(f"« {m.group(0)} » : un personnage figé devient une statue ; ceux qui écoutent réagissent "
+                        "(hochement de tête, regard, respiration, petit geste)")
+    if end.strip() and start.strip():
+        if CLOSE_UP.search(end) and not CLOSE_UP.search(f"{start} {camera.split(',')[0]}"):
+            problems.append("l'image de fin est un gros plan alors que le plan part plus large : le modèle vidéo y "
+                            "saute dans les dernières images ; fais du gros plan une scène à part (coupe) et garde "
+                            "une image de fin au même cadrage, ou aucune")
+        gone = [n for n in names if mentions(n, start) and not mentions(n, end)]
+        if gone:
+            problems.append(f"{', '.join(gone)} disparai{'ssen' if len(gone) > 1 else ''}t de l'image de fin : le modèle "
+                            "vidéo les efface puis les fait revenir ; l'image de fin garde tous ceux qui sont à l'image")
+    return problems
 
 
 def check_breakdown(ctx: StoryContext):
@@ -546,6 +615,7 @@ def check_breakdown(ctx: StoryContext):
             s.characters, s.view = [_bare(c) for c in s.characters], _bare(s.view) or ""
             s.image_prompt, s.end_image_prompt, s.animation_prompt = (
                 unbracket(t, names) for t in (s.image_prompt, s.end_image_prompt, s.animation_prompt))
+            s.camera, s.animation_prompt = soften(s.camera), soften(s.animation_prompt)
             for d in s.dialogues:
                 d.character = _bare(d.character)
         for i, s in enumerate(b.scenes, 1):
@@ -566,8 +636,19 @@ def check_breakdown(ctx: StoryContext):
                 problems.append(f"scène {i} : {len(speakers)} personnages parlent, deux au plus")
             if speakers - set(ctx.slugs):
                 problems.append(f"scène {i} : {sorted(speakers - set(ctx.slugs))} parlent sans être au casting")
+            if s.dialogues and (wide := wide_framing(s)):
+                problems.append(f"scène {i} : plan large sur une réplique (« {wide} ») ; cadrer en plan moyen, "
+                                "rapproché ou gros plan pour que les visages se lisent sur un téléphone")
+            prev = b.scenes[i - 2] if i > 1 else None
+            start = prev.end_image_prompt if s.continues_previous and prev else s.image_prompt
+            problems += [f"scène {i} : {p}" for p in staging_problems(
+                s.camera, s.animation_prompt, start, s.end_image_prompt, [names.get(c, c) for c in s.characters])]
             if s.dialogues and ctx.no_dialogue:
                 problems.append(f"scène {i} : pas de dialogue dans ce film")
+            for d in s.dialogues:
+                if (n := word_count(d.line)) > MAX_LINE_WORDS:
+                    problems.append(f"scène {i} : réplique de {n} mots (« {d.line[:40]}… »), {LINE_WORDS} au plus : "
+                                    "raccourcis-la ou coupe-la en deux répliques")
             words = sum(word_count(d.line) for d in s.dialogues)
             if words > WORDS_PER_SECOND * s.duration_s + 1:
                 problems.append(f"scène {i} : {words} mots pour {s.duration_s:g} s, "

@@ -29,7 +29,7 @@ def _project_scene():
 def test_style_examples_only_for_scenes_without_characters(root):
     p, sc = _project_scene()
     assets = _assets(root, n_board=3)
-    assert pick_references(p, sc, assets, 14).keys == ["l1", "l2", "m1", "m2", "p1", "p2"]   # no style example
+    assert pick_references(p, sc, assets, 14).keys == ["l1", "l2", "l3", "m1", "m2", "p1", "p2"]   # no style example
     sc.characters = []                                          # nobody drawn: the board shows the style
     assert pick_references(p, sc, assets, 14).keys == ["p1", "p2", "s0", "s1"]
     sc.characters = ["lena"]                                    # alone: more views of her
@@ -38,9 +38,23 @@ def test_style_examples_only_for_scenes_without_characters(root):
 
 def test_references_order_and_trimming(root):
     p, sc = _project_scene()
-    assert pick_references(p, sc, _assets(root), 14).keys == ["l1", "l2", "m1", "m2", "p1", "p2"]
+    assert pick_references(p, sc, _assets(root), 14).keys == ["l1", "l2", "l3", "m1", "m2", "p1", "p2"]
     assert pick_references(p, sc, _assets(root), 5).keys == ["l1", "l2", "m1", "m2", "p1"]  # place trimmed first
     assert pick_references(p, sc, _assets(root), 3).keys == ["l1", "m1", "p1"]          # faces first, then the place
+
+
+def test_characters_share_every_slot(root):
+    """Several characters (no LoRA then): each one gets an equal share of the model's slots."""
+    p, sc = _project_scene()
+    assets = _assets(root)
+    assets.characters = {"lena": (assets.characters["lena"][0], [f"l{i}" for i in range(1, 9)]),
+                         "macron": (assets.characters["macron"][0], [f"m{i}" for i in range(1, 9)])}
+    keys = pick_references(p, sc, assets, 10).keys
+    assert keys.count("p1") == 1 and sum(k[0] == "l" for k in keys) == 4 and sum(k[0] == "m" for k in keys) == 4
+    sc.characters = ["lena", "macron", "lena2"]
+    assets.characters["lena2"] = (Character(slug="lena2", name="Zoé"), [f"z{i}" for i in range(1, 9)])
+    keys = pick_references(p, sc, assets, 10).keys
+    assert [sum(k[0] == c for k in keys) for c in "lmz"] == [3, 3, 3] and "p1" in keys
 
 
 def test_small_limit_keeps_a_finished_frame(root):
@@ -73,8 +87,8 @@ def test_prompt_names_each_reference(root):
     p, sc = _project_scene()
     assets = _assets(root)
     prompt = build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
-    assert "images 1 and 2 show Léna; images 3 and 4 show Macron" in prompt
-    assert "Images 5 and 6 show the place" in prompt and "not as a fixed backdrop" in prompt
+    assert "images 1, 2 and 3 show Léna; images 4 and 5 show Macron" in prompt
+    assert "Images 6 and 7 show the place" in prompt and "not as a fixed backdrop" in prompt
     assert "examples of the art style" not in prompt
     assert prompt.index("Art style: every reference image") < prompt.index("Léna faces the king") and "Setting: small bakery." in prompt
     assert "Léna wears: flour-dusted apron." in prompt and prompt.startswith("Vertical 9:16 frame")
@@ -106,10 +120,10 @@ def test_generate_versions_and_current(live, context):
     context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=6, image_prompt="empty street"))
 
     opts = live.get(f"/api/projects/{pid}/images/options").json()
-    assert opts["default_model"] == "flux2_klein_local" and opts["final_model"] == "flux3_klein_local" and {q["id"] for q in opts["qualities"]} == {"hd", "2k"}
+    assert opts["default_model"] == "flux3_klein_draft" and opts["final_model"] == "flux3_klein_local" and {q["id"] for q in opts["qualities"]} == {"hd", "2k"}
     prev = live.get(f"/api/projects/{pid}/images/preview/{s1.id}").json()
     assert prev["references"][0]["label"] == "Léna" and "kneading" in prev["prompt"]
-    assert prev["max_refs"] == 4 and prev["characters"] == ["Léna"] and prev["characters_without_reference"] == []
+    assert prev["max_refs"] == 10 and prev["characters"] == ["Léna"] and prev["characters_without_reference"] == []
     assert prev["named_not_ticked"] == []
     s1.characters = []                                   # Léna unticked, but the prompt still names her
     context.repo.save_scene(s1)

@@ -74,6 +74,41 @@ class JobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
+class LLMCallRow(Base):
+    """One answered LLM call (prompt and final answer), kept as training data for the agents."""
+
+    __tablename__ = "llm_calls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    project_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    purpose: Mapped[str] = mapped_column(String, index=True)
+    provider: Mapped[str] = mapped_column(String)
+    model: Mapped[str] = mapped_column(String, default="")
+    system: Mapped[str] = mapped_column(Text, default="")
+    user: Mapped[str] = mapped_column(Text, default="")
+    n_images: Mapped[int] = mapped_column(Integer, default=0)
+    output: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class FeedbackRow(Base):
+    """What the author did with what the agents wrote: an edit (before -> after), a proposal accepted
+    as is, or a choice among variants."""
+
+    __tablename__ = "feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    kind: Mapped[str] = mapped_column(String, index=True)        # edit | accepted | choice
+    project_id: Mapped[str | None] = mapped_column(String, index=True, nullable=True)
+    scene_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    field: Mapped[str] = mapped_column(String)
+    purpose: Mapped[str] = mapped_column(String, default="")      # agent whose text it was, when known
+    before: Mapped[object] = mapped_column(JSON, nullable=True)
+    after: Mapped[object] = mapped_column(JSON, nullable=True)
+    context: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
 def make_engine(db_path: Path) -> Engine:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     engine = create_engine(f"sqlite:///{db_path.as_posix()}", connect_args={"check_same_thread": False})

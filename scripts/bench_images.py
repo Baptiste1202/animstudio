@@ -111,7 +111,7 @@ def _font(size: int):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--models", default="qwen_edit_selfhosted,flux2_klein_local,flux3_klein_local")
+    ap.add_argument("--models", default="qwen_edit_selfhosted,flux3_klein_draft,flux3_klein_local")
     ap.add_argument("--seeds", default="11,22")
     ap.add_argument("--dev-scenes", type=int, default=1)
     ap.add_argument("--scenes", default="")

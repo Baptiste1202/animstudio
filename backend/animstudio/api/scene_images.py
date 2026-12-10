@@ -24,6 +24,7 @@ from animstudio.core.places import PlaceNotFound
 from animstudio.core.repository import NotFound
 from animstudio.core.schemas import Project, Scene, Status, Version
 from animstudio.pipeline.story import mentions
+from animstudio.pipeline import face_fix
 from animstudio.pipeline.scene_images import (
     SCENE_QUALITIES,
     SceneAssets,
@@ -38,7 +39,7 @@ from animstudio.providers.registry import ProviderRegistry
 router = APIRouter(prefix="/api/projects/{project_id}/images", tags=["images"])
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "flux2_klein_local"     # drafts ("essai rapide"): local ComfyUI, seconds per image
+DEFAULT_MODEL = "flux3_klein_draft"     # drafts ("essai rapide"): local ComfyUI, about a minute per image
 FINAL_MODEL = "flux3_klein_local"       # "version finale": slower, fewest errors of the bench
 MAX_REFS_TOTAL = 10            # keeps the inline (base64) request well under RunPod's 10 MB limit
 _tasks: set[asyncio.Task] = set()
@@ -127,6 +128,22 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
         frames.update(extra)
     return SceneAssets(characters=chars, place_images=places, board=board, style=style, digests=digests, frames=frames,
                        plates=plates)
+
+
+async def fix_faces(c: AppContext, provider_id: str, assets: SceneAssets, slugs: list[str], key: str) -> list[str]:
+    """The small faces of a realistic image redrawn large with their character's LoRA (see face_fix), when the
+    image model has `face_fix` in its params. Returns the names of the faces redrawn."""
+    pcfg = c.cfg.provider("image", provider_id)
+    if not pcfg.params.get("face_fix") or not assets.style.live_action:
+        return []
+    chars = {s: (assets.characters[s][0].name, assets.characters[s][1]) for s in slugs if s in assets.characters}
+    return await face_fix.fix_small_faces(c.storage, c.providers.get("image", provider_id), key, chars,
+                                          assets.style.id)
+
+
+async def fix_chained_frame(c: AppContext, project: Project, scene: Scene, provider_id: str = FINAL_MODEL) -> list[str]:
+    """A chained scene starts on a frame of the previous video (704x1280): its small faces are the most damaged."""
+    return await fix_faces(c, provider_id, _assets(c, project), scene.characters, scene.image_path)
 
 
 def _max_refs(c: AppContext, provider_id: str) -> int:
@@ -249,7 +266,7 @@ async def _generate_one(c: AppContext, project_id: str, scene_id: str, provider_
     try:
         project = c.repo.get_project(project_id, with_scenes=False)
         scene = c.repo.get_scene(scene_id)
-        assets, refs, prompt, _ = _prompt_and_refs(c, project, scene, provider_id, target)
+        assets, refs, prompt, drawn = _prompt_and_refs(c, project, scene, provider_id, target)
         if not refs.keys:
             raise GenerationFailed("aucune image de référence : ajoute des images finales aux personnages "
                                    "ou une planche au style")
@@ -260,9 +277,11 @@ async def _generate_one(c: AppContext, project_id: str, scene_id: str, provider_
                                       negative_prompt=assets.style.negative, style=assets.style.id)
         ProviderRegistry.record(c.costs, res, "image:scene", project_id=project_id, scene_id=scene_id,
                                 note=f"scène {scene.order + 1}{' (fin)' if target == 'end' else ''} · {pcfg.label} {quality}")
+        fixed = await fix_faces(c, provider_id, assets, drawn.characters, res.key)
         scene = c.repo.get_scene(scene_id)          # it may have been edited meanwhile
         scene.versions.append(Version(n=n, kind=kind, prompt=prompt, path=res.key, provider=pcfg.label,
-                                      cost_usd=res.cost_usd, note=quality))
+                                      cost_usd=res.cost_usd,
+                                      note=quality + (f" · visages retouchés : {', '.join(fixed)}" if fixed else "")))
         _set_image(scene, target, res.key, Status.READY)
         c.repo.save_scene(scene)
     except Exception as e:                          # noqa: BLE001 - the error is shown on the scene

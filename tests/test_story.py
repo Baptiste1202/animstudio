@@ -5,8 +5,9 @@ from animstudio.core.schemas import Bible, CastMember, Character, Location, Proj
 from animstudio.pipeline import story
 
 
-def _ctx(root, cast_slugs=("lena", "macron"), **settings):
+def _ctx(root, cast_slugs=("lena", "macron"), speed=1.2, **settings):
     mode = load_mode(root, "dessin_anime")
+    mode.video = {**mode.video, "speed": speed}      # independent of the mode file's current setting
     style = load_styles(root)[0]
     # 50 s on screen: 60 s of scenes once the edit plays them x1.2 (mode.video.speed)
     p = Project(slug="t", title="Test", script="Léna vend du pain, le roi arrive.", target_duration_s=50)
@@ -22,6 +23,49 @@ def _scene(**kw):
                 image_prompt="img", animation_prompt="anim", camera="static", dialogues=[], sfx="",
                 continues_previous=False, ambience="", end_image_prompt="")
     return story.SceneOut(**{**base, **kw})
+
+
+def test_no_wide_shot_on_a_line(root):
+    check = story.check_breakdown(_ctx(root))
+    line = [story.DialogueOut(character="lena", line="Bonjour", emotion="happy")]
+    scenes = [_scene(duration_s=4), *[_scene() for _ in range(6)], _scene(characters=["macron"])]
+    scenes[2] = _scene(dialogues=line, camera="wide shot, slow pan")
+    scenes[3] = _scene(dialogues=line, image_prompt="Full-body shot of Léna behind the counter")
+    scenes[4] = _scene(camera="wide establishing shot of the bakery")          # no line: allowed
+    problems = check(story.BreakdownOut(scenes=scenes, caption="c", hashtags=[]))
+    assert [p[:8] for p in problems] == ["scène 3 ", "scène 4 "] and "« wide shot »" in problems[0]
+
+
+def test_soften_slows_the_camera_and_wakes_the_listeners():
+    assert story.soften("Medium shot, fast push-in") == "Medium shot, slow push-in"
+    assert story.soften("The camera quickly zooms in, then a whip pan") == "The camera slowly zooms in, then a slow pan"
+    assert story.soften("Macron remains still and listens.") == \
+        "Macron remains attentive, nodding and blinking naturally and listens."
+    assert story.soften("Léna stands motionless") == "Léna stands attentive, nodding and blinking naturally"
+    assert story.soften("Léna speaks fast, the camera stays static") == "Léna speaks fast, the camera stays static"
+
+
+def test_staging_no_jerky_zoom_no_statue_no_jump(root):
+    check = story.check_breakdown(_ctx(root))
+    scenes = [_scene(duration_s=4), *[_scene() for _ in range(6)], _scene(characters=["macron"])]
+    scenes[1] = _scene(camera="Medium shot, fast push-in", animation_prompt="Lena talks, Macron remains still")
+    scenes[2] = _scene(characters=["lena", "macron"], image_prompt="Medium shot of Lena and Macron at the counter",
+                       end_image_prompt="Close-up of Lena's face, Macron beside her")     # jump to a close-up
+    scenes[3] = _scene(characters=["lena", "macron"], image_prompt="Medium shot of Lena and Macron",
+                       end_image_prompt="Medium shot of Macron alone")                      # Lena vanishes
+    scenes[4] = _scene(characters=["lena", "macron"], image_prompt="Close-up of Lena, Macron behind",
+                       end_image_prompt="Close-up of Lena and Macron")                       # same framing: fine
+    b = story.BreakdownOut(scenes=scenes, caption="c", hashtags=[])
+    problems = check(b)
+    assert [p[:8] for p in problems] == ["scène 3 ", "scène 4 "]
+    assert "gros plan" in problems[0] and "Lena disparait" in problems[1]
+    assert b.scenes[1].camera == "Medium shot, slow push-in" and "remains still" not in b.scenes[1].animation_prompt
+    # A chained shot starts on the previous end image
+    chained = [_scene(duration_s=4, characters=["lena", "macron"], end_image_prompt="Medium shot, Lena and Macron"),
+               _scene(characters=["lena", "macron"], continues_previous=True, image_prompt="",
+                      end_image_prompt="Close-up of Macron"), *[_scene() for _ in range(6)]]
+    problems = check(story.BreakdownOut(scenes=chained, caption="c", hashtags=[]))
+    assert len(problems) == 2 and all(p.startswith("scène 2 ") for p in problems)
 
 
 def test_breakdown_check_catches_rule_breaks(root):
@@ -42,7 +86,7 @@ def test_breakdown_check_catches_rule_breaks(root):
     ], caption="c", hashtags=[])
     problems = " | ".join(check(bad))
     for expected in ("au moins 60 s", "scène 1 : 6 s", "hors casting", "absent de la bible",
-                     "3 personnages parlent", "parlent sans être au casting", "mots pour 8 s"):
+                     "3 personnages parlent", "parlent sans être au casting", "mots pour 8 s", "réplique de 21 mots"):
         assert expected in problems, expected
     # A newcomer seen arriving in the previous end image may enter a chained shot
     door = [_scene(duration_s=4, end_image_prompt="pull back, Macron appears in the doorway"),
@@ -217,6 +261,8 @@ def test_scenes_are_planned_longer_for_the_sped_up_edit(root):
     ctx = _ctx(root)
     assert ctx.speed == 1.2 and ctx.planned_s == 60
     assert "au moins 60 s de scènes" in story.brief(ctx) and "x1.2" in story.brief(ctx)
+    plain = _ctx(root, speed=1.0)
+    assert plain.planned_s == 50 and "x1" not in story.brief(plain)
 
 
 def test_bracketed_identifiers_are_accepted(root):

@@ -115,6 +115,12 @@ def test_animate_scenes(live, context):
     s = live.get(f"/api/projects/{pid}/export/summary").json()
     assert [f["name"] for f in s["files"]] == ["02_scene.mp4"] and s["missing"] == [1, 3]
     assert len(live.get(f"/api/projects/{pid}/export/summary?include_unvalidated=true").json()["files"]) == 2
+    assert s["film"] == []
+    context.storage.write_bytes(f"projects/{pid}/film/episode_sous_titres.mp4", b"x" * 10)
+    film = live.get(f"/api/projects/{pid}/export/summary").json()["film"]
+    assert [(f["label"], f["name"], f["url"]) for f in film] == [
+        ("avec sous-titres", "film_sous_titres.mp4", f"/media/projects/{pid}/film/episode_sous_titres.mp4")]
+    assert live.get(film[0]["url"]).content == b"x" * 10
     r = live.get(f"/api/projects/{pid}/export/clips.zip")
     assert r.status_code == 200 and "film_clips_valides.zip" in r.headers["content-disposition"]
     z = zipfile.ZipFile(io.BytesIO(r.content))
@@ -202,6 +208,7 @@ def test_ltx_prompt_is_plain_prose(cfg, root):
         assert banned not in prompt.lower(), banned
     assert "Léna speaks cheerfully in French, lips moving with the words: En 1789… lundi." in prompt
     assert "Macron keeps quiet, mouth closed." in prompt and "natural, relaxed expressions" in prompt
+    assert "Single continuous shot, no cuts." in prompt
     assert prompt.endswith("soft and even on the faces.")
 
 
