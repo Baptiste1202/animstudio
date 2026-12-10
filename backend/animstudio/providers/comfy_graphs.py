@@ -263,6 +263,22 @@ def ltx25_i2v(image: str, prompt: str, seconds: float, width: int, height: int, 
 
 
 
+def ltx25_lora(g: dict, lora: str, strength: float = 1.0) -> dict:
+    """A video LoRA (a character's identity, trained with ai-toolkit) on every transformer of an ltx25_i2v graph:
+    the distilled one, and the dev one of ltx25_full (call this after it). Only for shots of that character
+    alone: on a shared shot its face leaks onto the others."""
+    g["70"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora,
+                                                               "strength_model": strength}}
+    for guider in ("25", "35"):
+        if g[guider]["inputs"]["model"] == ["1", 0]:
+            g[guider]["inputs"]["model"] = ["70", 0]
+    if "60" in g:
+        g["71"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["60", 0], "lora_name": lora,
+                                                                   "strength_model": strength}}
+        g["61"]["inputs"]["model"] = ["71", 0]
+    return g
+
+
 def ltx25_end_image(g: dict, image: str) -> dict:
     """Adds a last frame to an ltx25_i2v graph: the video moves from the start image to this one (a camera
     pull-back, a character who has come in). The image is a guide appended to the latent at the last frame

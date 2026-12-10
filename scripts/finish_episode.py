@@ -26,6 +26,7 @@ from animstudio.api.export import FILM_FILES, film_key
 from animstudio.api.scene_images import _assets, fix_chained_frame
 from animstudio.context import build_context
 from animstudio.core.catalog import load_mode
+from animstudio.core.config import load_config
 from animstudio.core import media
 from animstudio.core.schemas import Status, Version
 from animstudio.core.storage import compact_image
@@ -39,6 +40,8 @@ import base64
 SIZES = {"480p": (480, 832), "720p": (704, 1280)}
 LEAD, GAP, TAIL = 0.8, 0.7, 1.2        # silences around the lines, seconds: time to see the reactions
 MAX_EXTRA = 1.5                        # more silence at most, to get closer to the planned duration
+# --pace nerveux (the mode's social-media rhythm, a cut every ~2 s): tight silences around the lines
+PACES = {"normal": (LEAD, GAP, TAIL, MAX_EXTRA), "nerveux": (0.3, 0.4, 0.6, 0.5)}
 NEGATIVE_SFX = "human voice, speech, talking, whispering, crowd chatter, singing, music"
 TRIM = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
 
@@ -53,9 +56,10 @@ def seconds(path: Path) -> float:
 
 
 def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | None = None,
-                name: str = "", tail: float = TAIL) -> tuple[Path, float, list[dict]]:
+                name: str = "", tail: float | None = None) -> tuple[Path, float, list[dict]]:
     """The scene's lines (or only `ids`) one after the other; returns the track, its length and each
     line's times."""
+    tail = TAIL if tail is None else tail       # read at call time: --pace changes it
     voix = work / "voix"
     lines = [x for x in json.loads((voix / "lignes.json").read_text())
              if x["scene"] == order and (ids is None or x["id"] in ids)]
@@ -71,6 +75,10 @@ def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | N
     total = t - GAP + tail
     total += min(MAX_EXTRA, max(0.0, planned_s - total))
     out = work / "tmp" / f"scene_{order:02d}{name}_voix.wav"
+    if not parts:                           # a shot without lines (an insert, a reaction): silence, as planned
+        total = max(total, min(planned_s or 2.5, 3.0))
+        ffmpeg("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{total:.3f}", str(out))
+        return out, total, times
     inputs, mix = [], []
     for i, (p, x) in enumerate(zip(parts, times)):
         inputs += ["-i", str(p)]
@@ -81,7 +89,8 @@ def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | N
 
 
 async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, res: str, seed: int, full: bool,
-               tag: str, work: Path, end: Path | None = None) -> tuple[Path, Path, float]:
+               tag: str, work: Path, end: Path | None = None,
+               lora: tuple[str, float] | None = None) -> tuple[Path, Path, float]:
     """One LTX shot around an imposed voice track: (raw video, padded voice, length). `end`: the last frame
     the shot must land on (camera pull-back, someone who came in)."""
     frames = cg.ltx_frames(total)
@@ -96,6 +105,8 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     g = cg.ltx25_i2v(f"{tag}.jpg", prompt, clip_s, w, h, seed, f"animstudio/{tag}")
     if full:
         cg.ltx25_full(g)
+    if lora:
+        cg.ltx25_lora(g, *lora)
     g["50"] = {"class_type": "LoadAudio", "inputs": {"audio": f"{tag}.wav"}}
     g["51"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["50", 0], "audio_vae": ["3", 0]}}
     g["53"] = {"class_type": "LTXVFreezeLatent", "inputs": {"latent": ["51", 0]}}   # the voice is kept as is
@@ -114,8 +125,13 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     return raw, padded, clip_s
 
 
+# Video LoRAs (--lora slug=file:strength): used on the shots where that character is alone
+VIDEO_LORAS: dict[str, tuple[str, float]] = {}
+
+
 async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
+    lora = VIDEO_LORAS.get(scene.characters[0]) if len(scene.characters) == 1 else None
     if scene.use_last_image and scene.order > 0:
         scene = _take_last_frame(c, project.id, scene)
         fixed = await fix_chained_frame(c, project, scene)     # small faces of a 704x1280 frame redrawn
@@ -140,7 +156,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
         image = c.storage.path(s.get("image") or scene.image_path)
         end_key = s.get("end_image") or (scene.end_image_path if len(shots) == 1 else None)
         raw, padded, clip_s = await shot(c, client, image, s["prompt"], voice, total, res, seed, full,
-                                         f"scene_{order:02d}{name}", work, c.storage.path(end_key) if end_key else None)
+                                         f"scene_{order:02d}{name}", work, c.storage.path(end_key) if end_key else None,
+                                         lora)
         raws.append(raw), pads.append(padded)
         times += [{**x, "start": round(x["start"] + t0, 3), "end": round(x["end"] + t0, 3)} for x in lines]
         t0 += clip_s
@@ -193,7 +210,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     ffmpeg("-i", str(raw), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
            "-shortest", str(c.storage.path(key)))
     scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
-                                  note=f"{res}{' · LTX complet' if full else ''} · voix imposée + bruitages"
+                                  note=f"{res}{' · LTX complet' if full else ''}{f' · LoRA vidéo {lora[0]}' if lora else ''}"
+                                       " · voix imposée + bruitages"
                                        + (f" · lèvres synchronisées : {', '.join(synced)}" if synced else "")))
     scene.video_path, scene.video_status, scene.video_error, scene.video_validated = key, Status.READY, "", False
     c.repo.save_scene(scene)
@@ -285,11 +303,21 @@ if __name__ == "__main__":
     ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
     ap.add_argument("--no-lipsync", action="store_true", help="keep the mouths as LTX drew them")
+    ap.add_argument("--lora", action="append", default=[], metavar="SLUG=FILE:STRENGTH",
+                    help="clips: a character's video LoRA, on the shots where they are alone (repeatable)")
+    ap.add_argument("--pace", choices=sorted(PACES), default="normal", help="clips: silences around the lines")
     ap.add_argument("--speed", type=float, default=None, help="film: speed-up of every scene (default: the mode's)")
     a = ap.parse_args()
     work = a.work.resolve()
     (work / "tmp").mkdir(parents=True, exist_ok=True)
-    ctx = build_context()
+    LEAD, GAP, TAIL, MAX_EXTRA = PACES[a.pace]
+    cfg = load_config()
+    cfg.mock = False        # this script only uses the local, free models (Ollama, ComfyUI, Docker)
+    ctx = build_context(cfg)
+    for x in a.lora:
+        slug, spec = x.split("=", 1)
+        file, _, strength = spec.partition(":")
+        VIDEO_LORAS[slug] = (file, float(strength or 1.0))
     if a.what == "clips":
         asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full, not a.no_lipsync))
     else:

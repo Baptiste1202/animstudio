@@ -220,3 +220,14 @@ def test_ltx_end_image_is_a_guide_cropped_after_each_stage():
     assert g["25"]["inputs"]["positive"] == ["16", 0] and g["31"]["inputs"]["samples"] == ["17", 2]
     assert g["18"]["inputs"]["positive"] == ["17", 0] and g["33"]["inputs"]["video_latent"] == ["18", 2]
     assert g["35"]["inputs"]["negative"] == ["18", 1] and g["40"]["inputs"]["samples"] == ["19", 2]
+
+
+def test_ltx_video_lora_on_every_transformer():
+    from animstudio.providers import comfy_graphs as cg
+    g = cg.ltx25_lora(cg.ltx25_i2v("a.jpg", "p", 4, 480, 832, 1, "x"), "lena.safetensors", 0.8)
+    assert g["25"]["inputs"]["model"] == g["35"]["inputs"]["model"] == ["70", 0]
+    assert g["70"]["inputs"] == {"model": ["1", 0], "lora_name": "lena.safetensors", "strength_model": 0.8}
+    full = cg.ltx25_lora(cg.ltx25_full(cg.ltx25_i2v("a.jpg", "p", 4, 480, 832, 1, "x")), "lena.safetensors")
+    # full recipe: dev model (stage 1, behind its guidance nodes) and distilled model (stage 2)
+    assert full["61"]["inputs"]["model"] == ["71", 0] and full["71"]["inputs"]["model"] == ["60", 0]
+    assert full["25"]["inputs"]["model"] == ["62", 0] and full["35"]["inputs"]["model"] == ["70", 0]
