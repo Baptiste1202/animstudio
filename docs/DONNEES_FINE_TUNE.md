@@ -61,7 +61,8 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
   | Trop éloignés | 14b (0,42 : carré noir à frange et rouge à lèvres foncé) ; 02 (0,53), 12 (0,49), 18 (0,48) : la série des selfies au miroir, yeux bruns et peau plus foncée ; 15a (0,46 : visage minuscule) |
   | Douteux | 09 (0,45 : visage petit, souvent caché), 10 (0,47) et 20 (0,48) : yeux foncés ; 25 (0,45 : de profil, visage trouvé sur 4 images sur 10) |
 
-- **En attente** : l'auteur valide la liste avant qu'on écarte les clips.
+- **Décision (10 déc.)** : l'auteur écarte 02, 09, 10, 14b, 15a, 20 et 25, rangés dans `_ecartes/`. Il
+  reste 11 clips. 12 et 18 (yeux bruns) sont gardés pour l'instant, alors que la mesure les juge trop éloignés.
 
 ### Entraînement (à faire)
 

@@ -13,6 +13,7 @@ Contact : danslepetrin@proton.me
 | [docs/JOURNAL.md](docs/JOURNAL.md) | Journal de bord : la chaîne actuelle, les étapes, les découvertes et leurs solutions (pour présenter le projet) |
 | [docs/DONNEES_FINE_TUNE.md](docs/DONNEES_FINE_TUNE.md) | Chantier fine-tuning : décisions, état, ce qu'il reste à faire |
 | [docs/GEMINI_A_GENERER.md](docs/GEMINI_A_GENERER.md) | Carnet des images et vidéos à générer dans Gemini (prompts prêts à coller) |
+| [docs/REFERENCES_MISE_EN_SCENE.md](docs/REFERENCES_MISE_EN_SCENE.md) | Analyse de vidéos virales de référence : rythme, plans, gags, ce qu'on veut reprendre |
 | [workers/voice_tools/README.md](workers/voice_tools/README.md) | Worker Docker de conversion de voix (Demucs + Chatterbox VC) |
 | [docs/archives/](docs/archives/) | Notes anciennes (prototype sur services en ligne, novembre 2026) |
 
