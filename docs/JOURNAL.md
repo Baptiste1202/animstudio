@@ -149,6 +149,12 @@ Scènes 2, 3, 4 et 6 refaites avec les nouvelles règles (environ 15 min par sc�
 - **Plan de fine-tuning** : une LoRA vidéo LTX sur des clips choisis (vidéos Gemini), un journal des
   corrections de l'auteur pour fine-tuner plus tard les agents, et des clips populaires analysés. Le détail
   et l'état d'avancement sont dans [DONNEES_FINE_TUNE.md](DONNEES_FINE_TUNE.md).
+- **LoRA de style ou d'identité ?** En réaliste, LTX ne dérive pas de style : une LoRA de style ne servirait
+  à rien. Ce qui dérive, c'est le visage de Léna en mouvement. → On prépare une LoRA d'**identité**, avec des
+  clips Gemini animés à partir d'images Gemini, faites elles-mêmes à partir des photos sources de Léna. Les
+  images de l'application sont moins bonnes comme point de départ.
+- **Incident** : des images supprimées à la main restaient citées dans la fiche de Léna. → Elles ont été
+  retirées par la bibliothèque, qui garde l'historique des versions.
 
 ### Machine et organisation
 
