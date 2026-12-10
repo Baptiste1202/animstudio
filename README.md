@@ -1,41 +1,39 @@
 # AnimStudio
 
-Application web locale qui transforme un pseudo-scénario en dessin animé vertical (9:16)
-d'au moins 60 s, prêt pour TikTok. V1 : un seul mode, « Dessin animé ».
+Application web locale qui transforme un pseudo-scénario en épisode vertical (9:16) de 60 à 90 s, prêt
+pour TikTok. Tout tourne sur une seule tour Ubuntu (RTX 3090, 24 Go), avec des modèles ouverts et sans
+service payant. Un humain valide chaque étape.
 
-danslepetrin@proton.me
+Contact : danslepetrin@proton.me
 
-**Journal de bord** (étapes, découvertes, solutions) : [docs/JOURNAL.md](docs/JOURNAL.md).
+## Documentation
 
-> État : bibliothèque de personnages (images finales générées par Seedream ou Nano Banana) et
-> **agent scénario (étapes 1 à 4)**, bibliothèque de lieux, **images de scène (étape 5)** et
-> **animations (étape 6 : Seedance avec voix native, Wan 2.2 sur ton endpoint)** opérationnels.
-> L'étape 7 (son et montage) est la suite.
+| Fichier | Contenu |
+|---|---|
+| [docs/JOURNAL.md](docs/JOURNAL.md) | Journal de bord : la chaîne actuelle, les étapes, les découvertes et leurs solutions (pour présenter le projet) |
+| [docs/DONNEES_FINE_TUNE.md](docs/DONNEES_FINE_TUNE.md) | Chantier fine-tuning : décisions, état, ce qu'il reste à faire |
+| [docs/GEMINI_A_GENERER.md](docs/GEMINI_A_GENERER.md) | Carnet des images et vidéos à générer dans Gemini (prompts prêts à coller) |
+| [workers/voice_tools/README.md](workers/voice_tools/README.md) | Worker Docker de conversion de voix (Demucs + Chatterbox VC) |
+| [docs/archives/](docs/archives/) | Notes anciennes (prototype sur services en ligne, novembre 2026) |
 
-## Installation (Windows, PowerShell)
+## La chaîne
 
-Prérequis : Python 3.12 ou plus (3.13 conseillé), Node.js 20 ou plus, FFmpeg dans le PATH.
-
-```powershell
-cd C:\Users\bateb\source\repos\IA_farm_bot_anime
-py -3.13 -m venv .venv
-.venv\Scripts\activate
-pip install -e ".[dev]"
-cd frontend; npm install; npm run build; cd ..
-animstudio check
+```
+pseudo-scénario
+ → agent scénario (Gemma 4 31B via Ollama) : analyse, bible, 3 accroches, découpage en scènes
+ → metteur en scène (même modèle) : cadrage, jeu, caméra, scène par scène
+ → images de scène : FLUX 3 klein (ComfyUI) + LoRA du personnage
+ → voix : Qwen3-TTS (voix clonée de chaque personnage)
+ → vidéo : LTX-2.5 autour de la voix imposée
+ → lèvres : LatentSync 1.6 · ambiance et bruitages : MMAudio
+ → mixage, sous-titres et montage (ffmpeg)
 ```
 
-`animstudio check` vérifie la configuration, le fichier de clés, FFmpeg et le mode simulation.
+Le détail, les mesures et les raisons de chaque choix sont dans le [journal](docs/JOURNAL.md).
 
-### Clés API
+## Lancement (sur la tour)
 
-Les clés ne sont jamais copiées dans ce projet. Par défaut, AnimStudio lit le `.env` d'IA_farm
-(`env_file: ../IA_farm/.env` dans `config.yaml`). Pour un fichier dédié : copier `.env.example`
-en `.env`, le remplir, puis mettre `env_file: .env`.
-
-## Lancement
-
-Sur la tour (Linux), après un redémarrage, deux terminaux (Ollama démarre tout seul) :
+Ollama démarre tout seul (service système). Après un redémarrage, il faut deux terminaux :
 
 ```bash
 # 1. ComfyUI (images, vidéo)
@@ -45,81 +43,57 @@ cd ~/ComfyUI && .venv/bin/python main.py --listen 127.0.0.1 --port 8188
 cd ~/workspace/animstudio && source .venv/bin/activate && animstudio serve
 ```
 
-Sous Windows (ancienne installation) : `.venv\Scripts\activate` puis `animstudio serve`.
+Depuis un autre ordinateur : VS Code Remote-SSH sur la tour, qui relaie le port 8770.
 
-Pour développer l'interface avec rechargement à chaud, dans deux terminaux :
+`animstudio serve` recharge le code à chaque modification. Ne modifie donc pas le backend pendant une
+génération : elle serait interrompue.
 
-```powershell
+Pour développer l'interface avec rechargement à chaud :
+
+```bash
 animstudio serve --reload   # API sur 8770
-cd frontend; npm run dev    # interface sur http://localhost:5173 (relaie /api vers 8770)
+cd frontend && npm run dev  # interface sur http://localhost:5173 (relaie /api vers 8770)
 ```
+
+## Installation
+
+Prérequis : Python 3.12 ou plus, Node.js 20 ou plus, FFmpeg.
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"
+cd frontend && npm install && npm run build && cd ..
+animstudio check
+```
+
+Les modèles de ComfyUI se téléchargent avec `~/ComfyUI/setup_animstudio_models.sh`. Les clés éventuelles
+restent dans le fichier env désigné par `env_file` (`config.yaml`), jamais dans le dépôt.
 
 ## Mode simulation (mock)
 
-Activé par défaut (`mock: true` dans `config.yaml`, ou case à cocher dans Paramètres).
-Claude et tous les fournisseurs sont remplacés par des simulations locales : images de test,
-clips fabriqués par FFmpeg, voix en bip, bruitages en souffle. Les contraintes (durées, résolutions)
-et les **estimations de coût** sont celles des vrais modèles, mais rien n'est dépensé.
-Quitter le mode simulation demande une `ANTHROPIC_API_KEY`.
+Il se règle par la case de la page Paramètres (`storage/settings.json`, qui prime sur `config.yaml`). En
+simulation, le LLM et les générateurs sont remplacés par des simulations locales : images de test, clips
+faits par FFmpeg, voix en bip. Cela sert à développer l'interface et à faire tourner les tests.
 
 ## Tests
 
-```powershell
-pytest
+```bash
+pytest                                 # backend, dans un dossier temporaire, en simulation, sans réseau
+cd frontend && npx tsc --noEmit -p .   # vérification des types de l'interface
 ```
-
-Les tests tournent dans un dossier temporaire, en mode simulation, sans réseau.
 
 ## Organisation
 
-| Dossier / fichier | Rôle |
+| Dossier ou fichier | Rôle |
 |---|---|
-| `config.yaml` | modèles, endpoints, prix unitaires, budget (les réglages de l'interface vont dans `storage/settings.json`) |
-| `styles.yaml` | styles visuels (suffixes de prompts, prompt négatif) |
-| `modes/dessin_anime.yaml` | prompt système de Sonnet, rythmes, règles d'accroche, de fin et de dialogue |
-| `workflows/` | workflow ComfyUI Wan 2.2 (repris d'IA_farm) |
-| `backend/animstudio/core/` | configuration, modèles de données, SQLite, stockage, bibliothèque, coûts, budget |
-| `backend/animstudio/llm/` | client Claude (sortie JSON validée, relance unique) et simulation |
-| `backend/animstudio/pipeline/scene_images.py` | étape 5 : choix des références (personnages, lieu, style) et prompt de l'image de départ |
-| `backend/animstudio/pipeline/story.py` | agent scénario : prompts, contrôles (durées, casting, une voix par scène), réponses simulées |
-| `backend/animstudio/providers/` | interfaces des fournisseurs, contraintes et prix, simulations |
+| `config.yaml` | modèles, fournisseurs, réglages (l'interface enregistre les siens dans `storage/settings.json`) |
+| `styles.yaml` | styles visuels (réaliste 1789, peinture Arcane...) : suffixes de prompts |
+| `modes/dessin_anime.yaml` | prompt système, rythmes, règles d'accroche, de mise en scène et de dialogue |
+| `backend/animstudio/pipeline/` | les étapes : scénario, metteur en scène, images, animation, lèvres, visages, actualité |
+| `backend/animstudio/providers/` | fournisseurs (ComfyUI local, simulations) |
+| `backend/animstudio/llm/` | clients LLM (Ollama, Claude, simulation) : sortie JSON validée, une relance |
 | `backend/animstudio/api/` | API REST de l'interface |
 | `frontend/` | interface React (en français) |
+| `workers/` | outils lancés à part (Docker) : lèvres, MMAudio, voix |
+| `scripts/` | finition d'épisode, bancs d'essai, planche de clips (`contact_sheet.py`) |
 | `storage/`, `output/` | données et médias locaux, **jamais dans git** |
-
-## Fournisseurs prévus
-
-| Usage | Fournisseur | Où |
-|---|---|---|
-| Vidéo | Wan 2.2 (ton endpoint `k2cdl7lkmglt7r`), Wan 2.2 public, Seedance 1.5 Pro | RunPod |
-| Images | Seedream 4.0 T2I / Edit | RunPod public |
-| Voix | Minimax Speech 02 HD ; Chatterbox multilingue (à déployer) | RunPod |
-| Lèvres | InfiniteTalk image → vidéo (public) ; doublage vidéo → vidéo (worker du Hub) | RunPod |
-| Bruitages | MMAudio (worker à écrire) | RunPod |
-| Conversion de voix | Chatterbox VC + Demucs (worker à écrire) | RunPod |
-
-## Règle RunPod : rien ne tourne pour rien
-
-Les endpoints auto-hébergés ont **0 worker minimum** et **2 s d'inactivité** avant l'arrêt :
-un worker n'est facturé que pendant un job (plus 2 s). AnimStudio ne lance jamais de job de test,
-envoie les clips d'un lot ensemble et enchaîne les clips dépendants sans attendre, pour éviter de
-repayer un démarrage à froid.
-
-## Feuille de route
-
-- **P0** : squelette, mode simulation, interface de base. ✅
-- **P1** : banc d'essai voix (Wan / Seedance, doublage, conversion de voix) et prototype de bout
-  en bout (2 scènes en 480p, moins de 2 $).
-- **P2** : bibliothèque de personnages ✅ ; agent scénario ✅ (analyse et questions, bible, 3 accroches,
-  découpage où chaque personnage du casting a un rôle) ✅ ; lieux ✅ ; images de scène (5) ✅ ;
-  animations (6) ✅ ; à venir : son et montage (7).
-- **P3** : workers auto-hébergés (`workers/mmaudio`, `workers/voice_tools`), README de déploiement.
-- **P4** : page Coûts complète (graphique, comparaison Wan / Seedance), export final.
-
-### Pistes d'amélioration (prêtes, pas activées)
-
-- **Voix verrouillée (variante D)** : `workers/voice_tools` (Demucs + Chatterbox VC) ramène la voix native
-  de Seedance vers la voix de référence du personnage, en gardant le rythme et les bruitages. Testé en local
-  le 15 nov. (clip de 5 s : 42 s sur processeur). Pas déployé : au banc d'essai, Seedance a gardé la même voix
-  sur 3 répliques (même description de voix, même seed). À déployer si la voix dérive (voir son README,
-  environ 0,003 $ par clip). Le fournisseur est déjà branché dans AnimStudio (`chatterbox_vc`).

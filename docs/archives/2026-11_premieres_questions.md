@@ -1,3 +1,9 @@
+# Archive : premières questions et réponses (novembre 2026)
+
+> **Obsolète.** Ces notes datent du prototype sur services en ligne (RunPod, Seedance, Seedream, Minimax).
+> Depuis le 30 nov. 2026, tout tourne en local sur la tour : voir le [journal](../JOURNAL.md). On les garde
+> pour l'historique du projet : le choix de l'époque, du style et la règle « parodie, jamais trompeuse ».
+
 Réponses à tes questions
 
 Seedance peut-il générer les images ? Non, c’est un modèle vidéo uniquement. Sur Runpod, il existe en deux versions : Text-to-Video, qui génère des vidéos de 4 à 30 secondes jusqu’en 4K avec audio natif, et Image-to-Video. Pour ton workflow (valider l’image puis l’animer), il te faut l’I2V. Ses paramètres : last_image (image de fin optionnelle), duration de 4 à 30 s, resolution de 480p à 4k, aspect_ratio dont 9:16, et generate_audio (dialogue, effets sonores et musique). 
