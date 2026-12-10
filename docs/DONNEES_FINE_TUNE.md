@@ -29,9 +29,17 @@ Priorités retenues :
 
 ### a) Vidéos Gemini du projet IA_farm (sur le portable)
 
-- Le portable était hors ligne (Tailscale) : l'auteur apporte les vidéos **sur une clé USB**.
-- **À faire** : les copier dans `output/lora-video/candidats/gemini/` (dossier hors git), puis faire une planche
-  de vignettes numérotées (3 images par clip, avec la durée et la résolution). L'auteur dit lesquels garder.
+- **Fait (10 déc.)** : 30 clips copiés depuis la clé USB vers `output/lora-video/candidats/gemini/` (hors git).
+  La planche numérotée est `output/lora-video/candidats/planche_gemini.jpg`, avec la liste dans le `.txt` à
+  côté. Elle a été faite par `scripts/contact_sheet.py <dossier>`.
+- **Constats** :
+  - Les 26 clips de l'influenceuse sont **photoréalistes**, en 1080x1920 et durent 8 s. Ils peuvent servir pour
+    le mouvement et pour un mode réaliste, mais pas pour une LoRA de style dessin animé : ils
+    pousseraient LTX vers le réalisme.
+  - Les clips 01, 04, 08, 14, 15 et 19 contiennent **plusieurs plans** : il faut les couper en plans uniques
+    ou les écarter.
+  - Les clips 27 à 29 sont des paysages faits avec Wan 2.2, sans personnage.
+- **À faire** : l'auteur dit quels numéros garder.
 - Les vidéos de l'application Gemini portent un **filigrane visible** (Veo) : il faut le recadrer ou le
   masquer, sinon la LoRA l'apprend.
 
