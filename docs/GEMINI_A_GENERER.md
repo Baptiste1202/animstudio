@@ -34,6 +34,8 @@ Tous les fichiers à joindre sont dans `output/lora/video/a_envoyer_gemini/`.
 3. Enregistrer la vidéo sous le nom `vid_<clip>.mp4` dans `output/lora/video/lena_gemini/`.
 
 Claude vérifie ensuite chaque clip : pas de coupe, pas de dérive du visage, pas de filigrane.
+Pour le visage : `python scripts/face_similarity.py output/lora/video/lena_gemini/vid_<clip>.mp4`. En dessous
+d'environ 0,55, il faut regarder le clip à l'œil.
 
 **Bloc image** (le même pour tous les clips, à coller avant la ligne de scène) :
 

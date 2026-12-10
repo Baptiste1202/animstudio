@@ -48,8 +48,20 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
   `output/lora/video/retenus/gemini_influenceuse/`.
 - Les clips 01, 14 et 15 avaient deux plans : ils sont coupés en a/b. Les originaux sont dans
   `_originaux_multi_plans/`.
-- Ces clips **ne vont pas dans la LoRA Léna** : le visage d'une autre femme mélangerait les deux identités.
-  Ils restent en réserve.
+- **Correction (10 déc.)** : ces clips montrent bien Léna (même personnage, générés à partir de ses photos).
+  Ils peuvent donc aller dans la LoRA, mais seulement ceux où elle reste fidèle.
+- **Mesure** : `scripts/face_similarity.py` compare le visage de chaque clip aux photos sources `src_02` à
+  `src_04`. Les témoins : ses clips Gemini de la boulangerie font 0,76 à 0,79, son portrait réaliste 0,81,
+  une autre femme 0,23. La planche des visages est `output/lora/video/retenus/visages_vs_lena.jpg`.
+
+  | Verdict | Clips (score médian) |
+  |---|---|
+  | Fidèles | 30 (0,76), 01b (0,73), 11 (0,72), 15b (0,70), 13 (0,68), 17 (0,66), 16 (0,61) |
+  | Acceptables | 01a (0,60, casque), 14a (0,52, armure, éclairs de lumière) |
+  | Trop éloignés | 14b (0,42 : carré noir à frange et rouge à lèvres foncé) ; 02 (0,53), 12 (0,49), 18 (0,48) : la série des selfies au miroir, yeux bruns et peau plus foncée ; 15a (0,46 : visage minuscule) |
+  | Douteux | 09 (0,45 : visage petit, souvent caché), 10 (0,47) et 20 (0,48) : yeux foncés ; 25 (0,45 : de profil, visage trouvé sur 4 images sur 10) |
+
+- **En attente** : l'auteur valide la liste avant qu'on écarte les clips.
 
 ### Entraînement (à faire)
 
