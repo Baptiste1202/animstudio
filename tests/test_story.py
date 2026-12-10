@@ -21,7 +21,7 @@ def _ctx(root, cast_slugs=("lena", "macron"), speed=1.2, **settings):
 def _scene(**kw):
     base = dict(summary="s", script_excerpt="", location="Boulangerie", characters=["lena"], duration_s=8,
                 image_prompt="img", animation_prompt="anim", camera="static", dialogues=[], sfx="",
-                continues_previous=False, ambience="", end_image_prompt="")
+                continues_previous=False, ambience="", end_image_prompt="", view="")
     return story.SceneOut(**{**base, **kw})
 
 
@@ -180,6 +180,21 @@ def test_story_steps_end_to_end(client):
     sid = again["scenes"][1]["id"]
     p = client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"location": "Intérieur", "validated": True}).json()
     assert p["scenes"][1]["location"] == "Intérieur" and p["scenes"][1]["validated"]
+
+
+def test_missing_axis_is_filled_not_rejected(root):
+    from animstudio.core.schemas import Place, PlaceView
+
+    ctx = _ctx(root)
+    ctx.project.bible.locations[0].place = "boulangerie"
+    ctx.places = [Place(slug="boulangerie", name="Boulangerie", views=[
+        PlaceView(id=v, name=v, plates={ctx.project.style: "p.png"}) for v in ("four", "porte", "comptoir")])]
+    scenes = [_scene(duration_s=4, view="porte"), _scene(), *[_scene() for _ in range(5)],
+              _scene(view="cave", characters=["macron"])]
+    out = story.BreakdownOut(scenes=scenes, caption="", hashtags=[])
+    problems = story.check_breakdown(ctx)(out)
+    assert [s.view for s in out.scenes[:3]] == ["porte", "porte", "porte"]     # previous axis in the same place
+    assert problems == ["scène 8 : axe « cave » inconnu pour Boulangerie (four, porte, comptoir)"]
 
 
 def test_chained_shots_rules(root):

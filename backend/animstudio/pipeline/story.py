@@ -445,7 +445,8 @@ class SceneOut(BaseModel):
     summary: str = Field(description="Ce qui se passe, en français, une ou deux phrases")
     script_excerpt: str = Field(description="Passage du pseudo-scénario couvert par la scène (peut être vide)")
     location: str = Field(description="Nom exact d'un lieu de la bible")
-    view: str = Field("", description="Identifiant de l'axe de caméra fixe du lieu (entre crochets dans la bible), "
+    # Required (no default): with ~20 short shots the local model dropped optional fields on every scene.
+    view: str = Field(description="Identifiant de l'axe de caméra fixe du lieu (entre crochets dans la bible), "
                                   "ou chaîne vide si le lieu n'a pas d'axes")
     characters: list[str] = Field(description="Identifiants des personnages du casting visibles")
     duration_s: float
@@ -508,7 +509,10 @@ def breakdown_task(ctx: StoryContext) -> str:
   une porte qui claque, la miche qu'on pose) qui fait avancer l'action ; `characters` reste vide, le
   prompt d'image cadre l'objet en gros plan.
 - Un accessoire-symbole porte la satire (un objet avec une inscription, montré en insert) et un gag
-  visuel revient deux ou trois fois dans le film, en s'aggravant.
+  visuel revient deux ou trois fois dans le film, en s'aggravant. Si le pseudo-scénario en propose un,
+  reprends celui-là, et montre-le à chaque retour du gag.
+- Un insert ne montre jamais un fait qu'on ne peut pas vérifier sur une personnalité réelle (menottes,
+  barreaux, liasses de billets, fiole de poison) : l'objet vient de l'histoire, pas d'une accusation.
 - `card` : un carton de texte incrusté au montage (jamais dessiné dans l'image). L'accroche ou la
   scène 2 situe le lieu et la date en une seconde ; ailleurs, seulement pour une ellipse drôle.
 - Caméra : varie les valeurs de plan d'une scène à l'autre (moyen, rapproché, gros plan, plongée,
@@ -642,6 +646,10 @@ def check_breakdown(ctx: StoryContext):
             if locations and s.location.strip().lower() not in locations:
                 problems.append(f"scène {i} : lieu « {s.location} » absent de la bible")
             views = [v.id for v in ctx.views(s.location)]
+            if views and not s.view and not s.continues_previous:
+                # A missing axis is a small slip: keep the previous shot's axis in this place, else rotate.
+                same = [x.view for x in b.scenes[:i - 1] if x.location == s.location and x.view in views]
+                s.view = same[-1] if same else views[(i - 1) % len(views)]
             if views and s.view not in views and not s.continues_previous:
                 problems.append(f"scène {i} : axe « {s.view} » inconnu pour {s.location} ({', '.join(views)})")
             speakers = {d.character for d in s.dialogues}

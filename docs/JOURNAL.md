@@ -179,6 +179,41 @@ le découpage et le metteur en scène :
   modèles écrivent mal. Le nouveau champ `card` d'une scène est modifiable dans l'interface et brûlé en haut
   de l'image par `finish_episode.py`.
 
+### Test de la chaîne actualité → metteur en scène (10 déc.)
+
+- **Chaîne testée** : 90 titres du jour, 3 idées, l'idée retenue enrichie des commentaires YouTube les plus
+  aimés, puis le scénario, le découpage au rythme « nerveux » et le metteur en scène, le tout avec Gemma en
+  local. Résultat : 21 plans de 2 à 4 s, un seul personnage par plan, un champ / contrechamp porte ↔
+  comptoir, le carton « BOULANGERIE DE LÉNA, PARIS, 1789 » en scène 2, des inserts et le selfie final.
+- **Retour de l'auteur : le langage était trop « 1789 »** (« certificat de bonnes mœurs », « mitron », « la
+  Duchesse de Montretout »), et personne ne comprend. La consigne d'univers demandait de traduire
+  l'actualité en vocabulaire d'époque. → Seuls les costumes et les décors sont de 1789. On parle le français
+  d'aujourd'hui, avec les mots de l'actualité et les vrais noms : le décalage fait rire. Les idées suivantes
+  parlaient déjà de « conflit d'agenda » et de « liker ».
+- **Défauts trouvés et corrigés** :
+  - Gemma laissait l'axe de caméra vide sur une vingtaine de plans, et le découpage entier était rejeté.
+    → Le champ est obligatoire, et un axe manquant est complété (celui du plan précédent dans le même
+    lieu).
+  - Un insert montrait des menottes à la ceinture d'une personnalité réelle : un fait inventé. → Règle :
+    aucun objet qui accuse d'un fait non rapporté.
+  - Le gag récurrent du scénario (l'affiche « CASIER VIERGE EXIGÉ ») n'était montré qu'une fois. → Le
+    découpage doit reprendre l'accessoire du scénario à chaque retour du gag.
+- **Reste à surveiller** : des répliques en double (« C'est n'importe quoi ! ») et une chute affaiblie en la
+  découpant en plans de 3 s. Le metteur en scène réclame aussi souvent un travelling avant sur des plans
+  qu'on veut fixes.
+
+### LoRA vidéo de Léna sur la tour (10 déc.)
+
+- **Première LoRA vidéo LTX-2.5 entraînée en local**, sans louer de carte : 25 segments de 3,4 s, tirés des
+  clips Gemini et des clips de l'influenceuse qui lui ressemblent le plus. Les légendes sont écrites par
+  Gemma, qui regarde 3 images de chaque segment.
+- **Le défi, c'est la mémoire** : un modèle de 22 Md de paramètres et un encodeur de texte de 12 Md, sur une
+  carte de 24 Go avec 30 Go de mémoire vive. Il a fallu sept essais, chacun surveillé par un garde-fou qui
+  arrête tout avant que la machine ne sature. Les solutions : le modèle en mémoire vive, passé sur la carte
+  couche par couche ; l'encodeur de texte utilisé une fois puis libéré ; aucune copie inutile.
+- **Résultat** : 6,7 s par pas, soit environ 4 h pour 2000 pas, lancées pour la nuit.
+
+### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
   étape libère la carte avant la suivante (ComfyUI et Ollama déchargés).

@@ -64,13 +64,40 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
 - **Décision (10 déc.)** : l'auteur écarte 02, 09, 10, 14b, 15a, 20 et 25, rangés dans `_ecartes/`. Il
   reste 11 clips. 12 et 18 (yeux bruns) sont gardés pour l'instant, alors que la mesure les juge trop éloignés.
 
-### Entraînement (à faire)
+### Entraînement (essai v1, 10 déc.)
 
-- Il faut entre 20 et 50 clips de 3 à 5 s, avec des légendes écrites par Gemma. On ajoute nos meilleures
+- **Jeu de données** (`~/ai-toolkit/datasets/lena_video_v1` et `lena_video_v1_short`) : 27 segments sans le
+  son, en 720x1280 à 24 i/s.
+  - 25 segments de 81 images (3,4 s) : 3 par clip Gemini de 10 s (1a, 1b, 1c, 2a et 30), 2 pour 11, 13, 16 et
+    17, 1 pour 01a et 14a.
+  - 2 segments de 41 images pour les clips courts 01b et 15b.
+  - 12 et 18 sont écartés : leurs yeux bruns apprendraient une dérive du visage.
+- **Légendes** : écrites par Gemma 4 31B à partir de 3 images par segment (début, milieu, fin). Elles
+  commencent par « Léna, a woman, » et décrivent le cadrage, l'action, la tenue, la coiffure et le lieu, sans
+  les traits du visage, que la LoRA doit apprendre.
+- **Config** : `~/ai-toolkit/config/lena/lena_video_ltx25_v1.yaml`, avec arch `ltx2.5` et les fichiers int8
+  ConvRot de ComfyUI utilisés sur place (`MODELS_PATH=~/ComfyUI/models`). Rang 32, lr 1e-4, 2000 pas,
+  384x672 et 81 images (bucket de la résolution 512), légendes et latents en cache sur disque.
+- **Ça tient sur la tour** (test de charge du 10 déc.) : environ 6,7 s par pas, donc à peu près 4 h pour 2000
+  pas. Il a fallu sept essais. Les réglages qui comptent :
+  1. Tout le transformer reste en mémoire vive et passe sur la carte couche par couche
+     (`layer_offloading_transformer_percent: 1.0`). À 35 %, les 65 % restants occupaient 14 Go de la carte :
+     plus de place pour l'encodeur de texte.
+  2. L'encodeur de texte (Gemma 4 12B, environ 14 Go) reste entier sur la carte
+     (`layer_offloading_text_encoder_percent: 0`). Déchargé par couches, il se recopie sur la carte et
+     déborde. Il est libéré après l'encodage des légendes.
+  3. `low_vram: false`. Avec `true`, ai-toolkit ramène l'encodeur de texte en mémoire vive après les
+     légendes : 14 Go de plus, et la machine n'a que 30 Go.
+  4. `num_workers: 0` : les processus de lecture copient de la mémoire d'un processus de plus de 20 Go.
+  5. Le jeu des 2 clips courts (41 images) est mis de côté : le passage du VAE manquait de mémoire vive à
+     ce moment-là. Il pourra revenir une fois ses latents mis en cache à part.
+- **Lancement** : `~/ai-toolkit/train_lena_video_v1.sh` (journal `~/ComfyUI/logs/train_lena_video_v1.log`).
+  Il attend que la carte soit libre, entraîne, puis copie la LoRA dans `ComfyUI/models/loras/`. Une
+  sauvegarde tous les 250 pas permet de comparer les étapes.
+- **Reste à faire** : essayer la LoRA dans ComfyUI (nœud LoRA sur le modèle LTX) sur les plans de Léna de
+  l'épisode 4, puis mesurer avec `face_similarity.py` si le visage dérive moins.
+- Il faudra ensuite plus de clips (20 à 50 clips de 3 à 5 s) : les séries Gemini à venir, et nos meilleures
   prises LTX.
-- **Point à vérifier** : on ne sait pas encore si une LoRA LTX-2.5 (22 Md de paramètres) s'entraîne sur
-  24 Go de VRAM avec ai-toolkit et le déchargement en mémoire vive. Si ce n'est pas possible, louer un GPU
-  est payant : il faut demander l'accord avant.
 - Les conditions d'utilisation de Google sur l'entraînement à partir de vidéos générées restent à vérifier.
 
 ## 2. Journal des corrections de l'auteur (en cours)

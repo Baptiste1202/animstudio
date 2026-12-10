@@ -93,7 +93,7 @@ ending:
 dialogue:
   rules:
     - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp), de préférence un personnage par plan, tournés sur deux axes de caméra du lieu qui se font face."
-    - "Répliques courtes, en français, entre guillemets doubles, avec le personnage qui parle."
+    - "Répliques courtes, en français d'aujourd'hui, simple et oral, avec les mots de l'actualité (casier judiciaire, budget, sondage) : seuls les costumes et les décors sont de 1789. Aucun mot d'époque ou vieilli (mitron, gabelle, édit, sire, certificat de bonnes mœurs). Entre guillemets doubles, avec le personnage qui parle."
     - "Plan parlant : plan rapproché taille, caméra fixe."
     - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde) : 4 à 8 mots dans un plan de 2 à 3,5 s."
 
@@ -108,7 +108,7 @@ staging:
     - "Plans courts (2 à 3,5 s) : une réplique courte ou une action par plan, puis on coupe. Un plan court laisse moins de temps au visage pour dériver et à la caméra pour aller trop loin."
     - "Un ou deux personnages à l'image, rarement plus : chacun garde son visage, et un échange devient une suite de plans."
     - "Environ un plan sur quatre est un insert sans visage (objet, mains, pieds, porte, miche posée sur le comptoir) : il raconte l'action et coupe le rythme."
-    - "Un accessoire-symbole porte la satire (un objet avec une inscription lisible, montré en insert) ; un gag visuel revient deux ou trois fois en s'aggravant."
+    - "Un accessoire-symbole porte la satire (un objet avec une inscription lisible, montré en insert) ; un gag visuel revient deux ou trois fois en s'aggravant. Jamais d'objet qui accuse une personnalité réelle d'un fait non rapporté (menottes, barreaux, liasses de billets)."
     - "La caricature passe par le jeu : visages filmés de près, expressions franches, contre-plongée pour les puissants."
     - "Le rythme vient des coupes entre plans, pas de la vitesse de la caméra. Pendant une réplique : caméra fixe ou mouvement lent (slow push-in). Sans réplique : travelling, recul lent ou panoramique à vitesse naturelle. Jamais de mouvement rapide (fast, quick, whip pan, crash zoom) : le modèle vidéo en fait un zoom saccadé. Les gestes restent naturels (les gestes brusques déforment les corps en vidéo)."
     - "Ceux qui écoutent vivent : hochement de tête, regard, sourcil levé, respiration, petit geste. Jamais « remains still » : un personnage figé devient une statue."
