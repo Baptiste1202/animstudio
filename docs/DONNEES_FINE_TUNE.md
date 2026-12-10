@@ -68,9 +68,46 @@ Priorités retenues :
 - On jette les clips où son visage dérive.
 - La voix de Veo n'est pas celle de Léna : on entraîne sur l'image seulement.
 
-**Jour 1** (images dans `output/lora-video/a_envoyer_gemini/`) :
+**Procédé en deux temps, tout dans Gemini** (les images de l'application sont de moins bonne qualité : on
+ne repart que du portrait de référence) :
 
-1. `jour1_a_lena_selfie.png` (projet « Huit fours », scène 1) : selfie qui parle.
+1. **Image** : joindre les deux photos de référence (`reference_1_lena_portrait.png` et
+   `reference_2_lena_en_pied.png`, dans `output/lora-video/a_envoyer_gemini/`). Coller le bloc commun, puis la
+   ligne de la scène. Avant d'animer, vérifier que c'est bien son visage ; sinon, régénérer l'image.
+2. **Vidéo** : animer l'image obtenue avec le prompt vidéo du clip.
+
+Bloc commun pour l'image :
+
+> Use the woman in the attached photos as the only reference for her identity: same face, same light icy-blue
+> almond eyes, same two small moles (left cheekbone, right side of the neck), same long dark-brown hair worn
+> loose without a cap, same lightly tanned skin. Keep her outfit from the full-length photo: white linen shirt
+> with a wide gathered neckline and rolled-up sleeves, laced brown bodice, mustard-ochre skirt, floury white
+> apron. Setting: a bakery in the faubourg Saint-Antoine, Paris, 1789: wooden beams, a lit bread oven, loaves
+> on wooden shelves, flour dust in the air. Photorealistic, like a still from a period film shot on a cinema
+> camera, natural skin texture, no retouching. Vertical 9:16 image. She is alone in the frame. No text, no
+> watermark.
+
+Lignes de scène, une par image, et le mouvement à demander ensuite en vidéo :
+
+| Clip | Ligne de scène à ajouter au bloc commun | Mouvement (prompt vidéo) |
+|---|---|---|
+| 1a | Selfie framing: she holds the phone at arm's length, her arm at the edge of the frame, face and shoulders large in the frame, looking into the lens with a teasing half smile. Morning light from a window. | Elle parle face caméra (prompt 1a ci-dessous) |
+| 1b | Waist-up shot: she stands behind a wooden counter covered with loaves, hands resting on it, looking just left of the camera at someone off-screen, amused. Evening, candlelight and the glow of the oven. | Elle rit, puis devient sérieuse (prompt 1b) |
+| 1c | Pas d'image à générer : utiliser `jour1_c_lena_portrait.png` tel quel. | La tête tourne (prompt 1c) |
+| 2a | Waist-up shot, three-quarter view: she leans on the counter, mouth slightly open as if speaking to someone off-screen on the left. Daylight. | Elle parle, puis écoute en hochant la tête |
+| 2b | Medium shot: she stands with her arms crossed, one eyebrow raised, skeptical half smile, looking off-screen right. Soft daylight. | Elle écoute, bras croisés, respire, cligne des yeux |
+| 2c | Close-up of her face and shoulders, facing the camera, neutral relaxed expression. Soft window light. | Gros plan, elle dit une phrase (on voit les lèvres) |
+| 3a | Full-length shot: she stands at the back of the shop, about ten steps from the camera, her whole body and the floor visible. | Elle marche vers la caméra à vitesse naturelle |
+| 3b | Waist-up shot: her hands in a mound of dough on a floured table, she looks up at the camera with a smile. | Elle pétrit la pâte en parlant (les mains) |
+| 3c | Waist-up shot, facing the camera: she holds a long loaf of bread in both hands in front of her. | Elle tend le pain vers la caméra |
+| 4a | Medium close-up facing the camera, warm smile, by the oven. Morning light. | Elle éclate de rire |
+| 4b | Waist-up shot behind the counter, serious and indignant, one palm raised above the counter. | Elle tape du plat de la main sur le comptoir et s'indigne |
+| 4c | Selfie framing at night, by candlelight, face large in the frame, knowing look. | Elle conclut et fait un clin d'œil |
+| 5+ | Mêmes scènes en changeant la lumière (matin, nuit) et le décor (devant la boutique, dans la rue pavée). | Mêmes mouvements |
+
+Prompts vidéo du jour 1 :
+
+1a. Selfie qui parle :
    > Vertical 9:16 selfie video, one continuous shot, no cuts. The young baker from the photo holds the phone
    > at arm's length and talks straight to the camera in French, warm and teasing, with a half smile:
    > « Bonjour le faubourg ! Ce matin, le pain est chaud… mais les nouvelles, elles, sont brûlantes. »
@@ -78,13 +115,15 @@ Priorités retenues :
    > handheld shake, the camera stays at the same distance from her face. Her face, eyes, moles and hair stay
    > exactly as in the photo. Ambient sound: crackling oven, quiet bakery. No background music, no subtitles,
    > no on-screen text.
-2. `jour1_b_lena_comptoir_foule.png` (projet « Grand Débat Nucléaire », scène 1) : rire puis sérieux.
+
+1b. Rire, puis sérieux :
    > Vertical 9:16, one continuous shot, no cuts, static camera. The baker from the photo bursts out laughing
    > at something said off-screen, shakes her head, then her face turns serious and she says in French, firm
-   > and calm: « Riez, riez… mais demain, qui vous nourrira ? » The people behind her murmur and glance at
-   > each other. Her face, eyes, moles and hair stay exactly as in the photo. Ambient sound: murmuring crowd,
-   > crackling oven. No background music, no subtitles, no on-screen text.
-3. `jour1_c_lena_portrait.png` (portrait réaliste de référence) : la tête tourne, pour avoir tous les angles.
+   > and calm: « Riez, riez… mais demain, qui vous nourrira ? » Her face, eyes, moles and hair stay exactly as
+   > in the photo. Ambient sound: crackling oven, distant street noise. No background music, no subtitles, no
+   > on-screen text.
+
+1c. La tête tourne (`jour1_c_lena_portrait.png`) :
    > Vertical 9:16, one continuous shot, no cuts, static camera. The woman in the photo slowly turns her head
    > to her right until we see her in profile, holds it for a second, then slowly turns back through a
    > three-quarter view to face the camera and gives a small confident smile. Then she slowly turns to the
@@ -92,15 +131,9 @@ Priorités retenues :
    > moves with her head. Her face, eyes, moles and hair stay exactly as in the photo. No speech. Quiet room
    > tone. No background music, no subtitles, no on-screen text.
 
-**Jours suivants** : il faut de nouvelles images de départ, à faire en local avec FLUX 3 klein et la LoRA
-`lena_reel`.
-
-| Jour | Clips |
-|---|---|
-| 2 | Plan taille derrière le comptoir : elle parle à quelqu'un hors champ à gauche, puis écoute en hochant la tête · bras croisés, elle écoute avec un sourcil levé · gros plan du visage qui parle (les lèvres) |
-| 3 | Elle marche vers la caméra dans la boutique (en pied) · elle pétrit la pâte en parlant (les mains) · elle tend une baguette vers la caméra |
-| 4 | Rire franc · indignation, elle tape du plat de la main sur le comptoir · clin d'œil final en selfie |
-| 5 et après | Les mêmes actions avec une autre lumière (matin, nuit aux chandelles) et un autre décor (devant la boutique, dans la rue) |
+Pour les clips suivants, le prompt vidéo reprend la même forme : le mouvement, une réplique en français
+courte (15 mots au plus), la phrase sur le visage, puis « No background music, no subtitles, no on-screen
+text. ».
 
 L'objectif est d'avoir **25 à 30 clips de Léna**.
 
