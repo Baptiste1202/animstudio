@@ -119,6 +119,11 @@ Lignes de scène, une par image, et le mouvement à demander ensuite en vidéo :
 
 Prompts vidéo du jour 1 :
 
+Pour animer, l'auteur joint `src_02.jpeg`, `src_03.jpeg` et `src_04.jpeg` (les photos sources de la fiche de
+Léna), plus l'image générée. Chaque prompt vidéo commence donc par cette phrase :
+« The bakery picture is the first frame of the video; the three studio photos only show who she is (face,
+eyes, moles, body): ignore their clothes, hairstyle and grey background. »
+
 1a. Selfie qui parle :
    > Vertical 9:16 selfie video, one continuous shot, no cuts. The young baker from the photo holds the phone
    > at arm's length and talks straight to the camera in French, warm and teasing, with a half smile:
