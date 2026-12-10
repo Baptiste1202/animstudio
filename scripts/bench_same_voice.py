@@ -75,7 +75,7 @@ async def main() -> int:
         return res
 
     results = await asyncio.gather(*(clip(i, l) for i, l in enumerate(LINES, 1)), return_exceptions=True)
-    out = cfg.output_dir / "banc-essai-meme-voix"
+    out = cfg.output_dir / "bancs-essai" / "meme-voix"
     out.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(storage.path(img.key), out / f"scene{storage.path(img.key).suffix}")
     total = img.cost_usd

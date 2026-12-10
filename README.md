@@ -93,4 +93,5 @@ cd frontend && npx tsc --noEmit -p .   # vérification des types de l'interface
 | `frontend/` | interface React (en français) |
 | `workers/` | outils lancés à part (Docker) : lèvres, MMAudio, voix |
 | `scripts/` | finition d'épisode, bancs d'essai, planche de clips (`contact_sheet.py`) |
-| `storage/`, `output/` | données et médias locaux, **jamais dans git** |
+| `storage/` | données de l'application (base, personnages, projets), **jamais dans git** |
+| `output/` | médias produits hors de l'application, rangés par thème (voir `output/LISEZMOI.md`), **jamais dans git** |

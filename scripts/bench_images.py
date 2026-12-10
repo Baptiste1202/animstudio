@@ -5,7 +5,7 @@ prompt built by the app), at the "hd" size. The scene's current image (made with
 the quality to match) is shown first. Models run one after the other (all images of a model, then
 the next one), so each model is loaded once: the first image of a model includes its loading time.
 
-Nothing is added to the projects: images, contact sheets and timings go to output/banc-essai-images/.
+Nothing is added to the projects: images, contact sheets and timings go to output/bancs-essai/images/.
 Results are saved after each image (results.json) and those not re-run are kept, so a stopped run loses
 nothing and the contact sheets compare every model benched so far. Free (local ComfyUI). Usage:
   python scripts/bench_images.py [--models flux3_klein_local,qwen_edit_selfhosted] [--seeds 11,22]
@@ -49,7 +49,7 @@ VARIANTS = {
     "qwen21": ("qwen21_local", {}),
     "qwen21_pe": ("qwen21_local", {"enhancer": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors"}),
 }
-OUT = Path(__file__).resolve().parents[1] / "output" / "banc-essai-images"
+OUT = Path(__file__).resolve().parents[1] / "output" / "bancs-essai" / "images"
 
 
 class GpuWatch:

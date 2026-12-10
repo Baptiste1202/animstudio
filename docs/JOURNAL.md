@@ -153,6 +153,12 @@ Scènes 2, 3, 4 et 6 refaites avec les nouvelles règles (environ 15 min par sc�
   à rien. Ce qui dérive, c'est le visage de Léna en mouvement. → On prépare une LoRA d'**identité**, avec des
   clips Gemini animés à partir d'images Gemini, faites elles-mêmes à partir des photos sources de Léna. Les
   images de l'application sont moins bonnes comme point de départ.
+- **Premiers clips Gemini (10 déc.)** : l'image est faite par Gemini à partir des photos sources de Léna,
+  puis Gemini l'anime. Les deux clips font 10 s, sans coupe, et le visage reste stable : la qualité est bien
+  au-dessus de nos prises LTX. Le carnet de 21 clips à générer est dans
+  [GEMINI_A_GENERER.md](GEMINI_A_GENERER.md).
+- **Rangement** : la documentation est regroupée dans `docs/` (journal, fine-tuning, carnet Gemini,
+  archives) et `output/` est rangé par thème (épisodes, personnages, voix, LoRA, bancs d'essai, archives).
 - **Incident** : des images supprimées à la main restaient citées dans la fiche de Léna. → Elles ont été
   retirées par la bibliothèque, qui garde l'historique des versions.
 

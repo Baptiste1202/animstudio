@@ -8,7 +8,7 @@ Quota : 3 vidéos par jour (abonnement étudiant). Les images ne comptent pas da
 
 ## Mode d'emploi
 
-Tous les fichiers à joindre sont dans `output/lora-video/a_envoyer_gemini/`.
+Tous les fichiers à joindre sont dans `output/lora/video/a_envoyer_gemini/`.
 
 | Fichier | Contenu |
 |---|---|
@@ -25,13 +25,13 @@ Tous les fichiers à joindre sont dans `output/lora-video/a_envoyer_gemini/`.
 2. Coller le **bloc image**, puis la **ligne de scène** du clip.
 3. Vérifier que c'est bien son visage (yeux bleu clair, grains de beauté). Si ce n'est pas le cas, régénérer.
 4. Enregistrer l'image sous le nom `img_<clip>.jpeg` (par exemple `img_2a.jpeg`) dans
-   `output/lora-video/lena_gemini/`.
+   `output/lora/video/lena_gemini/`.
 
 **2. La vidéo**
 
 1. Joindre `identite_1`, `identite_2`, `identite_3`, puis l'image de départ.
 2. Coller le prompt vidéo du clip : il est complet, il n'y a rien à ajouter.
-3. Enregistrer la vidéo sous le nom `vid_<clip>.mp4` dans `output/lora-video/lena_gemini/`.
+3. Enregistrer la vidéo sous le nom `vid_<clip>.mp4` dans `output/lora/video/lena_gemini/`.
 
 Claude vérifie ensuite chaque clip : pas de coupe, pas de dérive du visage, pas de filigrane.
 

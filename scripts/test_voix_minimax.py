@@ -1,8 +1,8 @@
 """Minimax voices for Léna's line, each also converted to Léna's reference voice (Chatterbox VC on
 this PC), then one talking video (InfiniteTalk public endpoint, from the scene's start image).
 
-  voices : output/test-voix-ltx/voix-minimax/<voice>.wav and <voice>_lena.wav
-  video  : output/test-voix-ltx/infinitetalk_<voice>_lena.mp4
+  voices : output/bancs-essai/voix-ltx/voix-minimax/<voice>.wav and <voice>_lena.wav
+  video  : output/bancs-essai/voix-ltx/infinitetalk_<voice>_lena.mp4
 
 Each step is skipped when its output exists.
 Usage: python scripts/test_voix_minimax.py voices | video <voice>
@@ -23,7 +23,7 @@ from animstudio.core.config import load_config, secret
 from animstudio.providers.runpod_client import RunpodClient, output_url
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "output" / "test-voix-ltx"
+OUT = ROOT / "output" / "bancs-essai" / "voix-ltx"
 VOICES_DIR = OUT / "voix-minimax"
 TOOLS = ROOT / "workers" / "voice_tools"
 REFERENCE = ROOT / "storage" / "library" / "characters" / "lena" / "voice" / "ref_episode-2_scene13.wav"

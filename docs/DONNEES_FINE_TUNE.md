@@ -31,7 +31,7 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
 
 ### Clips de Léna (Gemini)
 
-- Ils sont dans `output/lora-video/lena_gemini/`, nommés `img_<clip>.jpeg` et `vid_<clip>.mp4`. Le suivi
+- Ils sont dans `output/lora/video/lena_gemini/`, nommés `img_<clip>.jpeg` et `vid_<clip>.mp4`. Le suivi
   des clips est dans [GEMINI_A_GENERER.md](GEMINI_A_GENERER.md).
 - **10 déc.** : 1a (selfie) et 1b (comptoir) sont faits. Ce sont deux vidéos de 10 s en 720x1280 à 24 i/s,
   avec le son. Les deux sont validées : un seul plan, le visage stable, pas de filigrane.
@@ -42,10 +42,10 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
 
 ### Clips de l'influenceuse (projet IA_farm)
 
-- 30 clips sont arrivés par la clé USB. La planche est dans `output/lora-video/candidats/`, faite par
+- 30 clips sont arrivés par la clé USB. La planche est dans `output/lora/video/candidats/`, faite par
   `scripts/contact_sheet.py <dossier>`.
 - L'auteur en a gardé 15 : 1, 2, 9 à 18, 20, 25 et 30. Ils sont dans
-  `output/lora-video/retenus/gemini_influenceuse/`.
+  `output/lora/video/retenus/gemini_influenceuse/`.
 - Les clips 01, 14 et 15 avaient deux plans : ils sont coupés en a/b. Les originaux sont dans
   `_originaux_multi_plans/`.
 - Ces clips **ne vont pas dans la LoRA Léna** : le visage d'une autre femme mélangerait les deux identités.

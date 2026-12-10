@@ -6,7 +6,7 @@
 Shared inputs: a character sheet (Seedream T2I) saved in the library, and the start image
 of the shot (Seedream Edit, with the sheet as reference). Each step is skipped when its
 output already exists (use --redo <step> to regenerate). Costs go to the cost log of the
-project "Banc d'essai voix"; results are copied to output/banc-essai-voix/.
+project "Banc d'essai voix"; results are copied to output/bancs-essai/voix/.
 
 Paid: run only with --yes, after reading the estimate it prints.
 Usage: python scripts/bench_voice.py --variants B,C [--yes] [--redo sheet,scene,voice,B,C]
@@ -190,7 +190,7 @@ async def main() -> int:
         print(f"✗ {e}")
 
     # copy for easy viewing
-    out = cfg.output_dir / "banc-essai-voix"
+    out = cfg.output_dir / "bancs-essai" / "voix"
     out.mkdir(parents=True, exist_ok=True)
     for name, item in manifest.items():
         src = storage.path(item["key"])

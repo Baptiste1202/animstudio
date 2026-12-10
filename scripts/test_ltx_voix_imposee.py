@@ -2,7 +2,7 @@
 to Léna), instead of LTX inventing its own. The voice is encoded by LTX's audio VAE and frozen with
 a zero noise mask in both stages, so only the image is generated, lips following the voice.
 
-Output: output/test-voix-ltx/ltx_voix_imposee_<voice>_<res>.mp4 (our voice track muxed back on top,
+Output: output/bancs-essai/voix-ltx/ltx_voix_imposee_<voice>_<res>.mp4 (our voice track muxed back on top,
 so the sound is bit-exact the clean voice, not the VAE round trip).
 Usage: python scripts/test_ltx_voix_imposee.py <voice> [480p|720p] [seed]
 """
@@ -22,7 +22,7 @@ from animstudio.providers import comfy_graphs as cg
 from animstudio.providers.runpod_client import RunpodClient
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "output" / "test-voix-ltx"
+OUT = ROOT / "output" / "bancs-essai" / "voix-ltx"
 VOICES = OUT / "voix-minimax"
 START_IMAGE = ROOT / "storage" / "projects" / "prj_4374cadd4d" / "scenes" / "scn_1f75ccc8c4" / "image_v1.png"
 ENDPOINT = "k2cdl7lkmglt7r"           # animstudio-comfyui

@@ -6,7 +6,7 @@
        the lips of the LTX clip on that voice; the clip's background sounds (Demucs) are mixed back
        -> <clip>_dub.mp4
 
-Each step is skipped when its output exists. Results in output/test-voix-ltx/.
+Each step is skipped when its output exists. Results in output/bancs-essai/voix-ltx/.
 Usage: python scripts/test_voix_ltx.py vc|dub
 """
 
@@ -26,7 +26,7 @@ from animstudio.providers.runpod_client import RunpodClient, output_url
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "output" / "test-modeles-ouverts"
-OUT = ROOT / "output" / "test-voix-ltx"
+OUT = ROOT / "output" / "bancs-essai" / "voix-ltx"
 TOOLS = ROOT / "workers" / "voice_tools"
 IMAGE = "animstudio-voice-tools:dev"
 REFERENCE = ROOT / "storage" / "library" / "characters" / "lena" / "voice" / "ref_episode-2_scene13.wav"

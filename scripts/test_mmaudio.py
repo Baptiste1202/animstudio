@@ -4,8 +4,8 @@ mixed under the clean voice (the background ducks while the character speaks).
   python scripts/test_mmaudio.py <clip.mp4> <voice.wav> [--variant small_44k] [--offset 0.05]
       [--prompt "..."] [--seed 42]
 
-  -> output/test-voix-ltx/mmaudio/<clip>_<variant>.wav   (MMAudio alone)
-     output/test-voix-ltx/<clip>_mmaudio.mp4             (image + voice + MMAudio)
+  -> output/bancs-essai/voix-ltx/mmaudio/<clip>_<variant>.wav   (MMAudio alone)
+     output/bancs-essai/voix-ltx/<clip>_mmaudio.mp4             (image + voice + MMAudio)
 
 --offset: seconds the voice is moved earlier to match the lips (LTX's audio VAE leads by ~50 ms).
 Docker gets Windows paths from Python, so Git Bash never rewrites the mounts.
@@ -22,7 +22,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "output" / "test-voix-ltx"
+OUT = ROOT / "output" / "bancs-essai" / "voix-ltx"
 WORK = OUT / "mmaudio"
 CACHE = ROOT / "storage" / "cache" / "mmaudio"
 IMAGE = "animstudio-mmaudio:dev"
