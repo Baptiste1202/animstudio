@@ -47,8 +47,8 @@ The grey-background studio photos show the woman whose identity you must keep: s
 
 | Série | Clips | Fait |
 |---|---|---|
-| 1. Présentation | 1a selfie · 1b comptoir · 1c la tête tourne | 1a ✅ 1b ✅ |
-| 2. Parler et écouter | 2a · 2b · 2c | |
+| 1. Présentation | 1a selfie · 1b comptoir · 1c la tête tourne | 1a ✅ 1b ✅ 1c ✅ |
+| 2. Parler et écouter | 2a · 2b · 2c | 2a ✅ |
 | 3. Le corps et les mains | 3a · 3b · 3c | |
 | 4. Les émotions | 4a · 4b · 4c | |
 | 5. Autres lieux, autres lumières | 5a · 5b · 5c | |
@@ -70,7 +70,9 @@ Fait le 10 déc. : `img_1a_selfie.jpeg` et `vid_1a_selfie.mp4`.
 
 Fait le 10 déc. : `img_1b_comptoir.jpeg` et `vid_1b_comptoir.mp4`.
 
-### 1c. La tête tourne (tous les angles du visage)
+### 1c. La tête tourne (tous les angles du visage) ✅
+
+Fait le 10 déc. : `vid_1c_tete_tourne.mp4`.
 
 Pas d'image à générer : l'image de départ est `jour1_c_lena_portrait.png`.
 
@@ -80,7 +82,10 @@ The picture of her in costume is the first frame of the video; the grey-backgrou
 
 ## Série 2 : parler et écouter
 
-### 2a. Elle parle à un client hors champ, puis l'écoute
+### 2a. Elle parle à un client hors champ, puis l'écoute ✅
+
+Fait le 10 déc. : `img_2a_parle_ecoute.jpeg` et `vid_2a_parle_ecoute.mp4`. Le premier fichier déposé était
+une copie de 1b ; le bon clip a été retrouvé dans les téléchargements.
 
 Ligne de scène :
 ```

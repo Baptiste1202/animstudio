@@ -162,7 +162,23 @@ Scènes 2, 3, 4 et 6 refaites avec les nouvelles règles (environ 15 min par sc�
 - **Incident** : des images supprimées à la main restaient citées dans la fiche de Léna. → Elles ont été
   retirées par la bibliothèque, qui garde l'historique des versions.
 
-### Machine et organisation
+### Mise en scène « réseaux » (10 déc.)
+
+Trois vidéos de référence, choisies par l'auteur, ont été analysées plan par plan
+([REFERENCES_MISE_EN_SCENE.md](REFERENCES_MISE_EN_SCENE.md)). Ce qui en ressort, et qui est maintenant dans
+le découpage et le metteur en scène :
+
+- **Un plan toutes les 2 à 3,5 s** : nouveau rythme « Nerveux (réseaux) », par défaut pour les nouveaux
+  projets. Une réplique courte de 4 à 8 mots ou une action par plan.
+- **Un ou deux personnages à l'image** : c'est aussi ce qui rend possible une LoRA par personnage, puisqu'on
+  n'empile jamais deux visages.
+- **Des inserts** : environ un plan sur quatre est un gros plan d'objet, sans personnage. Cela coûte peu et
+  ne peut pas rater un visage.
+- **Un accessoire symbole et un gag récurrent**, qui revient deux ou trois fois dans l'épisode.
+- **Un carton de lieu et de date** : il est incrusté au montage, et non dessiné dans l'image, car les
+  modèles écrivent mal. Le nouveau champ `card` d'une scène est modifiable dans l'interface et brûlé en haut
+  de l'image par `finish_episode.py`.
+
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
   étape libère la carte avant la suivante (ComfyUI et Ollama déchargés).

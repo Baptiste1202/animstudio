@@ -35,7 +35,7 @@ def test_providers_listed(client):
 
 def test_project_crud_and_validation(client):
     p = client.post("/api/projects", json={"title": "Le renard et la lune", "script": "Un renard..."}).json()
-    assert p["slug"] == "le-renard-et-la-lune" and p["settings"]["rhythm"] == "equilibre" and p["spent_usd"] == 0
+    assert p["slug"] == "le-renard-et-la-lune" and p["settings"]["rhythm"] == "nerveux" and p["spent_usd"] == 0
     pid = p["id"]
     r = client.patch(f"/api/projects/{pid}", json={"settings": {"rhythm": "tres_vif"}, "style": "anime"})
     assert r.status_code == 200 and r.json()["settings"]["rhythm"] == "tres_vif"
@@ -57,6 +57,8 @@ def test_scenes_insert_edit_delete(client, context):
     sid = p["scenes"][1]["id"]
     p = client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"duration_s": 7, "summary": "Il saute"}).json()
     assert p["scenes"][1]["start_s"] == 3 and p["scenes"][1]["summary"] == "Il saute"
+    p = client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"card": "PARIS, 1789"}).json()
+    assert p["scenes"][1]["card"] == "PARIS, 1789"   # text card burnt in at the edit
     assert client.patch(f"/api/projects/{pid}/scenes/{sid}", json={"is_hook": True}).status_code == 400
     # An end image emptied is no longer aimed at by the video
     s = context.repo.get_scene(sid)
@@ -97,7 +99,7 @@ def test_styles_and_modes(client):
     styles.append({"id": "pixel", "name": "Pixel art", "image_suffix": "pixel art"})
     assert len(client.put("/api/styles", json=styles).json()) == n + 1
     mode = client.get("/api/modes/dessin_anime").json()
-    assert mode["hook"]["duration_s"] == [3, 4] and set(mode["rhythms"]) == {"contemplatif", "equilibre", "tres_vif"}
+    assert mode["hook"]["duration_s"] == [3, 4] and set(mode["rhythms"]) == {"contemplatif", "equilibre", "nerveux", "tres_vif"}
     text = client.get("/api/modes/dessin_anime/yaml").text
     assert client.put("/api/modes/dessin_anime/yaml", json={"text": "id: [oops"}).status_code == 400
     assert client.put("/api/modes/dessin_anime/yaml", json={"text": text}).status_code == 200

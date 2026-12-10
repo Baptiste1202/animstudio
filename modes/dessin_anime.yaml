@@ -7,7 +7,7 @@ allowed_styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versaille
 
 defaults:
   style: peinture_arcane          # the series style; each project can change it
-  rhythm: equilibre
+  rhythm: nerveux                # viral-video pace (reference videos of 10 Dec 2026: a cut every 1.6-1.9 s)
   tone: humoristique
   audience: tout_public
   dialogue_density: peu
@@ -53,6 +53,14 @@ rhythms:
     dialogues: "normal pace"
     transitions: "simple cuts"
     music_bpm: [90, 110]
+  nerveux:
+    name: "Nerveux (réseaux)"
+    scene_duration_s: [2, 3.5]
+    camera: "close-ups and medium close-ups alternating with inserts of objects and hands; static or slow camera, the cut gives the pace"
+    motion: "one natural action per shot"
+    dialogues: "one short line of 4 to 8 words per shot"
+    transitions: "hard cut on each line or action"
+    music_bpm: [110, 130]
   tres_vif:
     name: "Très vif"
     scene_duration_s: [3, 5]
@@ -70,6 +78,7 @@ hook:
     - "Action ou image forte dès la première image : pas d'intro, pas de plan d'établissement lent, pas de titre."
     - "Une question, une surprise, un conflit ou un gag visuel immédiat."
     - "Mouvement dès la première seconde (personnage ou caméra)."
+    - "Le spectateur sait où et quand on est en une seconde : un carton (champ card) donne le lieu et la date, par exemple « BOULANGERIE DU FAUBOURG, PARIS, 1789 », sur l'accroche ou la scène 2."
     - "Si dialogue : une réplique courte et intrigante."
     - "Même en rythme contemplatif : image saisissante et mouvement."
     - "Si l'histoire le permet, au moins une variante ouvre sur Léna qui se filme en selfie (bras tendu, face caméra, format vertical) et lance le sujet comme une créatrice de contenu : anachronisme assumé. Son prompt d'image contient le mot « selfie »."
@@ -86,7 +95,7 @@ dialogue:
     - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp), de préférence un personnage par plan, tournés sur deux axes de caméra du lieu qui se font face."
     - "Répliques courtes, en français, entre guillemets doubles, avec le personnage qui parle."
     - "Plan parlant : plan rapproché taille, caméra fixe."
-    - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde)."
+    - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde) : 4 à 8 mots dans un plan de 2 à 3,5 s."
 
 # Règles du metteur en scène. Souples : on peut s'en écarter si l'histoire ou le gag y gagne.
 staging:
@@ -96,6 +105,11 @@ staging:
     - "Deux personnages qui se répondent montrent tous les deux leur visage, décalés en profondeur ou côte à côte, tournés de trois quarts ; sinon, un gros plan pour chacun."
     - "Un visage qui doit se voir dans la vidéo est déjà visible sur l'image de départ : sinon le modèle vidéo l'invente."
     - "Une seule action simple par personnage et par plan, à vitesse naturelle. L'émotion passe d'abord par le visage."
+    - "Plans courts (2 à 3,5 s) : une réplique courte ou une action par plan, puis on coupe. Un plan court laisse moins de temps au visage pour dériver et à la caméra pour aller trop loin."
+    - "Un ou deux personnages à l'image, rarement plus : chacun garde son visage, et un échange devient une suite de plans."
+    - "Environ un plan sur quatre est un insert sans visage (objet, mains, pieds, porte, miche posée sur le comptoir) : il raconte l'action et coupe le rythme."
+    - "Un accessoire-symbole porte la satire (un objet avec une inscription lisible, montré en insert) ; un gag visuel revient deux ou trois fois en s'aggravant."
+    - "La caricature passe par le jeu : visages filmés de près, expressions franches, contre-plongée pour les puissants."
     - "Le rythme vient des coupes entre plans, pas de la vitesse de la caméra. Pendant une réplique : caméra fixe ou mouvement lent (slow push-in). Sans réplique : travelling, recul lent ou panoramique à vitesse naturelle. Jamais de mouvement rapide (fast, quick, whip pan, crash zoom) : le modèle vidéo en fait un zoom saccadé. Les gestes restent naturels (les gestes brusques déforment les corps en vidéo)."
     - "Ceux qui écoutent vivent : hochement de tête, regard, sourcil levé, respiration, petit geste. Jamais « remains still » : un personnage figé devient une statue."
     - "Une image de fin garde tous les personnages de l'image de départ et n'est jamais plus serrée : un gros plan est un plan à part, avec une coupe (sinon le modèle vidéo y saute dans les dernières images)."

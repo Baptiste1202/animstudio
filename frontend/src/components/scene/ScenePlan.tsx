@@ -10,7 +10,7 @@ import SceneCast from "../SceneCast";
 import SceneDirector from "./SceneDirector";
 
 const draftOf = (s: Scene) => ({ summary: s.summary, duration_s: s.duration_s, dialogues: s.dialogues, sfx: s.sfx,
-                                 ambience: s.ambience });
+                                 ambience: s.ambience, card: s.card ?? "" });
 
 export default function ScenePlan({ project, scene: s, onDirty }: {
   project: Project; scene: Scene; onDirty: (dirty: boolean) => void;
@@ -20,7 +20,7 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
   const name = (slug: string) => chars.data?.find((c) => c.slug === slug)?.name ?? slug;
   const [d, setD] = useState(() => draftOf(s));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setD(draftOf(s)), [s.summary, s.duration_s, JSON.stringify(s.dialogues), s.sfx, s.ambience]);
+  useEffect(() => setD(draftOf(s)), [s.summary, s.duration_s, JSON.stringify(s.dialogues), s.sfx, s.ambience, s.card]);
   const dirty = JSON.stringify(d) !== JSON.stringify(draftOf(s));
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const save = useMutation({
@@ -50,6 +50,8 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
           <input value={d.sfx} onChange={(e) => setD({ ...d, sfx: e.target.value })} /></label>
         <label className="field">Ambiance continue (anglais)
           <input value={d.ambience} placeholder="celle du lieu" onChange={(e) => setD({ ...d, ambience: e.target.value })} /></label>
+        <label className="field">Carton incrusté au montage (lieu et date, ellipse)
+          <input value={d.card} placeholder="aucun" onChange={(e) => setD({ ...d, card: e.target.value })} /></label>
       </div>
       <SceneDirector project={project} scene={s} disabled={dirty} />
       <div className="row">

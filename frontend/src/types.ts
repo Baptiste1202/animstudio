@@ -150,6 +150,7 @@ export interface Scene {
   dialogues: DialogueLine[];
   sfx: string;
   ambience: string;
+  card: string;
   use_last_image: boolean;
   end_image_prompt: string;
   end_location: string;

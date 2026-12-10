@@ -235,7 +235,7 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
     kept; default: the mode's video.speed), then the same with burnt-in subtitles."""
     project = c.repo.get_project(pid)
     speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
-    parts, events, t = [], [], 0.0
+    parts, events, cards, t = [], [], [], 0.0
     for s in project.scenes:
         if not s.video_path:
             print("absente :", s.order + 1)
@@ -246,6 +246,8 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
                "crop=1080:1920,fps=24,format=yuv420p", "-af", f"atempo={speed}",
                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
         info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
+        if s.card.strip():
+            cards.append((t, t + seconds(norm), s.card.strip()))
         for x in info["lines"]:
             events.append((t + x["start"] / speed, t + (x["end"] + 0.15) / speed, x["text"]))
         parts.append(norm)
@@ -256,12 +258,22 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
     ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out))
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\n"
             "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
-            "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n\n[Events]\n"
+            "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n"
+            # Text card (place and date, time skip): top of the frame, clear of the TikTok buttons
+            "Style: C,DejaVu Sans,64,&H00FFFFFF,&H00000000,&H96000000,1,3,4,0,8,90,150,260,1\n\n[Events]\n"
             "Format: Layer, Start, End, Style, Text\n")
     ass = work / "sous_titres.ass"
-    ass.write_text(head + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events),
+    ass.write_text(head + "".join(f"Dialogue: 1,{ass_time(a)},{ass_time(b)},C,{txt}\n" for a, b, txt in cards)
+                   + "".join(f"Dialogue: 0,{ass_time(a)},{ass_time(b)},S,{txt}\n" for a, b, txt in events),
                    encoding="utf-8")
     ffmpeg("-i", str(out), "-vf", f"ass={ass}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(work / "episode_sous_titres.mp4"))
+    if cards:                               # the cards are part of the story: burnt into the version without subtitles too
+        only = work / "cartons.ass"
+        only.write_text(head + "".join(f"Dialogue: 1,{ass_time(a)},{ass_time(b)},C,{txt}\n" for a, b, txt in cards),
+                        encoding="utf-8")
+        plain = work / "tmp" / "episode_sans_cartons.mp4"
+        out.replace(plain)
+        ffmpeg("-i", str(plain), "-vf", f"ass={only}", "-c:v", "libx264", "-crf", "17", "-preset", "slow", "-c:a", "copy", str(out))
     for name in FILM_FILES:                 # offered for download at the app's export step
         c.storage.copy_in(work / name, film_key(pid, name))
     print("film", round(t, 1), "s", f"(accéléré x{speed:g})" if speed != 1 else "")

@@ -463,6 +463,9 @@ class SceneOut(BaseModel):
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
+    card: str = Field("", description="Carton de texte incrusté au montage, en français, quelques mots en majuscules "
+                                      "(lieu et date : « BOULANGERIE DU FAUBOURG, PARIS, 1789 » ; ellipse drôle : "
+                                      "« 49,3 MINUTES PLUS TARD… ») ; chaîne vide le plus souvent")
 
 
 class BreakdownOut(BaseModel):
@@ -496,8 +499,18 @@ def breakdown_task(ctx: StoryContext) -> str:
   quand c'est possible) ; une entrée se voit depuis l'axe qui montre la porte ; on varie les axes plutôt que de
   rester sur un seul.
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
-  référence sont fournies au modèle). Pas de texte dans l'image.
+  référence sont fournies au modèle). Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
+  (quelques mots, entre guillemets dans le prompt).
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
+- Rythme des réseaux : un plan porte une réplique courte ou une action, puis on coupe. De préférence un
+  seul personnage à l'image, deux au plus.
+- Plans d'insert : environ un plan sur quatre est un insert sans visage (un objet, des mains, des pieds,
+  une porte qui claque, la miche qu'on pose) qui fait avancer l'action ; `characters` reste vide, le
+  prompt d'image cadre l'objet en gros plan.
+- Un accessoire-symbole porte la satire (un objet avec une inscription, montré en insert) et un gag
+  visuel revient deux ou trois fois dans le film, en s'aggravant.
+- `card` : un carton de texte incrusté au montage (jamais dessiné dans l'image). L'accroche ou la
+  scène 2 situe le lieu et la date en une seconde ; ailleurs, seulement pour une ellipse drôle.
 - Caméra : varie les valeurs de plan d'une scène à l'autre (moyen, rapproché, gros plan, plongée,
   contre-plongée) : le rythme vient des coupes entre plans, pas de la vitesse de la caméra.
   - Quand quelqu'un parle : caméra fixe ou mouvement lent (slow push-in, gentle handheld), visage de
@@ -731,7 +744,7 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig) -> tuple[list[S
             script_excerpt=s.script_excerpt.strip(), location=s.location.strip(), characters=s.characters,
             view=s.view.strip() if s.view.strip() in {v.id for v in ctx.views(s.location)} else "",
             duration_s=s.duration_s, image_prompt=s.image_prompt.strip(), animation_prompt=s.animation_prompt.strip(),
-            camera=s.camera.strip(), sfx=s.sfx.strip(),
+            camera=s.camera.strip(), sfx=s.sfx.strip(), card=s.card.strip(),
             dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)
                        for d in s.dialogues],
             **_video_defaults(cfg, bool(s.dialogues)),
