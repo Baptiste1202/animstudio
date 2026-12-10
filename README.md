@@ -48,12 +48,9 @@ Depuis un autre ordinateur : VS Code Remote-SSH sur la tour, qui relaie le port 
 `animstudio serve` recharge le code à chaque modification. Ne modifie donc pas le backend pendant une
 génération : elle serait interrompue.
 
-Pour développer l'interface avec rechargement à chaud :
-
-```bash
-animstudio serve --reload   # API sur 8770
-cd frontend && npm run dev  # interface sur http://localhost:5173 (relaie /api vers 8770)
-```
+Pour développer l'interface avec rechargement à chaud, lancer `cd frontend && npm run dev` : l'interface
+est alors sur http://localhost:5173 et relaie /api vers 8770. `animstudio serve --no-reload` coupe le
+rechargement du backend.
 
 ## Installation
 
@@ -66,8 +63,8 @@ cd frontend && npm install && npm run build && cd ..
 animstudio check
 ```
 
-Les modèles de ComfyUI se téléchargent avec `~/ComfyUI/setup_animstudio_models.sh`. Les clés éventuelles
-restent dans le fichier env désigné par `env_file` (`config.yaml`), jamais dans le dépôt.
+Les modèles de ComfyUI sont dans `~/ComfyUI/models`. Ils ont été téléchargés par les scripts
+`~/ComfyUI/setup_*.sh`, dont certains visent des modèles écartés depuis. Les clés éventuelles restent dans le fichier env désigné par `env_file` (`config.yaml`), jamais dans le dépôt.
 
 ## Mode simulation (mock)
 
