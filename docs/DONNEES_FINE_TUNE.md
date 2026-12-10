@@ -39,35 +39,70 @@ Priorités retenues :
   - Les clips 01, 04, 08, 14, 15 et 19 contiennent **plusieurs plans** : il faut les couper en plans uniques
     ou les écarter.
   - Les clips 27 à 29 sont des paysages faits avec Wan 2.2, sans personnage.
-- **À faire** : l'auteur dit quels numéros garder.
-- Les vidéos de l'application Gemini portent un **filigrane visible** (Veo) : il faut le recadrer ou le
-  masquer, sinon la LoRA l'apprend.
+- **Choix de l'auteur (10 déc.)** : 1, 2, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 25 et 30. Ils sont copiés
+  dans `output/lora-video/retenus/gemini_influenceuse/`, avec la planche `planche_retenus.jpg` à côté.
+  - Les clips 01, 14 et 15 avaient deux plans : ils sont coupés en 01a/01b, 14a/14b et 15a/15b. Les coupes
+    sont repérées image par image, parce que 01 et 14 passent d'un plan à l'autre par un fondu que la
+    détection de scènes de ffmpeg ne voit pas.
+  - Les originaux sont dans `_originaux_multi_plans/`.
+  - Il n'y a pas de filigrane visible sur ces clips.
+- **Usage** : ces clips ne vont **pas** dans une LoRA Léna. Le visage d'une autre femme mélangerait les deux
+  identités. Ils restent en réserve pour une éventuelle LoRA « mouvement réaliste », dont le gain sera faible,
+  parce que LTX est déjà réaliste.
 
-### b) Nouveaux clips Gemini (abonnement étudiant : 3 vidéos par jour)
+### b) Nouveaux clips Gemini : LoRA d'identité de Léna réaliste (3 vidéos par jour)
 
-**Principe** : animer **nos propres images de départ** (style de l'application, Léna) avec Veo, en image →
-vidéo, au format 9:16. Les clips montrent ainsi notre style avec un mouvement de bonne qualité. On vise les
-mouvements que LTX rate aujourd'hui.
+**Décision (10 déc.)** :
+- En style réaliste, une LoRA de **style** ne sert à rien : LTX est déjà réaliste et le style ne dérive pas.
+- Ce qui dérive, c'est le **visage de Léna** quand elle bouge, parle ou tourne la tête (d'où `face_fix`). On
+  vise donc une LoRA d'**identité** : Léna boulangère réaliste de 1789, animée par Gemini (Veo) à partir de
+  nos images.
+- Le style Arcane (`peinture_arcane`), lui, dérive : une LoRA de style + identité aurait du sens plus tard,
+  avec le même procédé sur des images Arcane.
 
-| Lot | Ce qu'on demande | Clips |
-|---|---|---|
-| 1 | Plan rapproché taille, caméra fixe, un personnage dit une réplique en français ; Léna en selfie | 5 |
-| 2 | Champ / contrechamp : l'un parle à quelqu'un hors champ, l'autre écoute et réagit (hochement, sourcil) | 5 |
-| 3 | Celui qui écoute est vivant : bras croisés, regard, respiration, sans parler | 4 |
-| 4 | Un personnage entre dans le champ en marchant à vitesse naturelle (Macron entre dans la boulangerie) | 4 |
-| 5 | Lente avancée de 2 s **qui s'arrête**, puis caméra fixe (défaut actuel : l'avancée continue) | 4 |
-| 6 | Deux ou trois personnages restent tous dans le cadre pendant un mouvement de caméra | 4 |
-| 7 | Gestes des mains (tendre une baguette, compter des pièces) : les mains se déforment chez LTX | 4 |
-| 8 | Tête qui tourne du profil vers le trois-quarts puis la face | 3 |
+**Règles pour chaque clip** :
+- Un seul plan, Léna seule, format 9:16.
+- Phrase obligatoire dans le prompt : « Her face, eyes, moles and hair stay exactly as in the photo. »
+- Pas de musique, pas de texte.
+- Varier les fonds, la lumière et les angles : la LoRA doit apprendre le visage, pas la pièce.
+- On jette les clips où son visage dérive.
+- La voix de Veo n'est pas celle de Léna : on entraîne sur l'image seulement.
 
-Cela fait **33 clips, soit environ 11 jours**. Chaque prompt est en anglais et finit par
-« No background music. ».
+**Jour 1** (images dans `output/lora-video/a_envoyer_gemini/`) :
 
-Exemple de prompt pour le lot 5 :
+1. `jour1_a_lena_selfie.png` (projet « Huit fours », scène 1) : selfie qui parle.
+   > Vertical 9:16 selfie video, one continuous shot, no cuts. The young baker from the photo holds the phone
+   > at arm's length and talks straight to the camera in French, warm and teasing, with a half smile:
+   > « Bonjour le faubourg ! Ce matin, le pain est chaud… mais les nouvelles, elles, sont brûlantes. »
+   > Natural small head movements, she blinks, raises one eyebrow on the last word, then smiles. Slight
+   > handheld shake, the camera stays at the same distance from her face. Her face, eyes, moles and hair stay
+   > exactly as in the photo. Ambient sound: crackling oven, quiet bakery. No background music, no subtitles,
+   > no on-screen text.
+2. `jour1_b_lena_comptoir_foule.png` (projet « Grand Débat Nucléaire », scène 1) : rire puis sérieux.
+   > Vertical 9:16, one continuous shot, no cuts, static camera. The baker from the photo bursts out laughing
+   > at something said off-screen, shakes her head, then her face turns serious and she says in French, firm
+   > and calm: « Riez, riez… mais demain, qui vous nourrira ? » The people behind her murmur and glance at
+   > each other. Her face, eyes, moles and hair stay exactly as in the photo. Ambient sound: murmuring crowd,
+   > crackling oven. No background music, no subtitles, no on-screen text.
+3. `jour1_c_lena_portrait.png` (portrait réaliste de référence) : la tête tourne, pour avoir tous les angles.
+   > Vertical 9:16, one continuous shot, no cuts, static camera. The woman in the photo slowly turns her head
+   > to her right until we see her in profile, holds it for a second, then slowly turns back through a
+   > three-quarter view to face the camera and gives a small confident smile. Then she slowly turns to the
+   > other side, three-quarter view, and back again. Calm natural movement, she blinks naturally, her hair
+   > moves with her head. Her face, eyes, moles and hair stay exactly as in the photo. No speech. Quiet room
+   > tone. No background music, no subtitles, no on-screen text.
 
-> Slow push-in on the two characters for two seconds, then the camera stops and stays still. Léna, behind the
-> counter, crosses her arms and raises an eyebrow while Macron talks. Both stay fully in frame. Natural
-> gestures. No background music.
+**Jours suivants** : il faut de nouvelles images de départ, à faire en local avec FLUX 3 klein et la LoRA
+`lena_reel`.
+
+| Jour | Clips |
+|---|---|
+| 2 | Plan taille derrière le comptoir : elle parle à quelqu'un hors champ à gauche, puis écoute en hochant la tête · bras croisés, elle écoute avec un sourcil levé · gros plan du visage qui parle (les lèvres) |
+| 3 | Elle marche vers la caméra dans la boutique (en pied) · elle pétrit la pâte en parlant (les mains) · elle tend une baguette vers la caméra |
+| 4 | Rire franc · indignation, elle tape du plat de la main sur le comptoir · clin d'œil final en selfie |
+| 5 et après | Les mêmes actions avec une autre lumière (matin, nuit aux chandelles) et un autre décor (devant la boutique, dans la rue) |
+
+L'objectif est d'avoir **25 à 30 clips de Léna**.
 
 À vérifier avant d'entraîner : les conditions d'utilisation de Google sur l'usage des vidéos générées pour
 entraîner un modèle.
