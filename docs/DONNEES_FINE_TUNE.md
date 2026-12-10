@@ -71,21 +71,33 @@ Priorités retenues :
 **Procédé en deux temps, tout dans Gemini** (les images de l'application sont de moins bonne qualité : on
 ne repart que du portrait de référence) :
 
-1. **Image** : joindre les deux photos de référence (`reference_1_lena_portrait.png` et
-   `reference_2_lena_en_pied.png`, dans `output/lora-video/a_envoyer_gemini/`). Coller le bloc commun, puis la
-   ligne de la scène. Avant d'animer, vérifier que c'est bien son visage ; sinon, régénérer l'image.
+1. **Image** : joindre les **cinq** images de `output/lora-video/a_envoyer_gemini/`, dans cet ordre :
+   - pour l'identité : `identite_1_visage_face.jpg`, `identite_2_visage_trois_quarts.jpg`,
+     `identite_3_sourire.jpg` et `identite_4_corps_4_vues.jpg`. Ce sont les photos sources de Léna, faites
+     avec Gemini, celles avec lesquelles l'auteur obtient les meilleurs résultats ;
+   - pour la tenue seulement : `tenue_lena_en_pied.png`.
+
+   Coller ensuite le bloc commun, puis la ligne de la scène. Avant d'animer, vérifier que c'est bien son
+   visage ; sinon, régénérer l'image.
 2. **Vidéo** : animer l'image obtenue avec le prompt vidéo du clip.
+
+**Images déjà faites par l'auteur (10 déc.)** :
+- 1a, le selfie : `Gemini_Generated_Image_xkv7apxkv7apxkv7.jpeg` ;
+- 1b, le comptoir : `Gemini_Generated_Image_p8t9sbp8t9sbp8t9.jpeg`.
+
+Les références de Léna faites par l'application ont été supprimées de sa fiche : elles étaient moins bonnes
+que celles de Gemini.
 
 Bloc commun pour l'image :
 
-> Use the woman in the attached photos as the only reference for her identity: same face, same light icy-blue
-> almond eyes, same two small moles (left cheekbone, right side of the neck), same long dark-brown hair worn
-> loose without a cap, same lightly tanned skin. Keep her outfit from the full-length photo: white linen shirt
-> with a wide gathered neckline and rolled-up sleeves, laced brown bodice, mustard-ochre skirt, floury white
-> apron. Setting: a bakery in the faubourg Saint-Antoine, Paris, 1789: wooden beams, a lit bread oven, loaves
-> on wooden shelves, flour dust in the air. Photorealistic, like a still from a period film shot on a cinema
-> camera, natural skin texture, no retouching. Vertical 9:16 image. She is alone in the frame. No text, no
-> watermark.
+> The first four photos show the woman whose identity you must keep: same face, same light icy-blue almond
+> eyes, same small moles on her face and neck, same body. Ignore their modern clothes and the ponytail: her
+> long dark-brown hair is worn loose and straight, without a cap. The fifth photo shows only her outfit; keep
+> it: white linen shirt with a wide neckline and rolled-up sleeves, laced brown corset belt, mustard-ochre
+> skirt, floury off-white apron. Setting: a bakery in the faubourg Saint-Antoine, Paris, 1789: wooden beams,
+> a lit bread oven, loaves on wooden shelves, flour dust in the air. Photorealistic, like a still from a
+> period film shot on a cinema camera, natural skin texture, no retouching. Vertical 9:16 image. She is alone
+> in the frame. No text, no watermark.
 
 Lignes de scène, une par image, et le mouvement à demander ensuite en vidéo :
 
