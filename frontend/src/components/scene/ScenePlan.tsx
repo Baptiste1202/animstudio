@@ -27,6 +27,10 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
     mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes),
     onSuccess: (p) => qc.setQueryData(["project", project.id], p),
   });
+  const follow = useMutation({
+    mutationFn: () => api.followScene(project.id, s.id),
+    onSuccess: (p) => qc.setQueryData(["project", project.id], p),
+  });
 
   return (
     <div className="stack">
@@ -53,6 +57,16 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
         <label className="field">Carton incrusté au montage (lieu et date, ellipse)
           <input value={d.card} placeholder="aucun" onChange={(e) => setD({ ...d, card: e.target.value })} /></label>
       </div>
+      {s.stale_prompts && (
+        <div className="notice row">
+          <span>Ce qui se passe ou une réplique a changé : les prompts de l'image et de l'animation racontent encore
+            l'ancienne version. La fabrication les met à jour d'elle-même avant de dessiner ; tu peux le faire maintenant
+            pour les relire. Une image dont le prompt change est redessinée (l'ancienne reste dans les versions).</span>
+          <button disabled={dirty || follow.isPending} onClick={() => follow.mutate()}>
+            {follow.isPending ? "Mise à jour…" : "Mettre à jour les prompts"}</button>
+        </div>
+      )}
+      {follow.error && <p className="error">{follow.error.message}</p>}
       <SceneDirector project={project} scene={s} disabled={dirty} />
       <div className="row">
         <label className="check"><input type="checkbox" checked={s.validated} disabled={dirty}

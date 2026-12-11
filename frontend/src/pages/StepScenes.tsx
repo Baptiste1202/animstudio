@@ -67,6 +67,11 @@ export function StepScenes({ project, sceneId, onSelect }: {
       scene_ids: arg?.ids, provider_id: arg?.model ?? model?.id ?? "", quality, target: arg?.target ?? "start", confirmed })),
     onSuccess: set,
   });
+  const stale = scenes.filter((s) => s.stale_prompts).length;
+  const follow = useMutation({
+    mutationFn: (every: boolean) => api.followScenes(project.id, every),
+    onSuccess: (p) => qc.setQueryData(["project", project.id], p),
+  });
   const genVideos = useMutation({
     mutationFn: (ids?: string[]) => withConfirm((confirmed) => api.generateVideos(project.id, { scene_ids: ids, resolution, confirmed })),
     onSuccess: set,
@@ -103,10 +108,16 @@ export function StepScenes({ project, sceneId, onSelect }: {
             Générer les {toMake} image(s) manquante(s)</button>
           <button disabled={!ready.length || genVideos.isPending} onClick={() => genVideos.mutate(undefined)}>
             Animer les {ready.length} scène(s) prête(s)</button>
+          <button disabled={!stale || follow.isPending} onClick={() => follow.mutate(false)}
+                  title="Les prompts suivent ce que tu as changé dans « ce qui se passe » et les répliques">
+            Mettre à jour les prompts de {stale} scène(s) modifiée(s)</button>
+          <button disabled={follow.isPending}
+                  onClick={() => confirm(`Le metteur en scène relit les prompts des ${scenes.length} scènes et corrige ce qui ne colle pas avec ce qui se passe et les répliques (environ une demi-minute par scène). Une image dont le prompt change sera redessinée. Continuer ?`) && follow.mutate(true)}>
+            {follow.isPending ? "Relecture…" : "Tout revérifier"}</button>
           {running > 0 && <span className="badge badge-warn">{running} en cours…</span>}
         </div>
         {!model && imgOpts.data && <p className="error">Aucun modèle d'image disponible : ComfyUI tourne-t-il sur la tour ?</p>}
-        {(genImages.error || genVideos.error) && <p className="error">{(genImages.error ?? genVideos.error)?.message}</p>}
+        {(genImages.error || genVideos.error || follow.error) && <p className="error">{(genImages.error ?? genVideos.error ?? follow.error)?.message}</p>}
       </div>
 
       <div className="workbench">

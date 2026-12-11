@@ -26,6 +26,7 @@ export default function SceneList({ project, selected, onSelect }: {
             : <span className="scene-item-ph">{s.order + 1}</span>}
           <span className="scene-item-text">
             <strong>{sceneTitle(s)}</strong> <span className="muted">{s.duration_s} s</span>
+            {s.stale_prompts && <span className="badge badge-warn" title="Ce qui se passe ou une réplique a changé : prompts à mettre à jour">prompts</span>}
             <span className="scene-item-summary">{s.summary}</span>
             <span className="scene-item-dots">
               <span>plan</span><Dot state={planState(s)} what="Plan" />

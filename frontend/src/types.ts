@@ -155,6 +155,8 @@ export interface Scene {
   animation_prompt: string;
   animation_image: string | null;   // start image the motion was fitted to
   staging_note: string;             // what the director changed when fitting the motion to the image
+  prompts_written_for: string;      // the story the prompts were written for, while they have not followed a change
+  stale_prompts: boolean;           // the author changed what happens or a line since the prompts were written
   video_prompt_override: string;
   camera: string;
   dialogues: DialogueLine[];

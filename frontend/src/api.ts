@@ -129,6 +129,10 @@ export const api = {
     request<Direction>("POST", `/api/projects/${id}/story/direct/${sceneId}`, { confirmed }),
   restageScene: (id: string, sceneId: string) =>
     request<Project>("POST", `/api/projects/${id}/story/restage/${sceneId}`),
+  followScene: (id: string, sceneId: string) =>
+    request<Project>("POST", `/api/projects/${id}/story/follow/${sceneId}`),
+  followScenes: (id: string, everyScene = false) =>
+    request<Project>("POST", `/api/projects/${id}/story/follow`, { every_scene: everyScene }),
   imageOptions: (id: string) => request<SceneImageOptions>("GET", `/api/projects/${id}/images/options`),
   imagePreview: (id: string, sceneId: string, providerId: string, target: ImageTarget = "start") =>
     request<SceneImagePreview>("GET", `/api/projects/${id}/images/preview/${sceneId}?provider_id=${providerId}&target=${target}`),

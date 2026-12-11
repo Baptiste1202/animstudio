@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from animstudio.core.schemas import Scene
+from animstudio.core.schemas import Scene, story_text
 from animstudio.llm.base import LLMClient
 from animstudio.pipeline.story import StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
 
@@ -199,3 +199,86 @@ def _unbracketed(ctx: StoryContext, check):
         d.camera = soften(d.camera)
         return check(d)
     return wrapped
+
+
+# --- Prompts following the scene's story -------------------------------------------------------------
+# The author changes what happens or a line in French: the English prompts written for the old version must
+# tell the new one before the image is drawn and the scene animated. The fewer changes the better: an image
+# prompt left word for word keeps the image already drawn.
+
+class FollowOut(BaseModel):
+    remarks: list[str] = Field(description="Ce qui a été changé dans les prompts et pourquoi, en français, phrases "
+                                           "courtes ; liste vide si les prompts racontaient déjà la scène")
+    image_prompt: str = Field(description="Image de départ, en anglais, recopiée mot pour mot si elle convient "
+                                          "encore ; vide si elle l'était")
+    end_image_prompt: str = Field("", description="Image de fin, en anglais, recopiée mot pour mot si elle convient "
+                                                  "encore ; vide si elle l'était")
+    animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais ; se termine par "
+                                              "'no background music'")
+    camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
+
+
+FOLLOW_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. L'auteur a écrit en français
+ce qui se passe dans une scène et ses répliques ; les prompts en anglais qui servent à dessiner l'image et à animer
+la scène doivent raconter exactement cela. Tu corriges seulement ce qui ne colle pas avec la scène telle que l'auteur
+l'a écrite (action, accessoires, expressions, regards, qui fait quoi) et tu recopies mot pour mot tout ce qui va
+encore : une image de départ recopiée à l'identique n'est pas redessinée. Tu ne changes ni l'histoire, ni les
+répliques, ni les personnages présents, ni le lieu."""
+
+
+def follow_request(ctx: StoryContext, scene: Scene, before: str) -> str:
+    names = {m.slug: c.name for m, c in ctx.cast}
+
+    def tell(text: str) -> str:              # story_text with names instead of slugs
+        for slug, name in names.items():
+            text = text.replace(f"\n{slug} (", f"\n{name} (")
+        return text
+
+    lines = [f"## Scène {scene.order + 1} ({scene.duration_s:g} s)"]
+    if before:
+        lines += ["L'auteur a changé la scène.", "### Avant", tell(before), "### Maintenant", tell(story_text(scene))]
+    else:
+        lines += [f"Ce qui se passe : {scene.summary}",
+                  *(f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues)]
+    loc = next((l for l in ctx.project.bible.locations if l.name.strip().lower() == scene.location.strip().lower()), None)
+    if loc:
+        lines.append(f"Lieu : {loc.name} ({loc.description.strip().rstrip('.')}).")
+    lines.append(f"Personnages à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}.")
+    if scene.use_last_image and scene.order > 0:
+        lines.append("Cette scène continue la précédente : son image de départ n'est pas à écrire (laisse image_prompt vide).")
+    lines += ["", "### Prompts actuels",
+              f"image_prompt : {scene.image_prompt or '(vide)'}",
+              f"end_image_prompt : {scene.end_image_prompt or '(vide)'}",
+              f"animation_prompt : {scene.animation_prompt or '(vide)'}",
+              f"camera : {scene.camera or '(vide)'}", "",
+              ("Réécris ce qui raconte encore l'ancienne version ; " if before else
+               "Vérifie que ces prompts racontent bien la scène ; corrige seulement ce qui ne colle pas ; ")
+              + "recopie mot pour mot le reste. Les répliques ne vont pas dans les prompts. Le prompt d'animation "
+                "dit qui fait quoi, dans l'ordre, avec des gestes naturels, et se termine par 'no background music'."]
+    return "\n".join(lines)
+
+
+def follow_story(llm: LLMClient, ctx: StoryContext, scene: Scene, before: str) -> FollowOut:
+    """Prompts made to tell the scene as the author wrote it. before: story_text of the version the prompts
+    were written for ("": unknown, the prompts are checked against the scene as it is)."""
+    direction = check_direction(ctx, scene)
+
+    def check(d: FollowOut) -> list[str]:
+        out = DirectionOut(remarks=d.remarks, image_prompt=d.image_prompt, animation_prompt=d.animation_prompt,
+                           camera=d.camera, end_image_prompt=d.end_image_prompt)
+        problems = direction(out)
+        d.image_prompt, d.animation_prompt, d.end_image_prompt, d.camera = (
+            out.image_prompt, out.animation_prompt, out.end_image_prompt, out.camera)
+        if bool(d.end_image_prompt.strip()) != bool(scene.end_image_prompt.strip()):
+            problems.append(f"end_image_prompt doit rester {'rempli' if scene.end_image_prompt.strip() else 'vide'}")
+        return problems
+
+    def mock() -> FollowOut:
+        anim = scene.animation_prompt.strip() or "calm natural movements"
+        return FollowOut(remarks=["(simulation) prompts relus"],
+                         image_prompt=scene.image_prompt and f"{scene.image_prompt}, {scene.summary.strip()}",
+                         end_image_prompt=scene.end_image_prompt,
+                         animation_prompt=anim if "no background music" in anim.lower() else anim + ", no background music",
+                         camera=scene.camera or "medium shot, static")
+    return llm.structured(output_model=FollowOut, system=FOLLOW_SYSTEM, user=follow_request(ctx, scene, before),
+                          purpose="follow_story", project_id=ctx.project.id, check=check, mock_answer=mock)

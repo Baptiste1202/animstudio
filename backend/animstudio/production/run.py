@@ -1,6 +1,7 @@
 """Makes an episode, all local and free, with the settings validated by the author:
 
-  images   start images (and end images) of the scenes that have none: FLUX 3 klein, HD, faces fixed
+  images   first, the prompts of the scenes whose summary or lines the author changed follow them (local LLM);
+           then start images (and end images) of the scenes that have none: FLUX 3 klein, HD, faces fixed
   voix     lignes.json from the scenes, 3 Qwen3-TTS takes per line, the best one picked by Whisper
   clips    LTX-2.5 at 720p (full model), tight pace, the characters' video LoRAs, lips kept or redrawn
   verifier each clip checked (lips, voice, face, look) and redone once when it fails
@@ -24,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 
 from animstudio.api.scene_images import FINAL_MODEL, _generate_one
+from animstudio.api.story import follow
 from animstudio.context import AppContext, build_context
 from animstudio.core.config import load_config
 from animstudio.core.schemas import Project
@@ -81,6 +83,16 @@ async def images(c: AppContext, pid: str, only: set[int]) -> None:
             print(f"scène {order} : image de fin {s.end_image_status}", flush=True)
 
 
+def follow_changes(c: AppContext, pid: str, only: set[int]) -> None:
+    """Scenes whose summary or lines the author changed: their prompts follow before anything is drawn."""
+    stale = [s for s in c.repo.get_project(pid).scenes if s.stale_prompts and (not only or s.order + 1 in only)]
+    if stale:
+        free_comfyui(c.cfg.comfyui.url, need_gb=22, wait_s=60)      # the GPU goes to the local LLM
+    for s in stale:
+        s = follow(c, pid, s.id)
+        print(f"scène {s.order + 1} : {s.staging_note}", flush=True)
+
+
 async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], retries: int = RETRIES) -> Path:
     project = c.repo.get_project(pid)
     work = work_dir(c, project)
@@ -93,8 +105,10 @@ async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], ret
                 continue
             status.save(step=step)
             print(f"=== {datetime.now():%H:%M:%S} {step}", flush=True)
-            if step == "images":
-                await images(c, pid, only)
+            if step in ("images", "clips"):
+                follow_changes(c, pid, only)
+            if step == "images" or (step == "clips" and "images" not in steps):
+                await images(c, pid, only)      # before animating: the images a prompt update asked to redraw
             elif step == "voix":
                 free_comfyui(comfy, need_gb=12, wait_s=60)          # the GPU goes to Qwen3-TTS
                 await unload_ollama(c.cfg.llm.ollama_url)

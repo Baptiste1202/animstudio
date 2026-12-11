@@ -17,7 +17,7 @@ from animstudio.core.series import load_series
 from animstudio.core.budget import guard
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.repository import HookSceneProtected
-from animstudio.core.schemas import Hook, Project, Scene, Version
+from animstudio.core.schemas import Hook, Project, Scene, Status, Version
 from animstudio.pipeline import director, story
 
 router = APIRouter(prefix="/api/projects/{project_id}/story", tags=["story"])
@@ -195,4 +195,61 @@ def restage(c: AppContext, project_id: str, scene_id: str) -> Scene:
 def restage_scene(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
     """Fits the scene's motion to its current start image now (it is also done before animating)."""
     restage(c, project_id, scene_id)
+    return get_project(project_id, c)
+
+
+# --- Prompts following the story ----------------------------------------------------------------------
+
+def _same(a: str, b: str) -> bool:
+    return " ".join(a.split()).strip().lower() == " ".join(b.split()).strip().lower()
+
+
+def follow(c: AppContext, project_id: str, scene_id: str) -> Scene:
+    """The director rewrites the scene's prompts so they tell what happens and the lines as the author wrote
+    them. A start or end image whose prompt changed is drawn again (the old one stays in the versions); the
+    motion is fitted to the image again before animating."""
+    project = c.repo.get_project(project_id)
+    scene = next((s for s in project.scenes if s.id == scene_id), None)
+    if scene is None:
+        raise CatalogError("cette scène n'appartient pas à ce projet")
+    out = director.follow_story(c.llm, _context(c, project), scene, scene.prompts_written_for)
+    scene = c.repo.get_scene(scene_id)
+    redraw = scene.image_prompt.strip() and not _same(out.image_prompt, scene.image_prompt)
+    redraw_end = scene.end_image_prompt.strip() and not _same(out.end_image_prompt, scene.end_image_prompt)
+    motion = out.animation_prompt.strip()
+    if not _same(motion, scene.animation_prompt):
+        n = 1 + max((v.n for v in scene.versions if v.kind == "animation_prompt"), default=0)
+        scene.versions.append(Version(n=n, kind="animation_prompt", prompt=scene.animation_prompt,
+                                      note="mouvement d'avant la mise à jour des prompts"))
+        scene.animation_image = None                 # written without looking at the image: fitted again
+    scene.image_prompt, scene.end_image_prompt = out.image_prompt.strip(), out.end_image_prompt.strip()
+    scene.animation_prompt, scene.camera = motion, out.camera.strip() or scene.camera
+    if redraw:
+        scene.image_path, scene.image_status, scene.image_error, scene.image_validated = None, Status.DRAFT, "", False
+    if redraw_end:
+        scene.end_image_path, scene.end_image_status, scene.end_image_error = None, Status.DRAFT, ""
+    redrawn = [x for x, on in (("image de départ à redessiner", redraw), ("image de fin à redessiner", redraw_end)) if on]
+    scene.staging_note = " ".join(["Prompts mis à jour :" if out.remarks or redrawn else "Prompts relus, rien à changer.",
+                                   *out.remarks, *(f"({x})" for x in redrawn)]).strip()
+    scene.prompts_written_for = ""
+    c.repo.save_scene(scene)
+    return scene
+
+
+class Follow(BaseModel):
+    every_scene: bool = False      # also the scenes not changed by the author: all the prompts checked at once
+
+
+@router.post("/follow")
+def follow_scenes(project_id: str, body: Follow, c: AppContext = Depends(ctx)):
+    """The prompts of every scene whose story the author changed (or of every scene) made to follow it."""
+    for s in c.repo.get_project(project_id).scenes:
+        if body.every_scene or s.stale_prompts:
+            follow(c, project_id, s.id)
+    return get_project(project_id, c)
+
+
+@router.post("/follow/{scene_id}")
+def follow_scene(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
+    follow(c, project_id, scene_id)
     return get_project(project_id, c)

@@ -8,7 +8,8 @@ from pydantic import BaseModel
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
-from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene, Status, keep_script
+from animstudio.core.schemas import (Bible, CastMember, Hook, Project, ProjectSettings, Scene, Status, keep_script,
+                                     story_text)
 from animstudio.pipeline.story import adapt_scene_prompts, mentions, script_hash
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -271,13 +272,24 @@ def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = 
         raise CatalogError(f"champs non modifiables : {', '.join(sorted(unknown))}")
     if "video_provider" in changes and changes["video_provider"] not in c.cfg.providers.get("video", {}):
         raise CatalogError(f"modèle vidéo inconnu : {changes['video_provider']}")
+    # prompts written in this request by the author or the director (not by the cast rewrite below)
+    written = any(k in changes and changes[k] != getattr(scene, k) for k in (*PROMPT_FIELDS, "camera"))
     if follow and "characters" in changes:
         _follow_characters(c, project_id, scene, changes)
     if "end_image_prompt" in changes and not changes["end_image_prompt"].strip():
         changes.update(end_image_path=None, end_image_status=Status.DRAFT, end_image_error="")   # no longer aimed at
     if scene.image_path and any(k in changes and changes[k] != getattr(scene, k) for k in ("animation_prompt", "camera")):
         changes["animation_image"] = scene.image_path   # written by the author with the image in front of them
-    c.repo.save_scene(Scene.model_validate({**scene.model_dump(), **changes}))
+    new = Scene.model_validate({**scene.model_dump(), **changes})
+    # What happens or a line changed: the prompts were written for the story as it was (kept until they follow).
+    # Prompts written now by the author or the director follow the scene as it is.
+    if written:
+        new.prompts_written_for = ""
+    elif story_text(new) != story_text(scene) and not scene.prompts_written_for:
+        new.prompts_written_for = story_text(scene)
+    if new.prompts_written_for == story_text(new):
+        new.prompts_written_for = ""                   # changed back as it was
+    c.repo.save_scene(new)
     c.repo.renumber(project_id)          # durations changed -> timecodes
     return get_project(project_id, c)
 

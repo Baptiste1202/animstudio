@@ -17,7 +17,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 def utc_now() -> datetime:
@@ -304,6 +304,9 @@ class Scene(BaseModel):
     # editing the prompt): when the image changes, the motion is fitted again before animating.
     animation_image: str | None = None
     staging_note: str = ""             # what the director changed, or why the image does not fit the story
+    # The story of the scene (see story_text) the prompts were written for, kept when the author changes the
+    # summary or a line and the prompts have not followed yet ("": they agree with the scene as it is).
+    prompts_written_for: str = ""
     # Full video prompt written by the author at step 6; replaces the one built from the scene.
     video_prompt_override: str = ""
     camera: str = ""
@@ -338,6 +341,12 @@ class Scene(BaseModel):
     @property
     def speakers(self) -> set[str]:
         return {d.character for d in self.dialogues}
+
+    @computed_field
+    @property
+    def stale_prompts(self) -> bool:
+        """For the app: the prompts still tell the story as it was before the author's last change."""
+        return prompts_stale(self)
 
 
 class ScriptVersion(BaseModel):
@@ -396,3 +405,13 @@ class CostEntry(BaseModel):
     estimated: bool = False        # True when computed from a unit price, not returned by the API
     request_id: str = ""
     note: str = ""
+
+
+def story_text(scene: Scene) -> str:
+    """What the scene tells, as far as its prompts are concerned: what happens and who says what, how."""
+    return "\n".join([scene.summary.strip(), *(f"{d.character} ({d.emotion}) : {d.line.strip()}" for d in scene.dialogues)])
+
+
+def prompts_stale(scene: Scene) -> bool:
+    """The author changed what happens or a line since the image and animation prompts were written."""
+    return bool(scene.prompts_written_for) and scene.prompts_written_for != story_text(scene)
