@@ -1,7 +1,7 @@
 // A character's voice samples: what the episode voices are cloned from (Qwen3-TTS). One per tone if needed
 // (angry, happy…); the one without emotion is the default. A character with no real recording gets a voice
 // invented from its description.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
 import type { Character } from "../types";
@@ -19,6 +19,12 @@ export default function VoiceSamples({ character: c }: { character: Character })
   const remove = useMutation({ mutationFn: (i: number) => api.removeVoiceSample(c.slug, i), onSuccess: done });
   const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line), onSuccess: done });
   const samples = c.voice.samples ?? [];
+  // trying the voice: a sentence said with the clone, the last tries kept to listen again
+  const tries = useQuery({ queryKey: ["voice-tries", c.slug], queryFn: () => api.voiceTries(c.slug) });
+  const [tryText, setTryText] = useState("");
+  const [tryEmotion, setTryEmotion] = useState("neutral");
+  const tryVoice = useMutation({ mutationFn: () => api.tryVoice(c.slug, tryText, tryEmotion),
+                                 onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
 
   return (
     <div className="stack">
@@ -35,6 +41,31 @@ export default function VoiceSamples({ character: c }: { character: Character })
           <button className="link" onClick={() => confirm("Supprimer cet extrait ?") && remove.mutate(i)}>supprimer</button>
         </div>
       ))}
+      {samples.length > 0 && (
+        <div className="stack">
+          <strong>Essayer la voix</strong>
+          <span className="muted">Une phrase dite avec la voix clonée, comme dans un épisode (ton choisi : l'extrait de
+            ce ton sert de modèle). Environ une minute sur la tour.</span>
+          <div className="row" style={{ flexWrap: "wrap" }}>
+            <input style={{ flex: 1, minWidth: 240 }} placeholder="Une phrase à faire dire" value={tryText}
+                   onChange={(e) => setTryText(e.target.value)} />
+            <select value={tryEmotion} onChange={(e) => setTryEmotion(e.target.value)}>
+              {["neutral", "happy", "angry", "sad", "surprised", "smug", "excited", "scared", "ironic"].map((e) =>
+                <option key={e} value={e}>{e}</option>)}
+            </select>
+            <button disabled={!tryText.trim() || tryVoice.isPending} onClick={() => tryVoice.mutate()}>
+              {tryVoice.isPending ? "La voix parle…" : "Faire dire"}</button>
+          </div>
+          {(tries.data ?? []).map((t) => (
+            <div key={t.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <audio controls src={`/media/${t.audio}`} style={{ height: 32 }} />
+              <span>{t.emotion}</span>
+              <span className="muted" style={{ flex: 1, minWidth: 200 }}>« {t.text} »</span>
+            </div>
+          ))}
+          {tryVoice.error && <p className="error">{tryVoice.error.message}</p>}
+        </div>
+      )}
       <details>
         <summary className="muted">Ajouter un extrait (interview, discours…)</summary>
         <div className="stack">

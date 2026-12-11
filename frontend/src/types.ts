@@ -22,6 +22,15 @@ export interface VoiceSample {
   source: string;
 }
 
+// A sentence said with a character's cloned voice, to hear what it gives before an episode
+export interface VoiceTry {
+  audio: string;
+  text: string;
+  emotion: string;
+  sample: string;     // the reference extract it was cloned from
+  at: string;
+}
+
 export interface Character {
   id: string;
   slug: string;

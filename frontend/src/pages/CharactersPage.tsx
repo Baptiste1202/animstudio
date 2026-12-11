@@ -27,6 +27,7 @@ export default function CharactersPage() {
   const [files, setFiles] = useState<File[]>([]);
   const [role, setRole] = useState<ImageRole>("final");
   const refresh = () => qc.invalidateQueries({ queryKey: ["characters"] });
+  const [view, setView] = useState("");      // "": the series style
 
   // Import flow: name + images (+ optional text), no AI call.
   const create = useMutation({
@@ -45,7 +46,7 @@ export default function CharactersPage() {
   return (
     <div className="stack">
       <h1>Personnages</h1>
-      <StyleSwitch onChanged={refresh} />
+      <StyleView view={view} setView={setView} />
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) create.mutate(); }}>
         <h3>Nouveau personnage</h3>
         <div className="form-grid">
@@ -70,40 +71,31 @@ export default function CharactersPage() {
       </form>
       {chars.data?.length === 0 && <p className="muted">La bibliothèque est vide.</p>}
       <div className="stack">
-        {chars.data?.map((c) => <CharacterCard key={c.slug} character={c} onChanged={refresh} />)}
+        {chars.data?.map((c) => <CharacterCard key={c.slug} character={c} view={view} onChanged={refresh} />)}
       </div>
     </div>
   );
 }
 
-// The style every character is shown and used in. Switching keeps the images of the other styles aside.
-function StyleSwitch({ onChanged }: { onChanged: () => void }) {
-  const qc = useQueryClient();
+// Only what the page shows: each character's final images in another style, side by side. Nothing changes:
+// the series style (what scenes and new projects use) is chosen in the "Série" page.
+function StyleView({ view, setView }: { view: string; setView: (v: string) => void }) {
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
   const current = useQuery({ queryKey: ["library-style"], queryFn: api.libraryStyle });
-  const change = useMutation({
-    mutationFn: (id: string) => api.setLibraryStyle(id),
-    onSuccess: (r) => { qc.setQueryData(["library-style"], r); onChanged(); },
-  });
   if (!styles.data || !current.data) return null;
   const st = current.data;
+  const seriesStyle = styles.data.find((s) => s.id === st.style);
   return (
     <div className="card row">
-      <strong>Style des personnages</strong>
-      <select value={st.style} disabled={change.isPending} onChange={(e) => {
-        const s = styles.data!.find((x) => x.id === e.target.value)!;
-        const n = st.with_images[s.id] ?? 0;
-        if (confirm(`Passer tous les personnages en « ${s.name} » ?\n${n} sur ${st.characters} ont déjà des images `
-                    + "finales dans ce style ; les autres n'en auront pas tant que tu ne les génères pas.\n"
-                    + "Les images des autres styles sont gardées de côté, et les projets existants gardent les leurs."))
-          change.mutate(s.id);
-      }}>
+      <strong>Voir les personnages en</strong>
+      <select value={view || st.style} onChange={(e) => setView(e.target.value === st.style ? "" : e.target.value)}>
         {styles.data.map((s) => (
-          <option key={s.id} value={s.id}>{s.name} ({st.with_images[s.id] ?? 0}/{st.characters} avec images)</option>
+          <option key={s.id} value={s.id}>{s.name}{s.id === st.style ? " (style de la série)" : ""}
+            {" "}· {st.with_images[s.id] ?? 0}/{st.characters} avec images</option>
         ))}
       </select>
-      <span className="muted">Les nouveaux projets prennent ce style.</span>
-      {change.error && <p className="error">{change.error.message}</p>}
+      <span className="muted">Affichage seulement. Le style de la série ({seriesStyle?.name ?? st.style}) se change dans la
+        page Série.</span>
     </div>
   );
 }
@@ -182,7 +174,7 @@ function ImageStrip({ title, help, names, urls, onRemove, onFirst }: {
   );
 }
 
-function CharacterCard({ character: c, onChanged }: { character: Character; onChanged: () => void }) {
+function CharacterCard({ character: c, view, onChanged }: { character: Character; view: string; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [role, setRole] = useState<ImageRole>("final");
@@ -217,6 +209,7 @@ function CharacterCard({ character: c, onChanged }: { character: Character; onCh
           {upload.isPending && <span className="muted">Envoi…</span>}
         </div>
       )}
+      {view && view !== c.style && <StyleImages character={c} style={view} />}
       <ImageStrip title={ROLE_HELP.final.title} help="utilisées dans les scènes" names={c.reference_images}
                   urls={c.image_urls} onRemove={(n) => removeImg.mutate(n)}
                   onFirst={c.reference_images.length > 1 ? (n) => first.mutate(n) : undefined} />
@@ -354,6 +347,27 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
         {save.error && <span className="error">{save.error.message}</span>}
       </div>
       <VoiceSamples character={c} />
+    </div>
+  );
+}
+
+// The character's final images in a style other than the series one: shown only (they are used again if the
+// series switches to that style).
+function StyleImages({ character: c, style }: { character: Character; style: string }) {
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const name = styles.data?.find((s) => s.id === style)?.name ?? style;
+  const names = c.style_images[style] ?? [];
+  if (!names.length) return <p className="muted">Pas encore d'image en « {name} ».</p>;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div><strong>En « {name} »</strong> <span className="muted">— affichage seulement</span></div>
+      <div className="strip">
+        {names.map((n) => {
+          const url = `/media/library/characters/${c.slug}/images/${n}`;
+          return <div key={n} className="strip-item"><a href={url} target="_blank" rel="noreferrer">
+            <img src={preview(url)} alt={n} /></a></div>;
+        })}
+      </div>
     </div>
   );
 }

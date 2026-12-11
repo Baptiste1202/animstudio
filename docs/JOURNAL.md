@@ -451,6 +451,20 @@ Désormais :
 Dans l'app, deux boutons : « Mettre à jour les prompts des scènes modifiées » et « Tout revérifier », qui relit
 toutes les scènes d'un coup au lieu de demander l'avis du metteur en scène scène par scène.
 
+**Trois corrections après le retour de l'auteur (même soir) :**
+
+- **Un personnage inventé sans image de référence change à chaque plan.** Gaspard avait été créé par l'agent
+  d'actualité avec une description, mais sans image. Chaque scène dessinait donc un Gaspard différent. Le premier
+  dessiné (scène 4) devient son modèle : il est ajouté à sa fiche, et son portrait et sa fiche complète sont
+  générés à partir de lui. Sa tenue écrite (redingote rouge, panneau-sandwich) ne correspondait pas à cette image :
+  elle a été réécrite pour suivre l'image. Ses autres scènes ont été redessinées et il est maintenant le même
+  partout. À retenir : un personnage créé par l'agent doit recevoir une image avant toute fabrication.
+- **Regarder n'est pas changer.** Choisir « Arcane » dans la page Personnages pour voir les personnages faisait
+  passer toute la bibliothèque dans ce style, et donc les nouveaux épisodes aussi. Ce menu ne fait plus qu'afficher.
+  Le style de la série se change dans la page Série, avec un bouton et une confirmation.
+- **Essayer une voix** : dans la fiche, on tape une phrase, on choisit le ton, et la voix clonée la dit, comme dans
+  un épisode. Les 12 derniers essais restent à réécouter.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

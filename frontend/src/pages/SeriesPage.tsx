@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Series } from "../types";
+import SeriesStyle from "../components/SeriesStyle";
 
 const LISTS: { key: "satire" | "language" | "opening" | "ending"; label: string; help: string }[] = [
   { key: "opening", label: "Ouverture (les 3 premières secondes)", help: "Ce qui doit accrocher le spectateur." },
@@ -47,6 +48,7 @@ export default function SeriesPage() {
         découpage. Une règle par ligne. Les règles de cinéma (cadrage, caméra, durée des plans) sont propres au mode,
         les éléments cultes sont sur la fiche de chaque personnage.</p>
       {save.error && <p className="error">{save.error.message}</p>}
+      <SeriesStyle />
       <div className="card stack">
         <label className="field">Nom de la série
           <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>

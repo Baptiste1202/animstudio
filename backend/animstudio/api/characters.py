@@ -4,7 +4,9 @@ character in a series style (source images + style board -> final image)."""
 from __future__ import annotations
 
 import asyncio
+import json
 import subprocess
+from datetime import datetime
 from pathlib import PurePosixPath
 from uuid import uuid4
 
@@ -15,7 +17,7 @@ from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
-from animstudio.core.schemas import Voice, VoiceSample
+from animstudio.core.schemas import Voice, VoiceSample, voice_sample
 from animstudio.pipeline.character_sheet import VIEWS, build_prompt, pick_references
 from animstudio.production.voices import run_worker
 from animstudio.providers import specs
@@ -287,3 +289,65 @@ async def design_voice(slug: str, body: VoiceDesign, c: AppContext = Depends(ctx
     others = [s for s in char.voice.samples if s.emotions]          # the new one is the default sample
     voice = char.voice.model_copy(update={"samples": [sample, *others]})
     return _out(c, c.library.update(slug, {"voice": voice.model_dump()}))
+
+
+# --- trying a voice: a sentence said with the clone, as in an episode ---------------------------------------
+
+MAX_TRIES = 12
+
+
+def _tries_dir(c: AppContext, slug: str):
+    return c.storage.path(f"library/characters/{slug}/voice/essais")
+
+
+def _tries(c: AppContext, slug: str) -> list[dict]:
+    """The last tries, newest first: {audio, text, emotion, sample, at}."""
+    folder = _tries_dir(c, slug)
+    out = [json.loads(f.read_text("utf-8")) for f in folder.glob("*.json")] if folder.is_dir() else []
+    return sorted(out, key=lambda t: t["at"], reverse=True)
+
+
+@router.get("/{slug}/voice-tries")
+def voice_tries(slug: str, c: AppContext = Depends(ctx)):
+    c.library.get(slug)
+    return _tries(c, slug)
+
+
+class VoiceTry(BaseModel):
+    text: str
+    emotion: str = "neutral"
+
+
+@router.post("/{slug}/voice-tries")
+async def try_voice(slug: str, body: VoiceTry, c: AppContext = Depends(ctx)):
+    """The sentence said by Qwen3-TTS with the character's sample for that emotion (the same cloning as the
+    episodes' voices, one take, on the tower's GPU). The last MAX_TRIES are kept to listen again."""
+    if c.cfg.mock:
+        raise CatalogError("mode simulation : la voix serait dite par le vrai modèle de la tour")
+    char = c.library.get(slug)
+    sample = voice_sample(char.voice, body.emotion)
+    if sample is None:
+        raise CatalogError("ce personnage n'a pas encore de voix de référence")
+    if not body.text.strip():
+        raise CatalogError("écris la phrase à faire dire")
+    folder = _tries_dir(c, slug)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"essai_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:4]}"
+    free_comfyui(c.cfg.comfyui.url, need_gb=8, wait_s=60)
+    await unload_ollama(c.cfg.llm.ollama_url)
+    job = folder / f"{stem}_job.json"
+    try:
+        await asyncio.to_thread(run_worker, {"takes": [{"text": body.text.strip(), "sample": str(c.storage.path(sample.audio)),
+                                                        "sample_text": sample.text, "seed": 1,
+                                                        "out": str(folder / f"{stem}.wav")}]}, job)
+    except RuntimeError as e:
+        raise CatalogError(str(e)) from None
+    finally:
+        job.unlink(missing_ok=True)
+    info = {"audio": f"library/characters/{slug}/voice/essais/{stem}.wav", "text": body.text.strip(),
+            "emotion": body.emotion, "sample": sample.audio, "at": datetime.now().isoformat(timespec="seconds")}
+    (folder / f"{stem}.json").write_text(json.dumps(info, ensure_ascii=False), "utf-8")
+    for old in _tries(c, slug)[MAX_TRIES:]:            # the oldest go
+        c.storage.path(old["audio"]).unlink(missing_ok=True)
+        (folder / f"{PurePosixPath(old['audio']).stem}.json").unlink(missing_ok=True)
+    return _tries(c, slug)

@@ -69,3 +69,10 @@ def test_a_replaced_script_is_kept_and_can_come_back(client):
     assert p["script"] == "Un autre" and [v["text"] for v in p["script_history"]] == ["Le bon scénario"]
     p = client.patch(f"/api/projects/{pid}", json={"script": "Le bon scénario"}).json()
     assert p["script"] == "Le bon scénario" and [v["text"] for v in p["script_history"]] == ["Le bon scénario", "Un autre"]
+
+
+def test_voice_tries_are_refused_in_simulation_and_listed(client):
+    slug = client.post("/api/characters", json={"name": "Essai Voix"}).json()["slug"]
+    assert client.get(f"/api/characters/{slug}/voice-tries").json() == []
+    r = client.post(f"/api/characters/{slug}/voice-tries", json={"text": "Bonjour", "emotion": "happy"})
+    assert r.status_code >= 400 and "simulation" in r.text

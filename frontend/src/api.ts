@@ -9,6 +9,7 @@ import type {
   Place,
   PlaceView,
   Project,
+  VoiceTry,
   ProjectFile,
   SceneImageOptions,
   SceneImagePreview,
@@ -191,6 +192,9 @@ export const api = {
     request<Character>("DELETE", `/api/characters/${slug}/voice-samples/${index}`),
   designVoice: (slug: string, instruct: string, text: string) =>
     request<Character>("POST", `/api/characters/${slug}/voice-design`, { instruct, text }),
+  voiceTries: (slug: string) => request<VoiceTry[]>("GET", `/api/characters/${slug}/voice-tries`),
+  tryVoice: (slug: string, text: string, emotion: string) =>
+    request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-tries`, { text, emotion }),
   updateCharacter: (slug: string, changes: Record<string, unknown>) =>
     request<Character>("PUT", `/api/characters/${slug}`, changes),
   duplicateCharacter: (slug: string) => request<Character>("POST", `/api/characters/${slug}/duplicate`, {}),
