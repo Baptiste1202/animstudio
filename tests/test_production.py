@@ -90,4 +90,5 @@ def test_a_candidate_voice_is_kept_only_when_adopted(client, context):
     assert client.get(f"/api/characters/{slug}").json()["voice"]["samples"] == []       # listened to, not kept yet
     c = client.post(f"/api/characters/{slug}/voice-tries/inventee_1/adopt").json()
     assert [s["text"] for s in c["voice"]["samples"]] == ["Salut"] and not c["voice"]["samples"][0]["emotions"]
+    assert [t["kept"] for t in client.get(f"/api/characters/{slug}/voice-tries").json()] == [True]   # shown as kept
     assert client.delete(f"/api/characters/{slug}/voice-tries/inventee_1").json() == []

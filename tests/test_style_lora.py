@@ -56,3 +56,13 @@ def test_plate_redrawn_in_another_style(client):
     view = p["views"][0]
     assert view["plates"] == {"realiste_1789": "img_01.png", "peinture_arcane": "img_02.png"} and len(p["images"]) == 2
     assert client.post("/api/places/boulangerie/views/nope/plate", json={"style_id": "peinture_arcane"}).status_code == 400
+
+
+def test_main_image_chosen_in_another_style(client):
+    slug = client.post("/api/characters", json={"name": "Peint"}).json()["slug"]
+    files = [("files", (f"{n}.png", _png(), "image/png")) for n in "ab"]
+    c = client.post(f"/api/characters/{slug}/images?role=final&style=realiste_1789", files=files).json()
+    names = c["style_images"]["realiste_1789"]
+    assert len(names) == 2 and c["reference_images"] == []          # kept aside for that style's episodes
+    c = client.put(f"/api/characters/{slug}/images/{names[1]}/first").json()
+    assert c["style_images"]["realiste_1789"] == [names[1], names[0]]

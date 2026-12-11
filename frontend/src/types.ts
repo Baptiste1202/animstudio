@@ -31,6 +31,7 @@ export interface VoiceTry {
   at: string;
   label?: string;     // a candidate voice: what it is (invented, other reference…)
   adopt?: { audio: string; text: string; source: string };   // a candidate: what becomes the sample if kept
+  kept?: boolean;             // the candidate kept: the character's voice now
 }
 
 export interface Character {

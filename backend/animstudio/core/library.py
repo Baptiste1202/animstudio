@@ -166,11 +166,16 @@ class CharacterLibrary:
         raise CharacterNotFound(f"image introuvable pour {slug} : {name}")
 
     def make_first(self, slug: str, name: str) -> Character:
-        """The main final image (sent first, it fixes the face): put it at the head of the list."""
+        """The main final image (sent first, it fixes the face): put it at the head of its list, the active
+        style's or the one of the style it is kept aside for."""
         char = self.get(slug)
-        if name not in char.reference_images:
-            raise CharacterNotFound(f"image introuvable pour {slug} : {name}")
-        return self.update(slug, {"reference_images": [name] + [n for n in char.reference_images if n != name]})
+        if name in char.reference_images:
+            return self.update(slug, {"reference_images": [name] + [n for n in char.reference_images if n != name]})
+        for style, names in char.style_images.items():
+            if name in names:
+                return self.update(slug, {"style_images": {**char.style_images,
+                                                           style: [name] + [n for n in names if n != name]}})
+        raise CharacterNotFound(f"image introuvable pour {slug} : {name}")
 
     def image_key(self, slug: str, name: str) -> str:
         return f"{LIBRARY}/{check_key(slug)}/images/{check_key(name)}"

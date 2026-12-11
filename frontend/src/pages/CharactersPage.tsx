@@ -178,15 +178,18 @@ function ImageStrip({ title, help, names, urls, onRemove, onFirst }: {
 
 function CharacterCard({ character: c, view, onChanged }: { character: Character; view: string; onChanged: () => void }) {
   const [open, setOpen] = useState(false);
+  const other = view && view !== c.style;          // looking at another style than the series'
+  const names = other ? c.style_images[view] ?? [] : c.reference_images;
+  const thumb = other ? (names[0] && `/media/library/characters/${c.slug}/images/${names[0]}`) : c.image_urls[0];
   if (!open) {
     return (
       <button className="card row character-fold" onClick={() => setOpen(true)} title="Déplier la fiche">
         <span aria-hidden>▸</span>
-        {c.image_urls[0] && <img src={preview(c.image_urls[0], 80)} alt="" style={{ height: 40, borderRadius: 4 }} />}
+        {thumb && <img src={preview(thumb, 80)} alt="" style={{ height: 40, borderRadius: 4 }} />}
         <strong>{c.name}</strong>
         <span className="spacer" />
         {!(c.voice.samples ?? []).length && <span className="badge badge-warn">sans voix</span>}
-        {!c.reference_images.length && <span className="badge badge-warn">sans image</span>}
+        {!names.length && <span className="badge badge-warn">sans image{other ? " dans ce style" : ""}</span>}
       </button>
     );
   }
@@ -231,10 +234,13 @@ function CharacterSheet({ character: c, view, onChanged, onFold }: {
           {upload.isPending && <span className="muted">Envoi…</span>}
         </div>
       )}
-      {view && view !== c.style && <StyleImages character={c} style={view} />}
-      <ImageStrip title={ROLE_HELP.final.title} help="utilisées dans les scènes" names={c.reference_images}
-                  urls={c.image_urls} onRemove={(n) => removeImg.mutate(n)}
-                  onFirst={c.reference_images.length > 1 ? (n) => first.mutate(n) : undefined} />
+      {view && view !== c.style ? (
+        <StyleImages character={c} style={view} onRemove={(n) => removeImg.mutate(n)} onFirst={(n) => first.mutate(n)} />
+      ) : (
+        <ImageStrip title={ROLE_HELP.final.title} help="utilisées dans les scènes" names={c.reference_images}
+                    urls={c.image_urls} onRemove={(n) => removeImg.mutate(n)}
+                    onFirst={c.reference_images.length > 1 ? (n) => first.mutate(n) : undefined} />
+      )}
       <ImageStrip title={ROLE_HELP.source.title} help="servent seulement à générer les images finales"
                   names={c.source_images} urls={c.source_urls} onRemove={(n) => removeImg.mutate(n)} />
       {!hasImages && <p className="muted">Aucune image.</p>}
@@ -375,26 +381,23 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
 
 // The character's final images in a style other than the series one: shown only (they are used again if the
 // series switches to that style).
-function StyleImages({ character: c, style }: { character: Character; style: string }) {
+function StyleImages({ character: c, style, onRemove, onFirst }: {
+  character: Character; style: string; onRemove: (name: string) => void; onFirst: (name: string) => void;
+}) {
   const qc = useQueryClient();
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
   const name = styles.data?.find((s) => s.id === style)?.name ?? style;
   const names = c.style_images[style] ?? [];
+  const urls = names.map((n) => `/media/library/characters/${c.slug}/images/${n}`);
   // an image already drawn in this style, kept for the projects of this style (the series style is not changed)
   const add = useMutation({ mutationFn: (files: FileList) => api.uploadImages(c.slug, files, "final", style),
                             onSuccess: () => qc.invalidateQueries({ queryKey: ["characters"] }) });
   return (
     <div className="stack" style={{ gap: 6 }}>
-      <div><strong>En « {name} »</strong> <span className="muted">— pour les épisodes de ce style</span></div>
       {names.length ? (
-        <div className="strip">
-          {names.map((n) => {
-            const url = `/media/library/characters/${c.slug}/images/${n}`;
-            return <div key={n} className="strip-item"><a href={url} target="_blank" rel="noreferrer">
-              <img src={preview(url)} alt={n} /></a></div>;
-          })}
-        </div>
-      ) : <p className="muted">Pas encore d'image en « {name} ».</p>}
+        <ImageStrip title={`${ROLE_HELP.final.title} en « ${name} »`} help="utilisées dans les épisodes de ce style"
+                    names={names} urls={urls} onRemove={onRemove} onFirst={names.length > 1 ? onFirst : undefined} />
+      ) : <p className="muted">Pas encore d'image finale en « {name} ».</p>}
       <label className="muted" style={{ fontSize: 13 }}>Ajouter une image déjà en « {name} » :{" "}
         <input type="file" accept="image/*" multiple disabled={add.isPending}
                onChange={(e) => e.target.files?.length && add.mutate(e.target.files)} /></label>
@@ -402,3 +405,4 @@ function StyleImages({ character: c, style }: { character: Character; style: str
     </div>
   );
 }
+

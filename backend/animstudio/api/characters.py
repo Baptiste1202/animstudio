@@ -439,6 +439,11 @@ def _adopt(c: AppContext, slug: str, stem: str):
     sample = VoiceSample(audio=key, text=adopt["text"], source=adopt.get("source", info.get("label", "")))
     others = [s for s in char.voice.samples if s.emotions]
     voice = char.voice.model_copy(update={"samples": [sample, *others]})
+    for t in _tries(c, slug):                          # the app shows which candidate is the voice now
+        if t.get("adopt"):
+            stem_t = PurePosixPath(t["audio"]).stem
+            t["kept"] = stem_t == stem
+            (_tries_dir(c, slug) / f"{stem_t}.json").write_text(json.dumps(t, ensure_ascii=False), "utf-8")
     return c.library.update(slug, {"voice": voice.model_dump()})
 
 

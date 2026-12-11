@@ -550,7 +550,8 @@ def breakdown_task(ctx: StoryContext) -> str:
     return f"""## Ta tâche : découpage en scènes (étape 4)
 Écris le film complet, scène par scène, dans l'ordre.
 - La scène 1 est l'accroche choisie ({hlo:g} à {hhi:g} s). Les autres durent de {lo:g} à {hi:g} s.
-- Durée totale : au moins {target} s, au plus {math.ceil(target * 1.25)} s.
+- Durée totale : au moins {target} s. Plus long si les dialogues le demandent : la qualité des répliques passe
+  avant la durée. Ne raccourcis jamais une réplique pour tenir un temps : allonge la scène, ou coupe en deux plans.
 - Chaque personnage du casting ({cast}) apparaît dans au moins une scène, avec un rôle qui sert
   l'histoire, même si le pseudo-scénario ne le nomme pas. Un personnage hors casting peut apparaître
   en figurant décrit dans le prompt, mais pas dans `characters`.
@@ -692,8 +693,6 @@ def check_breakdown(ctx: StoryContext):
         total = sum(s.duration_s for s in b.scenes)
         if total < target:
             problems.append(f"durée totale {total:g} s, il faut au moins {target} s")
-        if total > target * 1.25 + 0.01:
-            problems.append(f"durée totale {total:g} s, {math.ceil(target * 1.25)} s au plus")
         seen: set[str] = set()
         names = {m.slug: c.name for m, c in ctx.cast}
         for s in b.scenes:
@@ -741,7 +740,8 @@ def check_breakdown(ctx: StoryContext):
             words = sum(word_count(d.line) for d in s.dialogues)
             if words > WORDS_PER_SECOND * s.duration_s + 1:
                 problems.append(f"scène {i} : {words} mots pour {s.duration_s:g} s, "
-                                f"{int(WORDS_PER_SECOND * s.duration_s)} au plus")
+                                f"{int(WORDS_PER_SECOND * s.duration_s)} au plus : allonge la scène (jusqu'à "
+                                f"{hi:g} s) ou coupe-la en deux plans, sans retirer de mots aux répliques")
             if s.continues_previous:
                 prev = b.scenes[i - 2] if i > 1 else None
                 if prev is None:

@@ -23,7 +23,8 @@ export default function VoiceSamples({ character: c }: { character: Character })
   const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line),
                                onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
   const stemOf = (audio: string) => audio.split("/").pop()!.replace(/\.wav$/, "");
-  const adopt = useMutation({ mutationFn: (audio: string) => api.adoptVoice(c.slug, stemOf(audio)), onSuccess: done });
+  const adopt = useMutation({ mutationFn: (audio: string) => api.adoptVoice(c.slug, stemOf(audio)),
+                              onSuccess: () => { done(); qc.invalidateQueries({ queryKey: ["voice-tries", c.slug] }); } });
   const drop = useMutation({ mutationFn: (audio: string) => api.removeVoiceTry(c.slug, stemOf(audio)),
                              onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
   const samples = c.voice.samples ?? [];
@@ -60,9 +61,11 @@ export default function VoiceSamples({ character: c }: { character: Character })
             <div key={t.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
               <audio controls src={`/media/${t.audio}`} style={{ height: 32 }} />
               <span style={{ flex: 1, minWidth: 220 }}>{t.label ?? "Candidate"} <span className="muted">« {t.text} »</span></span>
-              {t.adopt && <button disabled={adopt.isPending}
-                onClick={() => confirm("Garder cette voix pour les répliques de " + c.name + " ?") && adopt.mutate(t.audio)}>
-                Garder cette voix</button>}
+              {t.adopt && (t.kept
+                ? <span className="badge badge-ok" title="Les répliques de ce personnage sont dites avec cette voix">✓ voix actuelle</span>
+                : <button disabled={adopt.isPending}
+                    onClick={() => confirm("Garder cette voix pour les répliques de " + c.name + " ?") && adopt.mutate(t.audio)}>
+                    {adopt.isPending && adopt.variables === t.audio ? "…" : "Garder cette voix"}</button>)}
               <button className="link" title="Retirer" onClick={() => drop.mutate(t.audio)}>×</button>
             </div>
           ))}
