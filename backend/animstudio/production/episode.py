@@ -126,6 +126,9 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
 
 
 LIPS_TIE = 0.02     # LTX's own mouth kept unless LatentSync's follows the voice better by more than this
+# Painted styles: LatentSync redraws the mouth at low resolution, which shows against the painted texture (author,
+# 11 Dec 2026, ep 7 scene 2: 0.61 LTX / 0.70 LatentSync, "les lèvres font basse résolution"): it must win clearly.
+LIPS_TIE_PAINTED = 0.15
 
 
 def _lora(spec: str) -> tuple[str, float] | None:
@@ -229,7 +232,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
             # it is sharper (11 Dec 2026: better on Marine Le Pen without a LoRA, worse on Léna with hers)
             own, redrawn = clip_check.lip_sync(c.storage, raw, padded), clip_check.lip_sync(c.storage, out, padded)
             lips_note = f"lèvres LTX {own:.2f} / LatentSync {redrawn:.2f}"
-            if own >= redrawn - LIPS_TIE:
+            tie = LIPS_TIE if getattr(_style(c, project), "live_action", False) else LIPS_TIE_PAINTED
+            if own >= redrawn - tie:
                 synced = []
                 lips_note += " : celles de LTX"
             print(f"scene {order}: {lips_note}", flush=True)
