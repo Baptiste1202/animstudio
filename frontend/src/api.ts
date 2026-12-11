@@ -189,6 +189,14 @@ export const api = {
     form.append("source", source);
     return request<Character>("POST", `/api/characters/${slug}/voice-samples`, form);
   },
+  proposeVoice: (slug: string, file: File, text: string, source: string, say: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("text", text);
+    form.append("source", source);
+    form.append("say", say);
+    return request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-candidates`, form);
+  },
   removeVoiceSample: (slug: string, index: number) =>
     request<Character>("DELETE", `/api/characters/${slug}/voice-samples/${index}`),
   designVoice: (slug: string, instruct: string, text: string) =>
@@ -206,8 +214,9 @@ export const api = {
     request<Character>("PUT", `/api/characters/${slug}`, changes),
   duplicateCharacter: (slug: string) => request<Character>("POST", `/api/characters/${slug}/duplicate`, {}),
   deleteCharacter: (slug: string) => request<unknown>("DELETE", `/api/characters/${slug}`),
-  uploadImages: (slug: string, files: FileList | File[], role: ImageRole = "final") =>
-    request<Character>("POST", `/api/characters/${slug}/images?role=${role}`, toForm(files)),
+  uploadImages: (slug: string, files: FileList | File[], role: ImageRole = "final", style?: string) =>
+    request<Character>("POST", `/api/characters/${slug}/images?role=${role}${style ? `&style=${style}` : ""}`,
+                       toForm(files)),
   sheetViews: () => request<SheetViews>("GET", "/api/characters/sheet-views"),
   stylize: (slug: string, body: { style_id: string; view: string; provider_id: string; quality: string;
                                   confirmed?: boolean }) =>
@@ -223,6 +232,8 @@ export const api = {
   updatePlace: (slug: string, changes: Record<string, unknown>) => request<Place>("PUT", `/api/places/${slug}`, changes),
   deletePlace: (slug: string) => request<unknown>("DELETE", `/api/places/${slug}`),
   uploadPlaceImages: (slug: string, files: File[]) => request<Place>("POST", `/api/places/${slug}/images`, toForm(files)),
+  drawPlate: (slug: string, viewId: string, style_id: string) =>
+    request<Place>("POST", `/api/places/${slug}/views/${viewId}/plate`, { style_id }),
   setPlaceViews: (slug: string, views: PlaceView[]) => request<Place>("PUT", `/api/places/${slug}/views`, views),
   deletePlaceImage: (slug: string, name: string) => request<Place>("DELETE", `/api/places/${slug}/images/${name}`),
 

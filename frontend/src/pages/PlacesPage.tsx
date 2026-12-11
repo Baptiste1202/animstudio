@@ -130,6 +130,10 @@ function ViewsEditor({ place: p, onChanged }: { place: Place; onChanged: () => v
   useEffect(() => setViews(p.views), [p.views]);
   const dirty = JSON.stringify(views) !== JSON.stringify(p.views);
   const save = useMutation({ mutationFn: () => api.setPlaceViews(p.slug, views), onSuccess: onChanged });
+  // the axis's plate redrawn in this style from its plate in another one (same room, same framing)
+  const draw = useMutation({ mutationFn: (viewId: string) => api.drawPlate(p.slug, viewId, style), onSuccess: onChanged });
+  const styleName = styles.data?.find((st) => st.id === style)?.name ?? style;
+  const url = (name: string) => p.image_urls[p.images.indexOf(name)];
   const setV = (i: number, ch: Partial<PlaceView>) => setViews(views.map((v, j) => (j === i ? { ...v, ...ch } : v)));
   const setPlate = (i: number, image: string) => {
     const plates = { ...views[i].plates };
@@ -153,10 +157,16 @@ function ViewsEditor({ place: p, onChanged }: { place: Place; onChanged: () => v
           <input value={v.name} placeholder="Nom (ex. Face au four)" onChange={(e) => setV(i, { name: e.target.value })} />
           <input value={v.description} placeholder="Ce que voit la caméra (anglais)" style={{ flex: 1 }}
                  onChange={(e) => setV(i, { description: e.target.value })} />
+          {v.plates[style] && <a href={url(v.plates[style])} target="_blank" rel="noreferrer">
+            <img src={preview(url(v.plates[style]))} alt="" style={{ height: 40, borderRadius: 4 }} /></a>}
           <select value={v.plates[style] ?? ""} onChange={(e) => setPlate(i, e.target.value)}>
             <option value="">pas de plateau</option>
             {p.images.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
+          {!v.plates[style] && v.id && !dirty && Object.keys(v.plates).length > 0 && (
+            <button disabled={draw.isPending} title="Même pièce, même cadrage, redessinée dans ce style (quelques minutes)"
+                    onClick={() => draw.mutate(v.id)}>
+              {draw.isPending && draw.variables === v.id ? "Dessin…" : `Dessiner en ${styleName}`}</button>)}
           <button className="danger" onClick={() => setViews(views.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
@@ -166,6 +176,7 @@ function ViewsEditor({ place: p, onChanged }: { place: Place; onChanged: () => v
         <button className="primary" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>Enregistrer les axes</button>
       </div>
       {save.error && <p className="error">{save.error.message}</p>}
+      {draw.error && <p className="error">{draw.error.message}</p>}
     </div>
   );
 }

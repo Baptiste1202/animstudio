@@ -147,16 +147,18 @@ def delete_character(slug: str, c: AppContext = Depends(ctx)):
 
 @router.post("/{slug}/images")
 async def upload_images(slug: str, files: list[UploadFile] = File(...),
-                        role: str = Query("final", pattern="^(final|source)$"), c: AppContext = Depends(ctx)):
-    """role=final: images already in the series style (used as is in scenes);
-    role=source: photos or other styles, only used to generate final images."""
+                        role: str = Query("final", pattern="^(final|source)$"), style: str | None = Query(None),
+                        c: AppContext = Depends(ctx)):
+    """role=final: images already in the series style (used as is in scenes), or in `style` (kept aside for the
+    projects of that style when it is not the series style); role=source: photos or other styles, only used to
+    generate final images."""
     batch = []
     for f in files:
         data = await f.read()
         if len(data) > MAX_UPLOAD_MB * 1_000_000:
             raise ValueError(f"{f.filename} dépasse {MAX_UPLOAD_MB} Mo")
         batch.append((f.filename or "image.png", data))
-    return _out(c, c.library.add_images(slug, batch, role))
+    return _out(c, c.library.add_images(slug, batch, role, style=style))
 
 
 @router.put("/{slug}/images/{name}/first")
@@ -259,6 +261,47 @@ def remove_voice_sample(slug: str, index: int, c: AppContext = Depends(ctx)):
     return _out(c, c.library.update(slug, {"voice": {**char.voice.model_dump(), "samples": [s.model_dump() for s in samples]}}))
 
 
+@router.post("/{slug}/voice-candidates")
+async def propose_voice(slug: str, file: UploadFile = File(...), text: str = Form(...), source: str = Form(""),
+                        say: str = Form(...), c: AppContext = Depends(ctx)):
+    """A recording proposed as the character's voice without replacing it: the clone says `say` with it, and
+    both wait among the tries as a candidate (listen, then "Garder cette voix" makes it the default sample)."""
+    if c.cfg.mock:
+        raise CatalogError("mode simulation : la voix serait dite par le vrai modèle de la tour")
+    c.library.get(slug)
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_MB * 1_000_000:
+        raise CatalogError(f"{file.filename} dépasse {MAX_UPLOAD_MB} Mo")
+    if not text.strip() or not say.strip():
+        raise CatalogError("écris les mots exacts de l'extrait et la phrase à lui faire dire")
+    folder = _tries_dir(c, slug)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"extrait_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:4]}"
+    raw, ref = folder / f"{stem}.upload", folder / f"{stem}_ref.wav"
+    raw.write_bytes(data)
+    try:                                            # same level as the episodes' samples: mono 24 kHz, -20 LUFS
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-vn", "-ac", "1", "-ar", "24000",
+                        "-af", "loudnorm=I=-20:TP=-2", str(ref)], check=True, capture_output=True)
+    except subprocess.CalledProcessError as e:
+        raise CatalogError(f"fichier audio illisible : {e.stderr.decode()[-200:]}") from None
+    finally:
+        raw.unlink(missing_ok=True)
+    job = {"takes": [{"text": say.strip(), "sample": str(ref), "sample_text": text.strip(), "seed": 1,
+                      "out": str(folder / f"{stem}.wav")}]}
+    try:
+        await _run_voices(c, job, folder / f"{stem}_job.json")
+    except CatalogError:
+        ref.unlink(missing_ok=True)
+        raise
+    base = f"library/characters/{slug}/voice/essais"
+    _save_try(c, slug, stem, {"audio": f"{base}/{stem}.wav", "text": say.strip(), "emotion": "",
+                              "sample": f"{base}/{stem}_ref.wav",
+                              "label": f"Extrait : {source.strip() or file.filename}",
+                              "adopt": {"audio": f"{base}/{stem}_ref.wav", "text": text.strip(),
+                                        "source": source.strip() or (file.filename or "")}})
+    return _tries(c, slug)
+
+
 class VoiceDesign(BaseModel):
     instruct: str                   # the voice, described (English works best): "nasal, high-energy male voice…"
     text: str                       # what the invented voice says: it becomes the sample's words
@@ -303,7 +346,8 @@ def _tries_dir(c: AppContext, slug: str):
 def _tries(c: AppContext, slug: str) -> list[dict]:
     """The last tries, newest first: {audio, text, emotion, sample, at}."""
     folder = _tries_dir(c, slug)
-    out = [json.loads(f.read_text("utf-8")) for f in folder.glob("*.json")] if folder.is_dir() else []
+    files = [f for f in folder.glob("*.json") if not f.name.endswith("_job.json")] if folder.is_dir() else []
+    out = [t for t in (json.loads(f.read_text("utf-8")) for f in files) if "at" in t]   # not a running try
     return sorted(out, key=lambda t: t["at"], reverse=True)
 
 

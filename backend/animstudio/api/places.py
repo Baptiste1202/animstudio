@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+from pathlib import PurePosixPath
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends, File, UploadFile
+from PIL import Image
 from pydantic import BaseModel
 
 from animstudio.api.characters import MAX_UPLOAD_MB
 from animstudio.api.deps import ctx
+from animstudio.api.scene_images import FINAL_MODEL
 from animstudio.context import AppContext
+from animstudio.core import gpu_queue
+from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.schemas import PlaceView
+from animstudio.providers.registry import ProviderRegistry
 
 router = APIRouter(prefix="/api/places", tags=["places"])
 
@@ -67,3 +75,52 @@ def set_views(slug: str, views: list[PlaceView], c: AppContext = Depends(ctx)):
 @router.delete("/{slug}/images/{name}")
 def delete_image(slug: str, name: str, c: AppContext = Depends(ctx)):
     return _out(c, c.places.remove_image(slug, name))
+
+
+PLATE_STYLE_REFS = 4             # style board images sent with the plate to redraw: the look, never their content
+
+
+class PlateDraw(BaseModel):
+    style_id: str
+    source_style: str | None = None      # the plate redrawn (default: the first style this axis has a plate in)
+
+
+def plate_prompt(view: PlaceView, style, n_style: int) -> str:
+    look = (f" Images 2 to {n_style + 1} only show the drawing style to match: take nothing else from them, "
+            "no person, no object, no furniture.") if n_style else ""
+    return (f"Image 1 is an empty room seen from a fixed camera position ({view.description}). Redraw exactly "
+            "the same empty room: the same layout, walls, openings, furniture and objects at the same places, the "
+            "same camera position, height, angle and lens, the same time of day and light sources." + look +
+            " Nobody in the room: no people, no characters, no animals. No text, no watermark. "
+            f"{style.image_suffix}.")
+
+
+@router.post("/{slug}/views/{view_id}/plate")
+async def draw_plate(slug: str, view_id: str, body: PlateDraw, c: AppContext = Depends(ctx)):
+    """This camera axis's plate in another style, redrawn from its plate in a style it has (same room, same
+    framing), with the style's board for the look. The new image becomes the axis's plate for that style."""
+    place = c.places.get(slug)
+    view = next((v for v in place.views if v.id == view_id), None)
+    if view is None:
+        raise CatalogError(f"axe inconnu : {view_id}")
+    style = next((s for s in load_styles(c.root) if s.id == body.style_id), None)
+    if style is None:
+        raise CatalogError(f"style inconnu : {body.style_id}")
+    source = body.source_style or next((s for s in view.plates if s != style.id), None)
+    if not source or source not in view.plates:
+        raise CatalogError("cet axe n'a de plateau dans aucun autre style : ajoute d'abord une image de la pièce vide")
+    src_key = c.places.image_key(slug, view.plates[source])
+    width, height = Image.open(c.storage.path(src_key)).size
+    style_refs = c.boards.keys(style.id)[:PLATE_STYLE_REFS]
+    provider = c.providers.get("image", FINAL_MODEL)
+    async with gpu_queue.gpu_job_async(f"Plateau {place.name} · {view.name} · {style.name}"):
+        res = await provider.generate(plate_prompt(view, style, len(style_refs)), f"tmp/plates/{uuid4().hex}.png",
+                                      references=[src_key, *style_refs], size=(width, height),
+                                      negative_prompt=style.negative, style=style.id)
+    ProviderRegistry.record(c.costs, res, "image:place_plate", note=f"{place.name} · {view.name} · {style.id}")
+    data = c.storage.read_bytes(res.key)
+    c.storage.delete(res.key)
+    place = c.places.add_images(slug, [(f"plate{PurePosixPath(res.key).suffix}", data)])
+    views = [v.model_copy(update={"plates": {**v.plates, style.id: place.images[-1]}}) if v.id == view_id else v
+             for v in place.views]
+    return _out(c, c.places.set_views(slug, views))

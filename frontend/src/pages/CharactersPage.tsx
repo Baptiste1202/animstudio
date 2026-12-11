@@ -376,20 +376,29 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
 // The character's final images in a style other than the series one: shown only (they are used again if the
 // series switches to that style).
 function StyleImages({ character: c, style }: { character: Character; style: string }) {
+  const qc = useQueryClient();
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
   const name = styles.data?.find((s) => s.id === style)?.name ?? style;
   const names = c.style_images[style] ?? [];
-  if (!names.length) return <p className="muted">Pas encore d'image en « {name} ».</p>;
+  // an image already drawn in this style, kept for the projects of this style (the series style is not changed)
+  const add = useMutation({ mutationFn: (files: FileList) => api.uploadImages(c.slug, files, "final", style),
+                            onSuccess: () => qc.invalidateQueries({ queryKey: ["characters"] }) });
   return (
     <div className="stack" style={{ gap: 6 }}>
-      <div><strong>En « {name} »</strong> <span className="muted">— affichage seulement</span></div>
-      <div className="strip">
-        {names.map((n) => {
-          const url = `/media/library/characters/${c.slug}/images/${n}`;
-          return <div key={n} className="strip-item"><a href={url} target="_blank" rel="noreferrer">
-            <img src={preview(url)} alt={n} /></a></div>;
-        })}
-      </div>
+      <div><strong>En « {name} »</strong> <span className="muted">— pour les épisodes de ce style</span></div>
+      {names.length ? (
+        <div className="strip">
+          {names.map((n) => {
+            const url = `/media/library/characters/${c.slug}/images/${n}`;
+            return <div key={n} className="strip-item"><a href={url} target="_blank" rel="noreferrer">
+              <img src={preview(url)} alt={n} /></a></div>;
+          })}
+        </div>
+      ) : <p className="muted">Pas encore d'image en « {name} ».</p>}
+      <label className="muted" style={{ fontSize: 13 }}>Ajouter une image déjà en « {name} » :{" "}
+        <input type="file" accept="image/*" multiple disabled={add.isPending}
+               onChange={(e) => e.target.files?.length && add.mutate(e.target.files)} /></label>
+      {add.error && <p className="error">{add.error.message}</p>}
     </div>
   );
 }

@@ -16,6 +16,9 @@ export default function VoiceSamples({ character: c }: { character: Character })
   const [instruct, setInstruct] = useState(c.voice.notes);
   const [line, setLine] = useState("");
   const add = useMutation({ mutationFn: () => api.addVoiceSample(c.slug, file!, text, emotions, source), onSuccess: done });
+  const [say, setSay] = useState("");
+  const propose = useMutation({ mutationFn: () => api.proposeVoice(c.slug, file!, text, source, say),
+                                onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
   const remove = useMutation({ mutationFn: (i: number) => api.removeVoiceSample(c.slug, i), onSuccess: done });
   const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line),
                                onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
@@ -100,6 +103,10 @@ export default function VoiceSamples({ character: c }: { character: Character })
           <input placeholder="Source (vidéo, date)" value={source} onChange={(e) => setSource(e.target.value)} />
           <button disabled={!file || !text.trim() || add.isPending} onClick={() => add.mutate()}>
             {add.isPending ? "Envoi…" : "Ajouter l'extrait"}</button>
+          <span className="muted">Ou, sans rien changer : l'extrait devient une voix à écouter, qui dit cette phrase.</span>
+          <input placeholder="Phrase à lui faire dire" value={say} onChange={(e) => setSay(e.target.value)} />
+          <button disabled={!file || !text.trim() || !say.trim() || propose.isPending} onClick={() => propose.mutate()}>
+            {propose.isPending ? "La voix parle… (une à quelques minutes)" : "Proposer à l'écoute"}</button>
         </div>
       </details>
       <details>
@@ -112,7 +119,7 @@ export default function VoiceSamples({ character: c }: { character: Character })
             {design.isPending ? "Invention de la voix… (une à quelques minutes)" : "Proposer une voix à écouter"}</button>
         </div>
       </details>
-      {[add, remove, design, adopt, drop].map((m, i) => m.error && <p key={i} className="error">{m.error.message}</p>)}
+      {[add, propose, remove, design, adopt, drop].map((m, i) => m.error && <p key={i} className="error">{m.error.message}</p>)}
     </div>
   );
 }
