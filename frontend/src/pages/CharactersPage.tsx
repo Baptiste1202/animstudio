@@ -47,8 +47,9 @@ export default function CharactersPage() {
     <div className="stack">
       <h1>Personnages</h1>
       <StyleView view={view} setView={setView} />
-      <form className="card stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) create.mutate(); }}>
-        <h3>Nouveau personnage</h3>
+      <details className="card">
+      <summary><strong>Nouveau personnage</strong></summary>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (form.name.trim()) create.mutate(); }}>
         <div className="form-grid">
           <Field form={form} setForm={setForm} k="name" label="Nom" />
           <Field form={form} setForm={setForm} k="description" label="Description visuelle (facultatif)" />
@@ -69,6 +70,7 @@ export default function CharactersPage() {
         </div>
         {create.error && <p className="error">{create.error.message}</p>}
       </form>
+      </details>
       {chars.data?.length === 0 && <p className="muted">La bibliothèque est vide.</p>}
       <div className="stack">
         {chars.data?.map((c) => <CharacterCard key={c.slug} character={c} view={view} onChanged={refresh} />)}
@@ -175,6 +177,25 @@ function ImageStrip({ title, help, names, urls, onRemove, onFirst }: {
 }
 
 function CharacterCard({ character: c, view, onChanged }: { character: Character; view: string; onChanged: () => void }) {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button className="card row character-fold" onClick={() => setOpen(true)} title="Déplier la fiche">
+        <span aria-hidden>▸</span>
+        {c.image_urls[0] && <img src={preview(c.image_urls[0], 80)} alt="" style={{ height: 40, borderRadius: 4 }} />}
+        <strong>{c.name}</strong>
+        <span className="spacer" />
+        {!(c.voice.samples ?? []).length && <span className="badge badge-warn">sans voix</span>}
+        {!c.reference_images.length && <span className="badge badge-warn">sans image</span>}
+      </button>
+    );
+  }
+  return <CharacterSheet character={c} view={view} onChanged={onChanged} onFold={() => setOpen(false)} />;
+}
+
+function CharacterSheet({ character: c, view, onChanged, onFold }: {
+  character: Character; view: string; onChanged: () => void; onFold: () => void;
+}) {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [role, setRole] = useState<ImageRole>("final");
@@ -192,7 +213,8 @@ function CharacterCard({ character: c, view, onChanged }: { character: Character
   return (
     <div className="card stack">
       <div className="row">
-        <h3 style={{ margin: 0 }}>{c.name}</h3>
+        <button className="link" onClick={onFold} title="Replier la fiche">▾</button>
+        <h3 style={{ margin: 0, cursor: "pointer" }} onClick={onFold}>{c.name}</h3>
         <span className="badge badge-muted">v{c.version}</span>
         <span className="spacer" />
         <button onClick={() => setAdding(!adding)}>{adding ? "Fermer" : "Ajouter des images"}</button>
@@ -226,6 +248,7 @@ function CharacterCard({ character: c, view, onChanged }: { character: Character
             {c.voice.notes ? ` · ${c.voice.notes}` : ""}</p>
         </div>
       )}
+      <div className="panel"><VoiceSamples character={c} /></div>
       {error && <p className="error">{error.message}</p>}
     </div>
   );
@@ -346,7 +369,6 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
         <button className="primary" disabled={save.isPending} onClick={() => save.mutate()}>Enregistrer (nouvelle version)</button>
         {save.error && <span className="error">{save.error.message}</span>}
       </div>
-      <VoiceSamples character={c} />
     </div>
   );
 }

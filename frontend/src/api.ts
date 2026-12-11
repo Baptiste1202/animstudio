@@ -191,7 +191,11 @@ export const api = {
   removeVoiceSample: (slug: string, index: number) =>
     request<Character>("DELETE", `/api/characters/${slug}/voice-samples/${index}`),
   designVoice: (slug: string, instruct: string, text: string) =>
-    request<Character>("POST", `/api/characters/${slug}/voice-design`, { instruct, text }),
+    request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-design`, { instruct, text }),
+  adoptVoice: (slug: string, stem: string) =>
+    request<Character>("POST", `/api/characters/${slug}/voice-tries/${stem}/adopt`),
+  removeVoiceTry: (slug: string, stem: string) =>
+    request<VoiceTry[]>("DELETE", `/api/characters/${slug}/voice-tries/${stem}`),
   voiceTries: (slug: string) => request<VoiceTry[]>("GET", `/api/characters/${slug}/voice-tries`),
   tryVoice: (slug: string, text: string, emotion: string) =>
     request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-tries`, { text, emotion }),

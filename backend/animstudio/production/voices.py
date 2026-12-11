@@ -97,3 +97,24 @@ def pick_takes(work: Path, lines: list[dict]) -> dict[str, str]:
         print(f"{x['id']} : {name} ({score:.2f}) « {h} »", flush=True)
     (voix / "choix.json").write_text(json.dumps(pick, indent=1, ensure_ascii=False), encoding="utf-8")
     return pick
+
+
+def _alive(pid: int) -> bool:
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().split(") ", 1)[1][0] != "Z"      # a zombie has finished
+    except (OSError, IndexError):
+        return False
+
+
+def production_running(output_dir: Path) -> bool:
+    """An episode production is running (it holds the GPU for hours): the app's voice tries then go to the
+    processor instead of unloading the production's models."""
+    for status in (output_dir / "episodes").glob("*/production.json"):
+        try:
+            data = json.loads(status.read_text())
+        except (OSError, ValueError):
+            continue
+        if data.get("state") == "running" and data.get("pid") and _alive(int(data["pid"])):
+            return True
+    return False

@@ -19,7 +19,7 @@ from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.schemas import Voice, VoiceSample, voice_sample
 from animstudio.pipeline.character_sheet import VIEWS, build_prompt, pick_references
-from animstudio.production.voices import run_worker
+from animstudio.production.voices import production_running, run_worker
 from animstudio.providers import specs
 from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 from animstudio.providers.registry import ProviderRegistry
@@ -262,38 +262,38 @@ def remove_voice_sample(slug: str, index: int, c: AppContext = Depends(ctx)):
 class VoiceDesign(BaseModel):
     instruct: str                   # the voice, described (English works best): "nasal, high-energy male voice…"
     text: str                       # what the invented voice says: it becomes the sample's words
+    apply: bool = False             # False: a candidate among the tries, kept with "Garder cette voix"
 
 
 @router.post("/{slug}/voice-design")
 async def design_voice(slug: str, body: VoiceDesign, c: AppContext = Depends(ctx)):
-    """A voice invented from its description (Qwen3-TTS VoiceDesign, on the tower's GPU, about a minute), for a
-    character with no real recording: it becomes their default sample."""
+    """A voice invented from its description (Qwen3-TTS VoiceDesign, about a minute), for a character with no
+    real recording. It is first a candidate among the tries (listen, then "Garder cette voix"); apply=True makes
+    it the default sample at once."""
     if c.cfg.mock:
         raise CatalogError("mode simulation : la voix serait inventée par le vrai modèle de la tour")
-    char = c.library.get(slug)
+    c.library.get(slug)
     if not body.instruct.strip() or not body.text.strip():
         raise CatalogError("décris la voix et écris la phrase qu'elle doit dire")
-    key = _sample_key(slug, "voix_inventee")
-    c.storage.path(key).parent.mkdir(parents=True, exist_ok=True)
-    free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
-    await unload_ollama(c.cfg.llm.ollama_url)
-    job = c.storage.path(key).with_suffix(".json")
-    try:
-        await asyncio.to_thread(run_worker, {"design": [{"text": body.text.strip(), "instruct": body.instruct.strip(),
-                                                         "seed": 1, "out": str(c.storage.path(key))}]}, job)
-    except RuntimeError as e:
-        raise CatalogError(str(e)) from None
-    finally:
-        job.unlink(missing_ok=True)
-    sample = VoiceSample(audio=key, text=body.text.strip(), source=f"voix inventée (Qwen3-TTS VoiceDesign) : {body.instruct.strip()}")
-    others = [s for s in char.voice.samples if s.emotions]          # the new one is the default sample
-    voice = char.voice.model_copy(update={"samples": [sample, *others]})
-    return _out(c, c.library.update(slug, {"voice": voice.model_dump()}))
+    folder = _tries_dir(c, slug)
+    folder.mkdir(parents=True, exist_ok=True)
+    stem = f"inventee_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:4]}"
+    job = {"design": [{"text": body.text.strip(), "instruct": body.instruct.strip(), "seed": 1,
+                       "out": str(folder / f"{stem}.wav")}]}
+    await _run_voices(c, job, folder / f"{stem}_job.json")
+    key = f"library/characters/{slug}/voice/essais/{stem}.wav"
+    _save_try(c, slug, stem, {"audio": key, "text": body.text.strip(), "emotion": "", "sample": "",
+                              "label": f"Voix inventée : {body.instruct.strip()}",
+                              "adopt": {"audio": key, "text": body.text.strip(),
+                                        "source": f"voix inventée (Qwen3-TTS VoiceDesign) : {body.instruct.strip()}"}})
+    if body.apply:
+        return _out(c, _adopt(c, slug, stem))
+    return _tries(c, slug)
 
 
 # --- trying a voice: a sentence said with the clone, as in an episode ---------------------------------------
 
-MAX_TRIES = 12
+MAX_TRIES = 12           # plain tries kept; candidates stay until one is adopted or removed
 
 
 def _tries_dir(c: AppContext, slug: str):
@@ -333,21 +333,76 @@ async def try_voice(slug: str, body: VoiceTry, c: AppContext = Depends(ctx)):
     folder = _tries_dir(c, slug)
     folder.mkdir(parents=True, exist_ok=True)
     stem = f"essai_{datetime.now():%Y%m%d_%H%M%S}_{uuid4().hex[:4]}"
-    free_comfyui(c.cfg.comfyui.url, need_gb=8, wait_s=60)
-    await unload_ollama(c.cfg.llm.ollama_url)
-    job = folder / f"{stem}_job.json"
+    job = {"takes": [{"text": body.text.strip(), "sample": str(c.storage.path(sample.audio)), "sample_text": sample.text,
+                      "seed": 1, "out": str(folder / f"{stem}.wav")}]}
+    await _run_voices(c, job, folder / f"{stem}_job.json")
+    _save_try(c, slug, stem, {"audio": f"library/characters/{slug}/voice/essais/{stem}.wav", "text": body.text.strip(),
+                              "emotion": body.emotion, "sample": sample.audio})
+    plain = [x for x in _tries(c, slug) if not x.get("adopt")]
+    for old in plain[MAX_TRIES:]:                      # the oldest plain tries go
+        _remove_try(c, slug, old)
+    return _tries(c, slug)
+
+
+async def _run_voices(c: AppContext, job: dict, job_file) -> None:
+    """Qwen3-TTS on the GPU, or on the processor while an episode production holds it (a few times slower)."""
+    if production_running(c.cfg.output_dir):
+        job["device"] = "cpu"
+    else:
+        free_comfyui(c.cfg.comfyui.url, need_gb=8, wait_s=60)
+        await unload_ollama(c.cfg.llm.ollama_url)
     try:
-        await asyncio.to_thread(run_worker, {"takes": [{"text": body.text.strip(), "sample": str(c.storage.path(sample.audio)),
-                                                        "sample_text": sample.text, "seed": 1,
-                                                        "out": str(folder / f"{stem}.wav")}]}, job)
+        await asyncio.to_thread(run_worker, job, job_file)
     except RuntimeError as e:
         raise CatalogError(str(e)) from None
     finally:
-        job.unlink(missing_ok=True)
-    info = {"audio": f"library/characters/{slug}/voice/essais/{stem}.wav", "text": body.text.strip(),
-            "emotion": body.emotion, "sample": sample.audio, "at": datetime.now().isoformat(timespec="seconds")}
-    (folder / f"{stem}.json").write_text(json.dumps(info, ensure_ascii=False), "utf-8")
-    for old in _tries(c, slug)[MAX_TRIES:]:            # the oldest go
-        c.storage.path(old["audio"]).unlink(missing_ok=True)
-        (folder / f"{PurePosixPath(old['audio']).stem}.json").unlink(missing_ok=True)
+        job_file.unlink(missing_ok=True)
+
+
+def _save_try(c: AppContext, slug: str, stem: str, info: dict) -> None:
+    info["at"] = datetime.now().isoformat(timespec="seconds")
+    (_tries_dir(c, slug) / f"{stem}.json").write_text(json.dumps(info, ensure_ascii=False), "utf-8")
+
+
+def _remove_try(c: AppContext, slug: str, info: dict) -> None:
+    stem = PurePosixPath(info["audio"]).stem
+    c.storage.path(info["audio"]).unlink(missing_ok=True)
+    adopt = info.get("adopt", {}).get("audio")
+    if adopt and adopt != info["audio"]:
+        c.storage.path(adopt).unlink(missing_ok=True)
+    (_tries_dir(c, slug) / f"{stem}.json").unlink(missing_ok=True)
+
+
+def _find_try(c: AppContext, slug: str, stem: str) -> dict:
+    info = next((x for x in _tries(c, slug) if PurePosixPath(x["audio"]).stem == stem), None)
+    if info is None:
+        raise CatalogError(f"essai introuvable : {stem}")
+    return info
+
+
+def _adopt(c: AppContext, slug: str, stem: str):
+    """The candidate's reference becomes the character's default sample (the tagged ones, angry…, stay)."""
+    info = _find_try(c, slug, stem)
+    adopt = info.get("adopt")
+    if not adopt:
+        raise CatalogError("cet essai n'est pas une voix candidate")
+    key = _sample_key(slug, "voix")
+    c.storage.path(key).parent.mkdir(parents=True, exist_ok=True)
+    c.storage.path(key).write_bytes(c.storage.path(adopt["audio"]).read_bytes())
+    char = c.library.get(slug)
+    sample = VoiceSample(audio=key, text=adopt["text"], source=adopt.get("source", info.get("label", "")))
+    others = [s for s in char.voice.samples if s.emotions]
+    voice = char.voice.model_copy(update={"samples": [sample, *others]})
+    return c.library.update(slug, {"voice": voice.model_dump()})
+
+
+@router.post("/{slug}/voice-tries/{stem}/adopt")
+def adopt_voice(slug: str, stem: str, c: AppContext = Depends(ctx)):
+    """Keep this candidate voice: it becomes the default sample of the character's lines."""
+    return _out(c, _adopt(c, slug, stem))
+
+
+@router.delete("/{slug}/voice-tries/{stem}")
+def remove_voice_try(slug: str, stem: str, c: AppContext = Depends(ctx)):
+    _remove_try(c, slug, _find_try(c, slug, stem))
     return _tries(c, slug)

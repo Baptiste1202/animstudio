@@ -29,6 +29,8 @@ export interface VoiceTry {
   emotion: string;
   sample: string;     // the reference extract it was cloned from
   at: string;
+  label?: string;     // a candidate voice: what it is (invented, other reference…)
+  adopt?: { audio: string; text: string; source: string };   // a candidate: what becomes the sample if kept
 }
 
 export interface Character {

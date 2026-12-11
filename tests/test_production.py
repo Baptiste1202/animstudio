@@ -76,3 +76,18 @@ def test_voice_tries_are_refused_in_simulation_and_listed(client):
     assert client.get(f"/api/characters/{slug}/voice-tries").json() == []
     r = client.post(f"/api/characters/{slug}/voice-tries", json={"text": "Bonjour", "emotion": "happy"})
     assert r.status_code >= 400 and "simulation" in r.text
+
+
+def test_a_candidate_voice_is_kept_only_when_adopted(client, context):
+    import json as _json
+    slug = client.post("/api/characters", json={"name": "Candidate Voix"}).json()["slug"]
+    folder = context.storage.path(f"library/characters/{slug}/voice/essais")
+    folder.mkdir(parents=True)
+    (folder / "inventee_1.wav").write_bytes(b"RIFF....WAVE")
+    key = f"library/characters/{slug}/voice/essais/inventee_1.wav"
+    (folder / "inventee_1.json").write_text(_json.dumps({"audio": key, "text": "Salut", "emotion": "", "sample": "",
+        "label": "Voix inventée : warm", "adopt": {"audio": key, "text": "Salut", "source": "inventée"}, "at": "2026-12-11T18:00:00"}))
+    assert client.get(f"/api/characters/{slug}").json()["voice"]["samples"] == []       # listened to, not kept yet
+    c = client.post(f"/api/characters/{slug}/voice-tries/inventee_1/adopt").json()
+    assert [s["text"] for s in c["voice"]["samples"]] == ["Salut"] and not c["voice"]["samples"][0]["emotions"]
+    assert client.delete(f"/api/characters/{slug}/voice-tries/inventee_1").json() == []

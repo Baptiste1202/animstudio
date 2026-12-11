@@ -6,7 +6,8 @@ animstudio.production.voices:
 job.json: {"takes": [{"text", "sample", "sample_text", "seed", "out"}]}: a line said in the voice cloned from a
 sample (Base model); outputs that exist are skipped.
           {"design": [{"text", "instruct", "seed", "out"}]}: a voice invented from a description (VoiceDesign
-model), for a character with no real recording; its output then serves as their sample."""
+model), for a character with no real recording; its output then serves as their sample.
+          {"device": "cpu"}: on the processor (slower), when an episode production holds the GPU."""
 import json
 import sys
 from pathlib import Path
@@ -18,9 +19,11 @@ from qwen_tts import Qwen3TTSModel
 job = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
 takes = [t for t in job.get("takes", []) if not Path(t["out"]).exists()]
 design = [t for t in job.get("design", []) if not Path(t["out"]).exists()]
+cpu = job.get("device") == "cpu"
+where = {"device_map": "cpu", "dtype": torch.float32} if cpu else {"device_map": "cuda:0", "dtype": torch.bfloat16}
 
 if takes:
-    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-Base", device_map="cuda:0", dtype=torch.bfloat16)
+    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-Base", **where)
     prompts = {}
     for t in takes:
         if t["sample"] not in prompts:
@@ -30,10 +33,11 @@ if takes:
         sf.write(t["out"], wavs[0], sr)
         print("prise", Path(t["out"]).name, flush=True)
     del m
-    torch.cuda.empty_cache()
+    if not cpu:
+        torch.cuda.empty_cache()
 
 if design:
-    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", device_map="cuda:0", dtype=torch.bfloat16)
+    m = Qwen3TTSModel.from_pretrained("Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", **where)
     for t in design:
         torch.manual_seed(t.get("seed", 1))
         wavs, sr = m.generate_voice_design(text=t["text"], instruct=t["instruct"], language="French")

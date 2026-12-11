@@ -17,10 +17,17 @@ export default function VoiceSamples({ character: c }: { character: Character })
   const [line, setLine] = useState("");
   const add = useMutation({ mutationFn: () => api.addVoiceSample(c.slug, file!, text, emotions, source), onSuccess: done });
   const remove = useMutation({ mutationFn: (i: number) => api.removeVoiceSample(c.slug, i), onSuccess: done });
-  const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line), onSuccess: done });
+  const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line),
+                               onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
+  const stemOf = (audio: string) => audio.split("/").pop()!.replace(/\.wav$/, "");
+  const adopt = useMutation({ mutationFn: (audio: string) => api.adoptVoice(c.slug, stemOf(audio)), onSuccess: done });
+  const drop = useMutation({ mutationFn: (audio: string) => api.removeVoiceTry(c.slug, stemOf(audio)),
+                             onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
   const samples = c.voice.samples ?? [];
   // trying the voice: a sentence said with the clone, the last tries kept to listen again
   const tries = useQuery({ queryKey: ["voice-tries", c.slug], queryFn: () => api.voiceTries(c.slug) });
+  const candidates = (tries.data ?? []).filter((t) => t.adopt || t.label);
+  const plain = (tries.data ?? []).filter((t) => !t.adopt && !t.label);
   const [tryText, setTryText] = useState("");
   const [tryEmotion, setTryEmotion] = useState("neutral");
   const tryVoice = useMutation({ mutationFn: () => api.tryVoice(c.slug, tryText, tryEmotion),
@@ -41,6 +48,23 @@ export default function VoiceSamples({ character: c }: { character: Character })
           <button className="link" onClick={() => confirm("Supprimer cet extrait ?") && remove.mutate(i)}>supprimer</button>
         </div>
       ))}
+      {candidates.length > 0 && (
+        <div className="stack">
+          <strong>Voix à écouter avant de choisir</strong>
+          <span className="muted">Chaque voix dit la même phrase. « Garder cette voix » la met à la place de la voix par
+            défaut (les extraits par ton, colère…, restent) ; rien ne change tant que tu ne cliques pas.</span>
+          {candidates.map((t) => (
+            <div key={t.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <audio controls src={`/media/${t.audio}`} style={{ height: 32 }} />
+              <span style={{ flex: 1, minWidth: 220 }}>{t.label ?? "Candidate"} <span className="muted">« {t.text} »</span></span>
+              {t.adopt && <button disabled={adopt.isPending}
+                onClick={() => confirm("Garder cette voix pour les répliques de " + c.name + " ?") && adopt.mutate(t.audio)}>
+                Garder cette voix</button>}
+              <button className="link" title="Retirer" onClick={() => drop.mutate(t.audio)}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
       {samples.length > 0 && (
         <div className="stack">
           <strong>Essayer la voix</strong>
@@ -56,7 +80,7 @@ export default function VoiceSamples({ character: c }: { character: Character })
             <button disabled={!tryText.trim() || tryVoice.isPending} onClick={() => tryVoice.mutate()}>
               {tryVoice.isPending ? "La voix parle…" : "Faire dire"}</button>
           </div>
-          {(tries.data ?? []).map((t) => (
+          {plain.map((t) => (
             <div key={t.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
               <audio controls src={`/media/${t.audio}`} style={{ height: 32 }} />
               <span>{t.emotion}</span>
@@ -85,10 +109,10 @@ export default function VoiceSamples({ character: c }: { character: Character })
                     onChange={(e) => setInstruct(e.target.value)} />
           <input placeholder="Une phrase typique du personnage, qu'elle dira" value={line} onChange={(e) => setLine(e.target.value)} />
           <button disabled={!instruct.trim() || !line.trim() || design.isPending} onClick={() => design.mutate()}>
-            {design.isPending ? "Invention de la voix… (une à deux minutes)" : "Inventer la voix"}</button>
+            {design.isPending ? "Invention de la voix… (une à quelques minutes)" : "Proposer une voix à écouter"}</button>
         </div>
       </details>
-      {[add, remove, design].map((m, i) => m.error && <p key={i} className="error">{m.error.message}</p>)}
+      {[add, remove, design, adopt, drop].map((m, i) => m.error && <p key={i} className="error">{m.error.message}</p>)}
     </div>
   );
 }
