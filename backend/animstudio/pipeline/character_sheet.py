@@ -62,10 +62,13 @@ def build_prompt(char: Character, style: Style, view: str, n_subject: int, n_sty
         )
     else:
         parts.append("The reference image(s) show the person to draw.")
-    parts.append(
-        "Keep the person instantly recognizable: face shape, hairline and hairstyle, eyes, eyebrows, nose, mouth "
-        "and smile, age. Stylized animated-film caricature, clearly non-photorealistic, same person in every view."
-    )
+    keep = ("Keep the person instantly recognizable: face shape, hairline and hairstyle, eyes, eyebrows, nose, mouth "
+            "and smile, age.")
+    # A live-action style (realiste_1789) keeps the real face as photographed: asking for a caricature there made
+    # cartoon faces (Sébastien Lecornu's sheet, 11 Dec 2026)
+    parts.append(f"{keep} Photorealistic: the same real face as in the photos, natural skin, same person in every view."
+                 if style.live_action else
+                 f"{keep} Stylized animated-film caricature, clearly non-photorealistic, same person in every view.")
     if char.description:
         parts.append(f"Character notes: {char.description}")
     if char.outfit:
