@@ -84,9 +84,26 @@ version précédente.
 | Whisper | vérifier ce que disent les voix | `scripts/transcribe.py`, venv `~/.local/share/whisper-venv` |
 | LatentSync, MMAudio | lèvres, bruitages | conteneurs Docker (`workers/lipsync`, `workers/mmaudio`) |
 
+L'app et ComfyUI tournent comme services utilisateur (`systemd-run --user --unit=animstudio-app`,
+`--unit=comfyui`) : ils survivent à la fermeture d'un terminal ou d'une session. Une fabrication lancée depuis l'app
+vit dans le service de l'app (l'arrêter l'arrête aussi).
+
+### La file d'attente de la carte
+
+Une seule carte de 24 Go sert à tout. Chaque génération prend un ticket dans `storage/gpu/queue.json`
+(`core/gpu_queue.py`, verrou de fichier, donc commun à l'app, à la fabrication et aux scripts d'entraînement) et
+attend son tour, dans l'ordre d'arrivée. Un ticket déjà tenu laisse passer les appels imbriqués (le clip d'une
+scène tient la carte pendant son image, sa vidéo et ses lèvres). Les tickets d'un processus mort sont marqués en
+échec. Le panneau de droite de l'app (`GpuQueue.tsx`, `/api/gpu-queue/jobs`) montre la file. La croix retire une
+génération en attente, jamais celle qui tourne.
+
+Les essais de voix pendant une fabrication passent par le processeur (plus lents) au lieu d'attendre la carte.
+
 ## Ce qui reste hors de l'app
 
-- Entraîner un LoRA (image ou vidéo) : ai-toolkit, lancé à la main. Le fichier obtenu se renseigne ensuite dans la
-  fiche du personnage.
+- Entraîner un LoRA (image ou vidéo) : ai-toolkit, lancé à la main, qui fait la queue dans la file de la carte. Le
+  fichier d'un personnage se renseigne ensuite dans sa fiche (styles réalistes seulement). Celui d'un style va dans
+  `styles.yaml` (`video_lora`) : il appartient au style, l'app ne le montre pas et s'applique à tous les plans de
+  ce style.
 - Télécharger un extrait de voix réelle (yt-dlp, isolation par Demucs). L'extrait s'ajoute ensuite dans la fiche.
 - La publication sur TikTok, et la musique, ajoutée depuis TikTok.

@@ -267,18 +267,21 @@ def ltx25_i2v(image: str, prompt: str, seconds: float, width: int, height: int, 
 
 
 def ltx25_lora(g: dict, lora: str, strength: float = 1.0) -> dict:
-    """A video LoRA (a character's identity, trained with ai-toolkit) on every transformer of an ltx25_i2v graph:
-    the distilled one, and the dev one of ltx25_full (call this after it). Only for shots of that character
-    alone: on a shared shot its face leaks onto the others."""
-    g["70"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["1", 0], "lora_name": lora,
-                                                               "strength_model": strength}}
+    """A video LoRA (a style, or a character's identity, trained with ai-toolkit) on every transformer of an
+    ltx25_i2v graph: the distilled one, and the dev one of ltx25_full (call this after it). Called again, the
+    LoRAs stack. A character's LoRA only for shots of that character alone: on a shared shot its face leaks
+    onto the others."""
+    n = next(i for i in range(5) if f"7{i}" not in g)           # LoRA loaders already there: 70-74 (and 75-79)
+    prev = [f"7{n - 1}", 0] if n else ["1", 0]
+    g[f"7{n}"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": prev, "lora_name": lora,
+                                                                  "strength_model": strength}}
     for guider in ("25", "35"):
-        if g[guider]["inputs"]["model"] == ["1", 0]:
-            g[guider]["inputs"]["model"] = ["70", 0]
+        if g[guider]["inputs"]["model"] == prev:
+            g[guider]["inputs"]["model"] = [f"7{n}", 0]
     if "60" in g:
-        g["71"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["60", 0], "lora_name": lora,
-                                                                   "strength_model": strength}}
-        g["61"]["inputs"]["model"] = ["71", 0]
+        g[f"7{n + 5}"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": [f"7{n + 4}", 0] if n else ["60", 0],
+                                                                          "lora_name": lora, "strength_model": strength}}
+        g["61"]["inputs"]["model"] = [f"7{n + 5}", 0]
     return g
 
 

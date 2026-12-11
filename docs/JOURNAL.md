@@ -465,6 +465,44 @@ toutes les scènes d'un coup au lieu de demander l'avis du metteur en scène sc�
 - **Essayer une voix** : dans la fiche, on tape une phrase, on choisit le ton, et la voix clonée la dit, comme dans
   un épisode. Les 12 derniers essais restent à réécouter.
 
+### Une file d'attente pour la carte, et le passage à Arcane (11 déc., soir)
+
+**La file d'attente de la carte graphique.** Avant, une commande lancée pendant qu'un épisode se fabriquait était
+refusée (« la carte est prise, réessaie »). Maintenant chaque génération (agent, image, vidéo, voix, montage) prend
+un ticket et attend son tour. Un panneau rétractable, sur le bord droit de l'app, montre ce qui tourne et ce qui
+attend. La croix retire une génération en attente. La file passe d'un processus à l'autre : la fabrication d'un
+épisode, l'app et les scripts d'entraînement y font la queue ensemble. Un épisode en cours laisse donc passer une
+image entre deux clips, sans s'arrêter.
+
+**Un bug trouvé en relançant l'épisode 6 :** l'étape « clips » n'animait plus rien. Elle redessinait seulement les
+images en attente : un `elif` avait été fusionné avec la condition des images. Le journal de fabrication
+montrait « clips » puis « vérifier » à la même seconde, et c'est ce qui a mis sur la piste.
+
+**Les services survivent à la session.** L'app, ComfyUI et la fabrication tournaient dans le même groupe de
+processus que la session de l'assistant. Quand la session a redémarré, ils ont tous été arrêtés. Ils sont
+maintenant lancés comme services utilisateur (`systemd-run --user`).
+
+**Voix d'Attal et de Glucksmann.** Cinq vidéos chacun, la voix isolée de la musique et des journalistes (Demucs),
+puis découpée en phrases (Whisper). Pour chaque fenêtre de 9 à 15 s, on mesure si elle ressemble aux fenêtres des
+*autres* vidéos : le journaliste change d'une vidéo à l'autre, l'homme politique non. Les deux meilleurs extraits
+de chacun, coupés sur une fin de phrase, deviennent des **voix candidates**. Elles disent la même phrase que la voix
+actuelle, et rien ne change tant que l'auteur n'a pas cliqué sur « Garder cette voix ». L'app sait maintenant le
+faire avec n'importe quel enregistrement : « Proposer à l'écoute ».
+
+**LoRA de style Arcane.** Jeu de données : les 17 clips de l'épisode 1 et les scènes 1, 4 et 13 de l'épisode 2.
+Les scènes 7 à 9 de l'épisode 2 sont écartées, car elles sont hors du style. Un clip de l'épisode 1 est aussi
+écarté : il porte un sous-titre incrusté (« On est en France! »), que la LoRA aurait appris. Cela donne 38
+segments de 81 images. Les légendes décrivent seulement ce qu'on voit (cadrage, personnes, gestes, lieu,
+lumière), jamais la technique de dessin. Elles finissent toutes par la phrase de style que l'app envoie déjà à
+LTX pour Arcane : la LoRA répond donc aux prompts que l'app écrit de toute façon. La LoRA appartient au style
+(`styles.yaml`). L'app ne l'affiche pas et la garde quand elle enregistre les styles. La LoRA de Léna, entraînée
+sur des vidéos réalistes, ne s'applique plus qu'aux styles réalistes : sur un visage peint, elle ramènerait le
+visage photographié.
+
+**Le plateau Arcane.** Un axe de caméra (face au four, vers la porte, derrière le comptoir) peut maintenant être
+redessiné dans un autre style depuis la page Lieux. C'est la même pièce et le même cadrage, avec les planches du
+style pour le rendu.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

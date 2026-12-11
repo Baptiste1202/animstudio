@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
+from animstudio.core import gpu_queue
 from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.schemas import Voice, VoiceSample, voice_sample
@@ -205,8 +206,9 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
         raise ConfirmationRequired(BudgetCheck(estimate, 0, 0, True, False,
                                                f"Cette image coûte environ {estimate:.2f} $."))
     prompt = build_prompt(char, style, body.view, len(subject), len(style_refs))
-    res = await provider.generate(prompt, f"tmp/stylize/{uuid4().hex}.png", references=subject + style_refs,
-                                  size=size, negative_prompt=style.negative, style=style.id)
+    async with gpu_queue.gpu_job_async(f"{char.name} · {VIEWS[body.view].label.split(' (')[0]} · {style.name}"):
+        res = await provider.generate(prompt, f"tmp/stylize/{uuid4().hex}.png", references=subject + style_refs,
+                                      size=size, negative_prompt=style.negative, style=style.id)
     ProviderRegistry.record(c.costs, res, "image:character_sheet",
                             note=f"{char.name} · {VIEWS[body.view].label} · {style.id} · {pcfg.label} {body.quality}")
     suffix = PurePosixPath(res.key).suffix

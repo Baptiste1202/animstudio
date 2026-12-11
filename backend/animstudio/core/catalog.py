@@ -22,6 +22,10 @@ class Style(BaseModel):
     # Photographed style (real actors, real sets): the scene prompts talk about a live-action film and
     # photos instead of an animated film and its drawing style.
     live_action: bool = False
+    # Video LoRA of the style ("file.safetensors:strength"), trained on the series' own clips of that style and
+    # applied to every LTX shot of it. It belongs to the style, not to the author: the app does not show it and
+    # keeps it when it saves the styles.
+    video_lora: str = ""
 
 
 class RhythmPreset(BaseModel):
@@ -87,6 +91,8 @@ def save_styles(root: Path, styles: list[Style]) -> None:
     ids = [s.id for s in styles]
     if len(ids) != len(set(ids)):
         raise CatalogError("deux styles ont le même identifiant")
+    before = {s.id: s.video_lora for s in load_styles(root)} if styles_path(root).is_file() else {}
+    styles = [s.model_copy(update={"video_lora": before.get(s.id, "")}) for s in styles]
     data = {"styles": [s.model_dump() for s in styles]}
     body = yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=120)
     styles_path(root).write_text(STYLES_HEADER + body, encoding="utf-8")

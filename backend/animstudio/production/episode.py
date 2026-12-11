@@ -90,7 +90,7 @@ def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | N
 
 async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, res: str, seed: int, full: bool,
                tag: str, work: Path, end: Path | None = None,
-               lora: tuple[str, float] | None = None) -> tuple[Path, Path, float]:
+               loras: list[tuple[str, float]] = ()) -> tuple[Path, Path, float]:
     """One LTX shot around an imposed voice track: (raw video, padded voice, length). `end`: the last frame
     the shot must land on (camera pull-back, someone who came in)."""
     frames = cg.ltx_frames(total)
@@ -105,7 +105,7 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     g = cg.ltx25_i2v(f"{tag}.jpg", prompt, clip_s, w, h, seed, f"animstudio/{tag}")
     if full:
         cg.ltx25_full(g)
-    if lora:
+    for lora in loras:
         cg.ltx25_lora(g, *lora)
     g["50"] = {"class_type": "LoadAudio", "inputs": {"audio": f"{tag}.wav"}}
     g["51"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["50", 0], "audio_vae": ["3", 0]}}
@@ -128,17 +128,29 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
 LIPS_TIE = 0.02     # LTX's own mouth kept unless LatentSync's follows the voice better by more than this
 
 
+def _lora(spec: str) -> tuple[str, float] | None:
+    file, _, strength = spec.strip().partition(":")
+    return (file, float(strength or 1.0)) if file else None
+
+
 def video_lora(c, slug: str) -> tuple[str, float] | None:
     """The character's video LoRA (sheet field video_lora, "file.safetensors:strength"), used on the shots where
     they are alone."""
     try:
-        spec = c.library.get(slug).video_lora.strip()
+        return _lora(c.library.get(slug).video_lora)
     except Exception:                               # noqa: BLE001 - an extra without a sheet
         return None
-    if not spec:
-        return None
-    file, _, strength = spec.partition(":")
-    return file, float(strength or 1.0)
+
+
+def video_loras(c, project, scene) -> list[tuple[str, float]]:
+    """The LoRAs of a shot: the style's (every shot of the style), then the character's on their shots alone. A
+    character's LoRA is trained on live-action footage: only in live-action styles (painted, it brings the
+    photographed face back)."""
+    style = _style(c, project)
+    out = [x for x in [_lora(getattr(style, "video_lora", "") or "")] if x]
+    if len(scene.characters) == 1 and getattr(style, "live_action", False):
+        out += [x for x in [video_lora(c, scene.characters[0])] if x]
+    return out
 
 
 # MMAudio's room tones carry a loud rumble (half their energy under 150 Hz, 11 Dec 2026): cut, it hums under the voices
@@ -163,7 +175,7 @@ def mix_audio(voice: Path, sfx: Path, out: Path, spoken: bool = True) -> None:
 
 async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
-    lora = video_lora(c, scene.characters[0]) if len(scene.characters) == 1 else None
+    loras = video_loras(c, project, scene)
     if scene.use_last_image and scene.order > 0:
         scene = _take_last_frame(c, project.id, scene)
         fixed = await fix_chained_frame(c, project, scene)     # small faces of a 704x1280 frame redrawn
@@ -189,7 +201,7 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
         end_key = s.get("end_image") or (scene.end_image_path if len(shots) == 1 else None)
         raw, padded, clip_s = await shot(c, client, image, s["prompt"], voice, total, res, seed, full,
                                          f"scene_{order:02d}{name}", work, c.storage.path(end_key) if end_key else None,
-                                         lora)
+                                         loras)
         raws.append(raw), pads.append(padded)
         times += [{**x, "start": round(x["start"] + t0, 3), "end": round(x["end"] + t0, 3)} for x in lines]
         t0 += clip_s
@@ -247,7 +259,7 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     ffmpeg("-i", str(raw), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
            "-shortest", str(c.storage.path(key)))
     scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
-                                  note=f"{res}{' · LTX complet' if full else ''}{f' · LoRA vidéo {lora[0]}' if lora else ''}"
+                                  note=f"{res}{' · LTX complet' if full else ''}{f" · LoRA vidéo {', '.join(x[0] for x in loras)}" if loras else ''}"
                                        " · voix imposée + bruitages"
                                        + (f" · lèvres synchronisées : {', '.join(synced)}" if synced else "")
                                        + (f" · {lips_note}" if lips_note else "")))
@@ -263,14 +275,17 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
     # mise_en_scene_choisie.json is the author's and stays as is). Before any clip: the GPU is shared.
     chosen = work / "mise_en_scene_choisie.json"
     staged = set(json.loads(chosen.read_text())) if chosen.is_file() else set()
-    for s in c.repo.get_project(pid).scenes:
-        order = s.order + 1
-        if (not only or order in only) and str(order) not in staged and needs_restaging(s):
-            try:
-                s = restage(c, pid, s.id)
-                print(f"scene {order} : mouvement adapté à l'image : {s.staging_note or 'inchangé'}", flush=True)
-            except Exception as e:                  # noqa: BLE001 - animated with the motion as written
-                print(f"scene {order} : mouvement non adapté ({e})", flush=True)
+    todo = [s for s in c.repo.get_project(pid).scenes
+            if (not only or s.order + 1 in only) and str(s.order + 1) not in staged and needs_restaging(s)]
+    if todo:
+        async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(c.repo.get_project(pid))} · mouvements adaptés aux images", pid):
+            for s in todo:
+                order = s.order + 1
+                try:
+                    s = restage(c, pid, s.id)
+                    print(f"scene {order} : mouvement adapté à l'image : {s.staging_note or 'inchangé'}", flush=True)
+                except Exception as e:              # noqa: BLE001 - animated with the motion as written
+                    print(f"scene {order} : mouvement non adapté ({e})", flush=True)
     for order in [s.order + 1 for s in c.repo.get_project(pid).scenes]:
         if only and order not in only:
             continue

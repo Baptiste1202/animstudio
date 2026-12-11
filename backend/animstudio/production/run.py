@@ -87,11 +87,13 @@ async def images(c: AppContext, pid: str, only: set[int]) -> None:
 def follow_changes(c: AppContext, pid: str, only: set[int]) -> None:
     """Scenes whose summary or lines the author changed: their prompts follow before anything is drawn."""
     stale = [s for s in c.repo.get_project(pid).scenes if s.stale_prompts and (not only or s.order + 1 in only)]
-    if stale:
+    if not stale:
+        return
+    with gpu_queue.gpu_job(f"{gpu_queue.episode_label(c.repo.get_project(pid))} · prompts mis à jour", pid):
         free_comfyui(c.cfg.comfyui.url, need_gb=22, wait_s=60)      # the GPU goes to the local LLM
-    for s in stale:
-        s = follow(c, pid, s.id)
-        print(f"scène {s.order + 1} : {s.staging_note}", flush=True)
+        for s in stale:
+            s = follow(c, pid, s.id)
+            print(f"scène {s.order + 1} : {s.staging_note}", flush=True)
 
 
 async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], retries: int = RETRIES) -> Path:

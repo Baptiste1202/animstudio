@@ -229,5 +229,5 @@ def test_ltx_video_lora_on_every_transformer():
     assert g["70"]["inputs"] == {"model": ["1", 0], "lora_name": "lena.safetensors", "strength_model": 0.8}
     full = cg.ltx25_lora(cg.ltx25_full(cg.ltx25_i2v("a.jpg", "p", 4, 480, 832, 1, "x")), "lena.safetensors")
     # full recipe: dev model (stage 1, behind its guidance nodes) and distilled model (stage 2)
-    assert full["61"]["inputs"]["model"] == ["71", 0] and full["71"]["inputs"]["model"] == ["60", 0]
+    assert full["61"]["inputs"]["model"] == ["75", 0] and full["75"]["inputs"]["model"] == ["60", 0]
     assert full["25"]["inputs"]["model"] == ["62", 0] and full["35"]["inputs"]["model"] == ["70", 0]

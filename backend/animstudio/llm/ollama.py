@@ -53,6 +53,9 @@ PURPOSES = {"analyze": "analyse", "bible": "bible", "hooks": "accroches", "break
             "clip_look": "coup d'œil sur un plan", "scene_prompts": "prompts des personnages"}
 
 
+ATTEMPTS = 4          # one answer and up to three corrections
+
+
 class OllamaClient:
     name = "ollama"
 
@@ -109,7 +112,8 @@ class OllamaClient:
             return self._ask(messages, schema, output_model, purpose, project_id, check)
 
     def _ask(self, messages, schema, output_model, purpose, project_id, check):
-        for attempt in (1, 2):
+        start = messages[:2]                      # system and request: each correction round replaces the last one
+        for attempt in range(1, ATTEMPTS + 1):
             resp = self._chat(messages, schema)
             self._log(resp, purpose, project_id)
             content = resp.get("message", {}).get("content", "")
@@ -118,16 +122,15 @@ class OllamaClient:
             try:
                 value = output_model.model_validate_json(content)
             except ValidationError as e:
-                if attempt == 2:
-                    raise LLMError(f"réponse JSON invalide après relance : {e}") from e
+                if attempt == ATTEMPTS:
+                    raise LLMError(f"réponse JSON invalide après {ATTEMPTS - 1} relances : {e}") from e
                 problems = [f"Ta réponse ne respectait pas le format demandé : {e}. Renvoie un JSON conforme."]
             else:
                 problems = check(value) if check else []
                 if not problems:
                     return value
-                if attempt == 2:
-                    raise LLMError("réponse incohérente après relance : " + " ; ".join(problems))
-            messages.append({"role": "assistant", "content": content})
-            messages.append({"role": "user", "content": "Corrige ta réponse. Problèmes relevés :\n- "
-                                                        + "\n- ".join(problems)})
+                if attempt == ATTEMPTS:
+                    raise LLMError(f"réponse incohérente après {ATTEMPTS - 1} relances : " + " ; ".join(problems))
+            messages = [*start, {"role": "assistant", "content": content},
+                        {"role": "user", "content": "Corrige ta réponse. Problèmes relevés :\n- " + "\n- ".join(problems)}]
         raise LLMError("unreachable")

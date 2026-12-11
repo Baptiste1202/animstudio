@@ -1,0 +1,58 @@
+"""Style video LoRA (belongs to the style, not editable from the app), stacked LoRAs in the LTX graph, and the
+plates redrawn in another style."""
+import io
+
+import yaml
+from PIL import Image
+
+from animstudio.core.catalog import load_styles, save_styles
+from animstudio.providers import comfy_graphs as cg
+
+
+def test_style_lora_is_kept_when_the_app_saves_the_styles(root):
+    raw = yaml.safe_load((root / "styles.yaml").read_text(encoding="utf-8"))
+    for s in raw["styles"]:
+        if s["id"] == "peinture_arcane":
+            s["video_lora"] = "arcane_style.safetensors:0.8"
+    (root / "styles.yaml").write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+    styles = load_styles(root)
+    edited = [s.model_copy(update={"video_lora": "", "name": s.name + " !"}) for s in styles]   # what the UI sends
+    save_styles(root, edited)
+    after = {s.id: s for s in load_styles(root)}
+    assert after["peinture_arcane"].video_lora == "arcane_style.safetensors:0.8"
+    assert after["peinture_arcane"].name.endswith(" !") and after["realiste_1789"].video_lora == ""
+
+
+def _graph(full: bool) -> dict:
+    g = cg.ltx25_i2v("a.jpg", "p", 3.0, 704, 1280, 1, "out")
+    return cg.ltx25_full(g) if full else g
+
+
+def test_loras_stack_on_every_transformer():
+    for full in (False, True):
+        g = _graph(full)
+        cg.ltx25_lora(g, "style.safetensors", 0.8)
+        cg.ltx25_lora(g, "lena.safetensors", 1.0)
+        assert g["70"]["inputs"]["model"] == ["1", 0] and g["71"]["inputs"]["model"] == ["70", 0]
+        assert ["71", 0] in [g[k]["inputs"]["model"] for k in ("25", "35")]
+        assert ["70", 0] not in [g[k]["inputs"]["model"] for k in ("25", "35")]
+        if full:
+            assert g["75"]["inputs"]["model"] == ["60", 0] and g["76"]["inputs"]["model"] == ["75", 0]
+            assert g["61"]["inputs"]["model"] == ["76", 0]
+
+
+def _png(w=64, h=36) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", (w, h), "tan").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_plate_redrawn_in_another_style(client):
+    client.post("/api/places", json={"name": "Boulangerie"})
+    client.post("/api/places/boulangerie/images", files=[("files", ("a.png", _png(), "image/png"))])
+    client.put("/api/places/boulangerie/views",
+               json=[{"id": "four", "name": "Côté four", "description": "the oven", "plates": {"realiste_1789": "img_01.png"}}])
+    p = client.post("/api/places/boulangerie/views/four/plate", json={"style_id": "peinture_arcane"}).json()
+    view = p["views"][0]
+    assert view["plates"] == {"realiste_1789": "img_01.png", "peinture_arcane": "img_02.png"} and len(p["images"]) == 2
+    assert client.post("/api/places/boulangerie/views/nope/plate", json={"style_id": "peinture_arcane"}).status_code == 400
