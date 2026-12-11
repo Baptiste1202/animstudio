@@ -464,9 +464,9 @@ class SceneOut(BaseModel):
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
-    card: str = Field("", description="Carton de texte incrusté au montage, en français, quelques mots en majuscules "
-                                      "(lieu et date : « BOULANGERIE DU FAUBOURG, PARIS, 1789 » ; ellipse drôle : "
-                                      "« 49,3 MINUTES PLUS TARD… ») ; chaîne vide le plus souvent")
+    card: str = Field("", description="Petite étiquette incrustée au montage, en français, quelques mots en minuscules "
+                                      "(lieu et date : « Paris, 1789 » ; ellipse drôle : « 49,3 minutes plus tard… ») ; "
+                                      "jamais le titre de la vidéo ; chaîne vide le plus souvent")
 
 
 class BreakdownOut(BaseModel):

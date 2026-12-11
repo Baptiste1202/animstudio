@@ -334,8 +334,9 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\n"
             "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
             "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n"
-            # Text card (place and date, time skip): top of the frame, clear of the TikTok buttons
-            "Style: C,DejaVu Sans,64,&H00FFFFFF,&H00000000,&H96000000,1,3,4,0,8,90,150,260,1\n\n[Events]\n"
+            # Text card (place and date, time skip): a small paper label low on the left, clear of the TikTok
+            # buttons and above the subtitles. The author does not want a big title on the picture (11 Dec 2026)
+            "Style: C,DejaVu Serif,44,&H00283038,&H00DCE8F0,&H00DCE8F0,0,3,14,0,1,90,150,760,1\n\n[Events]\n"
             "Format: Layer, Start, End, Style, Text\n")
     ass = work / "sous_titres.ass"
     ass.write_text(head + "".join(f"Dialogue: 1,{ass_time(a)},{ass_time(b)},C,{txt}\n" for a, b, txt in cards)

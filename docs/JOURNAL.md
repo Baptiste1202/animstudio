@@ -313,6 +313,16 @@ contre parole »). Mesure avec Whisper, plan par plan, sur deux de ses vidéos e
   bien « Léna » dans sa tessiture (207 Hz) ; une autre, à 309 Hz, était trop aiguë.
 - **Musique** : l'auteur l'ajoutera dans TikTok (la bibliothèque de sons TikTok n'est accessible que dans
   l'application).
+- **LTX en 1080p** : jusqu'ici, LTX calculait en 352×640 puis doublait en 704×1280, et le film agrandissait
+  en 1080×1920 sans ajouter de détail. Test sur le même gros plan en vrai 1088×1920 (`--res 1080p`) : la peau,
+  les yeux et les cheveux sont nettement plus fins, mais il faut 11 min de LTX pour 3 s, alors qu'un plan
+  complet en 720p (vidéo, lèvres, son) en prend 3. Raisonnable avec moins de plans, plus longs.
+- **Pas de titre en gros sur l'image** : le carton de lieu devient une petite étiquette en papier, en bas à
+  gauche (« Boulangerie de Léna, Paris, 1789 »).
+- **Ce qui fait marcher les parodies politiques** : analyse de quatre courts métrages choisis par l'auteur
+  (de 5 000 à 3,2 millions de vues), dans [ANALYSE_REFERENCES.md](ANALYSE_REFERENCES.md). En résumé : des
+  phrases entières au parler de tous les jours, toute l'idée d'un personnage dans un même plan, des blagues
+  tirées de la vraie personne, un univers cohérent, et pas de plans muets. L'image passe après les blagues.
 
 ### Machine et organisation
 
