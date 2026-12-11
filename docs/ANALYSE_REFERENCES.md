@@ -80,16 +80,10 @@ vraie personne. Chez les Guignols, l'actualité du jour sert de point de départ
 
 ## Ce que ça change pour nous
 
-1. **Écrire des idées, pas des répliques** : un plan donne à un personnage une à trois phrases (5 à 10 s), au
-   parler de tous les jours, gros mots compris quand ça colle. On ne fait de ping-pong que si chaque réplique
-   fait monter l'histoire.
-2. **Partir de la vraie personne** : pour chaque personnalité, une liste de références connues (phrases
-   célèbres, positions, image publique, casseroles publiques), et chaque blague en utilise une.
-3. **Des formats qui ont fait leurs preuves** : la galerie (« Et si les politiques tenaient les échoppes de
-   1789 »), le micro-trottoir, le télé-achat, le journal de la Cour, le selfie. Une prémisse, un tour par
-   personnage, une chute de groupe.
-4. **Moins de plans, plus longs** : 8 à 10 plans au lieu de 21, et plus d'insert systématique. Avantage pour
-   notre chaîne : un seul visage par plan, donc la LoRA vidéo s'applique et la synchronisation des lèvres est
-   plus fiable ; et moins de clips à calculer, donc on peut se permettre le 1080p.
-5. **Le texte à l'image** : une petite étiquette pour le lieu et la date, éventuellement le nom-calembour
-   d'un personnage à sa première apparition ; jamais de titre en gros.
+Décision de l'auteur (11 déc.) : **la formule ne change pas**. Ça reste une mini-série sur l'actualité à la
+boulangerie de Léna ; les règles du metteur en scène restent telles quelles, inserts compris (l'auteur verra
+s'ils font baisser l'audience). Ces vidéos servent de **notes pour écrire** de meilleurs scénarios et dialogues :
+phrases entières au parler de tous les jours, blagues tirées de la vraie personne, chaque personnage a son
+moment, une chute forte. Elles sont rassemblées dans [NOTES_ECRITURE.md](NOTES_ECRITURE.md), avec les
+tendances du moment et plusieurs éléments cultes par personnage. Côté image, seule l'étiquette a changé :
+une petite étiquette pour le lieu et la date, jamais de titre en gros.

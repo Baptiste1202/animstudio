@@ -322,7 +322,14 @@ contre parole »). Mesure avec Whisper, plan par plan, sur deux de ses vidéos e
 - **Ce qui fait marcher les parodies politiques** : analyse de quatre courts métrages choisis par l'auteur
   (de 5 000 à 3,2 millions de vues), dans [ANALYSE_REFERENCES.md](ANALYSE_REFERENCES.md). En résumé : des
   phrases entières au parler de tous les jours, toute l'idée d'un personnage dans un même plan, des blagues
-  tirées de la vraie personne, un univers cohérent, et pas de plans muets. L'image passe après les blagues.
+  tirées de la vraie personne, un univers cohérent, et pas de plans muets. L'image passe après les blagues. L'auteur garde la formule (une mini-série sur l'actualité) et les inserts : ces vidéos servent de notes
+  d'écriture, rassemblées dans [NOTES_ECRITURE.md](NOTES_ECRITURE.md), avec les tendances du moment
+  (relevé des chaînes de parodie faites à l'IA : les vidéos de 12 à 30 s font jusqu'à 3,2 millions de vues) et
+  plusieurs éléments cultes par personnage, à faire tourner d'un épisode à l'autre.
+- **Les lèvres sans LatentSync en 1080p ?** En 1080p, LTX anime déjà les lèvres sur la voix imposée, avec une
+  bouche plus nette. Mesure brute sur un gros plan (corrélation entre l'ouverture de la bouche et le volume de
+  la voix) : 0,24 pour LTX seul en 720p, 0,30 en 720p avec LatentSync (la version actuelle), 0,39 pour LTX seul
+  en 1080p, 0,46 en 1080p avec LatentSync. À confirmer sur un plan de Léna et un plan à deux personnages.
 
 ### Machine et organisation
 
