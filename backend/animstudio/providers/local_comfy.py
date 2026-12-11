@@ -18,6 +18,8 @@ import uuid
 
 import httpx
 
+from animstudio.core.gpu_queue import gpu_job_async
+
 from animstudio.providers.base import GenerationFailed
 
 POLL_S = 1.0
@@ -122,6 +124,10 @@ class LocalComfyClient:
 
     async def run_and_wait(self, endpoint_id: str | None, payload: dict, timeout_s: float = 1800) -> dict:
         """endpoint_id is ignored (kept for the RunpodClient interface)."""
+        async with gpu_job_async("Image ou vidéo (ComfyUI)"):
+            return await self._run_and_wait(payload, timeout_s)
+
+    async def _run_and_wait(self, payload: dict, timeout_s: float) -> dict:
         started = time.monotonic()
         await unload_ollama(self.ollama_url)
         async with self._client() as c:

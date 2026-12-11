@@ -219,3 +219,15 @@ button.link { border: none; background: none; padding: 0; min-height: 0; color: 
 /* A folded character: one line, the whole line opens the sheet */
 .character-fold { width: 100%; text-align: left; cursor: pointer; padding: 8px 12px; gap: 10px; align-items: center; }
 .character-fold:hover { filter: brightness(0.97); }
+
+/* GPU queue: a tab on the right edge, unfolded into a side panel over the page */
+.gpu-tab { position: fixed; right: 0; top: 40%; writing-mode: vertical-rl; transform: rotate(180deg); padding: 12px 6px;
+  border-radius: 0 8px 8px 0; background: var(--surface); border: 1px solid var(--border); cursor: pointer; z-index: 20;
+  display: flex; gap: 6px; align-items: center; }
+.gpu-panel { position: fixed; right: 0; top: 56px; bottom: 0; width: 320px; overflow-y: auto; z-index: 20; padding: 12px;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -4px 0 16px rgba(0,0,0,.08); }
+.gpu-list { list-style: none; padding: 0; margin: 6px 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.gpu-job { position: relative; padding: 6px 24px 6px 8px; border-radius: 6px; border: 1px solid var(--border); font-size: 13px; }
+.gpu-running { border-color: var(--accent); background: var(--accent-soft); }
+.gpu-failed { border-color: #c0392b; }
+.gpu-cancel { position: absolute; right: 6px; top: 4px; font-size: 16px; }

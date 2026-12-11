@@ -6,8 +6,10 @@ from __future__ import annotations
 
 import json
 import subprocess
+from contextlib import nullcontext
 from pathlib import Path
 
+from animstudio.core.gpu_queue import gpu_job
 from animstudio.core.schemas import Project, voice_sample
 from animstudio.pipeline import clip_check
 
@@ -49,6 +51,11 @@ def run_worker(job: dict, job_file: Path) -> None:
     if not QWEN.is_file():
         raise RuntimeError(f"Qwen3-TTS n'est pas installé ({QWEN})")
     job_file.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+    with nullcontext() if job.get("device") == "cpu" else gpu_job("Voix (Qwen3-TTS)"):
+        _run(job_file)
+
+
+def _run(job_file: Path) -> None:
     p = subprocess.Popen([str(QWEN), "-I", str(WORKER), str(job_file)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True)
     tail = []

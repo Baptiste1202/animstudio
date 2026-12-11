@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -16,9 +17,10 @@ from pydantic import ValidationError
 
 from animstudio.core.config import AppConfig
 from animstudio.core.costs import CostLog
+from animstudio.core.gpu_queue import gpu_job
 from animstudio.core.schemas import CostEntry
 from animstudio.llm.base import Check, LLMError, T
-from animstudio.providers.local_comfy import comfyui_jobs, free_comfyui
+from animstudio.providers.local_comfy import free_comfyui
 
 
 def installed_models(cfg: AppConfig) -> list[str]:
@@ -45,6 +47,12 @@ def _images(content: str | list[dict]) -> list[str]:
     return [b["source"]["data"] for b in content if b.get("type") == "image"]
 
 
+# What the agent calls are, for the GPU queue panel
+PURPOSES = {"analyze": "analyse", "bible": "bible", "hooks": "accroches", "breakdown": "découpage", "direct": "metteur en scène",
+            "follow_story": "prompts qui suivent la scène", "stage_from_image": "mouvement adapté à l'image",
+            "clip_look": "coup d'œil sur un plan", "scene_prompts": "prompts des personnages"}
+
+
 class OllamaClient:
     name = "ollama"
 
@@ -56,13 +64,7 @@ class OllamaClient:
 
     def _chat(self, messages: list[dict], schema: dict) -> dict:
         llm = self.cfg.llm
-        if self._free_gpu:                      # the GPU is shared with ComfyUI
-            busy = comfyui_jobs(self.cfg.comfyui.url)
-            if busy:
-                # Loaded next to ComfyUI's models, the LLM would run on the CPU (100x slower) and slow
-                # the images down as well: refuse now rather than for 20 minutes.
-                raise LLMError(f"la carte graphique génère des images ({busy} en cours ou en attente dans ComfyUI) : "
-                               "réessaie quand elles sont finies")
+        if self._free_gpu:                      # the GPU is shared with ComfyUI: the queue gave it to us
             free_comfyui(self.cfg.comfyui.url)
         body = {"model": llm.model, "messages": messages, "format": schema, "stream": False,
                 "options": {"num_ctx": llm.num_ctx, "num_predict": llm.max_tokens}}
@@ -103,6 +105,10 @@ class OllamaClient:
         if _images(user):
             first["images"] = _images(user)
         messages: list[dict] = [{"role": "system", "content": system}, first]
+        with gpu_job(f"Agent : {PURPOSES.get(purpose, purpose)}", project_id) if self._free_gpu else nullcontext():
+            return self._ask(messages, schema, output_model, purpose, project_id, check)
+
+    def _ask(self, messages, schema, output_model, purpose, project_id, check):
         for attempt in (1, 2):
             resp = self._chat(messages, schema)
             self._log(resp, purpose, project_id)

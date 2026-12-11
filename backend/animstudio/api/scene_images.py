@@ -19,6 +19,7 @@ from animstudio.api.projects import get_project
 from animstudio.context import AppContext
 from animstudio.core import media
 from animstudio.core.budget import guard
+from animstudio.core import gpu_queue
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.places import PlaceNotFound
 from animstudio.core.repository import NotFound
@@ -85,12 +86,10 @@ def _prompt_and_refs(c: AppContext, project: Project, scene: Scene, provider_id:
 def _assets(c: AppContext, project: Project) -> SceneAssets:
     chars = {}
     for m in project.cast:
-        if m.snapshot_dir:
-            char = c.library.load_snapshot(m.snapshot_dir)
-            keys = [f"{m.snapshot_dir}/images/{n}" for n in char.reference_images]
-        else:
-            char = c.library.get(m.slug)
-            keys = [c.library.image_key(m.slug, n) for n in char.reference_images]
+        char = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
+        # The images of the project's style: kept aside when the library was in another style
+        names = char.style_images.get(project.style) or char.reference_images
+        keys = [f"{m.snapshot_dir}/images/{n}" if m.snapshot_dir else c.library.image_key(m.slug, n) for n in names]
         chars[m.slug] = (char, keys)
     places, plates = {}, {}
     for loc in project.bible.locations:
@@ -261,6 +260,21 @@ async def _run_batch(c: AppContext, project_id: str, scene_ids: list[str], provi
 
 async def _generate_one(c: AppContext, project_id: str, scene_id: str, provider_id: str, quality: str,
                         target: Target = "start") -> None:
+    try:
+        label = (f"{gpu_queue.episode_label(c.repo.get_project(project_id, with_scenes=False))} · image "
+                 f"{'de fin ' if target == 'end' else ''}scène {c.repo.get_scene(scene_id).order + 1}")
+    except NotFound:
+        return
+    try:
+        async with gpu_queue.gpu_job_async(label, project_id):
+            await _draw(c, project_id, scene_id, provider_id, quality, target)
+    except gpu_queue.JobCancelled:
+        scene = c.repo.get_scene(scene_id)
+        setattr(scene, SLOTS[target][2], Status.DRAFT)
+        c.repo.save_scene(scene)
+
+
+async def _draw(c: AppContext, project_id: str, scene_id: str, provider_id: str, quality: str, target: Target) -> None:
     pcfg = c.cfg.provider("image", provider_id)
     kind = SLOTS[target][0]
     try:

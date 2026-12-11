@@ -26,6 +26,7 @@ from pathlib import Path
 
 from animstudio.api.scene_images import FINAL_MODEL, _generate_one
 from animstudio.api.story import follow
+from animstudio.core import gpu_queue
 from animstudio.context import AppContext, build_context
 from animstudio.core.config import load_config
 from animstudio.core.schemas import Project
@@ -107,20 +108,24 @@ async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], ret
             print(f"=== {datetime.now():%H:%M:%S} {step}", flush=True)
             if step in ("images", "clips"):
                 follow_changes(c, pid, only)
-            if step == "images" or (step == "clips" and "images" not in steps):
+            if step == "clips" and "images" not in steps:
                 await images(c, pid, only)      # before animating: the images a prompt update asked to redraw
+            if step == "images":
+                await images(c, pid, only)
             elif step == "voix":
-                free_comfyui(comfy, need_gb=12, wait_s=60)          # the GPU goes to Qwen3-TTS
-                await unload_ollama(c.cfg.llm.ollama_url)
-                lines = voices.write_lines(work, c.repo.get_project(pid))
-                voices.make_takes(c, work, lines)
-                voices.pick_takes(work, lines)
+                async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(project)} · voix", pid):
+                    free_comfyui(comfy, need_gb=12, wait_s=60)          # the GPU goes to Qwen3-TTS
+                    await unload_ollama(c.cfg.llm.ollama_url)
+                    lines = voices.write_lines(work, c.repo.get_project(pid))
+                    voices.make_takes(c, work, lines)
+                    voices.pick_takes(work, lines)
             elif step == "clips":
                 await episode.clips(c, pid, work, only, RES, SEED, FULL)
             elif step == "verifier":
                 await episode.verify(c, pid, work, only, retries, RES, SEED, FULL)
             elif step == "film":
-                episode.film(c, pid, work, tight=True)
+                async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(project)} · montage", pid):
+                    episode.film(c, pid, work, tight=True)
             status.save(done=status.data["done"] + [step])
         status.save(state="done", step=None, finished_at=datetime.now().isoformat(timespec="seconds"))
         print(f"=== {datetime.now():%H:%M:%S} terminé", flush=True)

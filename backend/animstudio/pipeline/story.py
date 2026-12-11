@@ -181,7 +181,7 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
         f"Durée cible : au moins {ctx.planned_s} s de scènes (format vertical 9:16)"
         + (f" ; le montage les accélère x{ctx.speed:g}, le film dure donc au moins {p.target_duration_s} s." if ctx.speed != 1 else "."),
         f"Langue des répliques : {lang}.",
-        f"Ton : {ctx.option('tone')} · Public : {ctx.option('audience')} · Dialogues : {ctx.option('dialogue_density')}.",
+        f"Ton : {ctx.option('tone')} · Public : {ctx.option('audience')}.",
         f"Style visuel : {ctx.style.name}. Le style est ajouté automatiquement aux prompts : ne le décris pas.",
         f"Rythme « {rhythm.name} » : scènes de {rhythm.scene_duration_s[0]:g} à {rhythm.scene_duration_s[1]:g} s ; "
         f"caméra : {rhythm.camera} ; mouvements : {rhythm.motion} ; dialogues : {rhythm.dialogues} ; "

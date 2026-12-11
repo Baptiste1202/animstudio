@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from animstudio.core import gpu_queue
 from animstudio.core.config import AppConfig, load_config, secret
 from animstudio.core.costs import CostLog
 from animstudio.core.db import make_engine, make_session_factory
@@ -39,6 +40,7 @@ class AppContext:
 def build_context(cfg: AppConfig | None = None) -> AppContext:
     cfg = cfg or load_config()
     storage = LocalStorage(cfg.storage_dir)
+    gpu_queue.configure(cfg.storage_dir)
     sessions = make_session_factory(make_engine(cfg.storage_dir / "animstudio.db"))
     costs = CostLog(sessions)
     if cfg.mock:

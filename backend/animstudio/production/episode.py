@@ -23,6 +23,7 @@ from animstudio.api.scene_images import _assets, fix_chained_frame
 from animstudio.core.catalog import load_mode
 from animstudio.core.schemas import Status, Version
 from animstudio.core.storage import compact_image
+from animstudio.core import gpu_queue
 from animstudio.pipeline import clip_check, lipsync
 from animstudio.pipeline.animation import video_prompt
 from animstudio.providers import comfy_graphs as cg
@@ -276,7 +277,8 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
         project = c.repo.get_project(pid)
         scene = next(s for s in project.scenes if s.order == order - 1)
         try:
-            await clip(c, client, project, scene, work, res, seed, full, sync)
+            async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(project)} · clip scène {order}", pid):
+                await clip(c, client, project, scene, work, res, seed, full, sync)
         except Exception as e:                      # noqa: BLE001 - the other scenes go on
             print(f"ECHEC scene {order}: {e}", flush=True)
 
@@ -356,55 +358,57 @@ async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str
         free_comfyui(client.url, need_gb=22, wait_s=120)
     report = []
     for scene in scenes:
-        order = scene.order + 1
-        tag = f"scene_{order:02d}"
-        result = check_clip(c, project, scene, work, heard, look)
-        print(f"scene {order}: {'; '.join(result['problems']) or 'ok'}", flush=True)
-        history = [result]
-        for attempt in range(1, retries + 1):
-            if not result["problems"]:
-                break
-            pick = json.loads(pick_file.read_text())
-            changed = {}
-            for line_id in result["bad_lines"]:
-                text = next(x["text"] for x in lines if x["id"] == line_id)
-                take = better_take(work, line_id, text, pick[line_id])
-                if take:
-                    changed[line_id] = take
-            if result["bad_lines"] and not changed and len(result["problems"]) == len(result["bad_lines"]):
-                print(f"scene {order}: aucune autre prise ne dit le texte, à refaire à la main", flush=True)
-                break
-            keep = {f: (work / "tmp" / f.format(tag)).read_bytes() for f in SCENE_FILES if (work / "tmp" / f.format(tag)).is_file()}
-            before = pick_file.read_text()
-            if changed:
-                pick_file.write_text(json.dumps({**pick, **changed}, indent=1, ensure_ascii=False))
-                print(f"scene {order}: autre prise pour {', '.join(changed)}", flush=True)
-            await unload_ollama(c.cfg.llm.ollama_url)
-            try:
-                await clip(c, client, project, scene, work, res, seed + 101 * attempt, full)
-            except Exception as e:                  # noqa: BLE001 - the clip as it was stays
-                print(f"scene {order}: nouvel essai en échec ({e})", flush=True)
-                break
-            scene = c.repo.get_scene(scene.id)
-            if changed:
-                for line_id, take in changed.items():
-                    heard[line_id] = clip_check.transcribe([work / "voix" / take])[0]
-            if look:
-                free_comfyui(client.url, need_gb=22, wait_s=120)
-            new = check_clip(c, project, scene, work, heard, look)
-            print(f"scene {order}, essai {attempt + 1}: {'; '.join(new['problems']) or 'ok'}", flush=True)
-            history.append(new)
-            if (len(new["problems"]), -(new["lips"] or 0)) > (len(result["problems"]), -(result["lips"] or 0)):
-                # worse than before: the previous clip, its timings and its voice takes come back
-                scene.video_path = result["path"]
-                c.repo.save_scene(scene)
-                for f, data in keep.items():
-                    (work / "tmp" / f.format(tag)).write_bytes(data)
-                pick_file.write_text(before)
-                print(f"scene {order}: l'essai est moins bon, la version précédente est gardée", flush=True)
-            else:
-                result = new
-        report.append({"scene": order, "final": result, "tries": history})
+        async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(project)} · vérification scène "
+                                           f"{scene.order + 1}", pid):
+            order = scene.order + 1
+            tag = f"scene_{order:02d}"
+            result = check_clip(c, project, scene, work, heard, look)
+            print(f"scene {order}: {'; '.join(result['problems']) or 'ok'}", flush=True)
+            history = [result]
+            for attempt in range(1, retries + 1):
+                if not result["problems"]:
+                    break
+                pick = json.loads(pick_file.read_text())
+                changed = {}
+                for line_id in result["bad_lines"]:
+                    text = next(x["text"] for x in lines if x["id"] == line_id)
+                    take = better_take(work, line_id, text, pick[line_id])
+                    if take:
+                        changed[line_id] = take
+                if result["bad_lines"] and not changed and len(result["problems"]) == len(result["bad_lines"]):
+                    print(f"scene {order}: aucune autre prise ne dit le texte, à refaire à la main", flush=True)
+                    break
+                keep = {f: (work / "tmp" / f.format(tag)).read_bytes() for f in SCENE_FILES if (work / "tmp" / f.format(tag)).is_file()}
+                before = pick_file.read_text()
+                if changed:
+                    pick_file.write_text(json.dumps({**pick, **changed}, indent=1, ensure_ascii=False))
+                    print(f"scene {order}: autre prise pour {', '.join(changed)}", flush=True)
+                await unload_ollama(c.cfg.llm.ollama_url)
+                try:
+                    await clip(c, client, project, scene, work, res, seed + 101 * attempt, full)
+                except Exception as e:                  # noqa: BLE001 - the clip as it was stays
+                    print(f"scene {order}: nouvel essai en échec ({e})", flush=True)
+                    break
+                scene = c.repo.get_scene(scene.id)
+                if changed:
+                    for line_id, take in changed.items():
+                        heard[line_id] = clip_check.transcribe([work / "voix" / take])[0]
+                if look:
+                    free_comfyui(client.url, need_gb=22, wait_s=120)
+                new = check_clip(c, project, scene, work, heard, look)
+                print(f"scene {order}, essai {attempt + 1}: {'; '.join(new['problems']) or 'ok'}", flush=True)
+                history.append(new)
+                if (len(new["problems"]), -(new["lips"] or 0)) > (len(result["problems"]), -(result["lips"] or 0)):
+                    # worse than before: the previous clip, its timings and its voice takes come back
+                    scene.video_path = result["path"]
+                    c.repo.save_scene(scene)
+                    for f, data in keep.items():
+                        (work / "tmp" / f.format(tag)).write_bytes(data)
+                    pick_file.write_text(before)
+                    print(f"scene {order}: l'essai est moins bon, la version précédente est gardée", flush=True)
+                else:
+                    result = new
+            report.append({"scene": order, "final": result, "tries": history})
     (work / "verification.json").write_text(json.dumps(report, indent=1, ensure_ascii=False))
     md = ["# Vérification des plans", "", "| Plan | Lèvres | Visage (départ) | Problèmes restants | Essais |",
           "|---|---|---|---|---|"]

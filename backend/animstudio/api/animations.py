@@ -18,6 +18,7 @@ from animstudio.api.story import needs_restaging, restage
 from animstudio.context import AppContext
 from animstudio.core import media
 from animstudio.core.budget import guard
+from animstudio.core import gpu_queue
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.repository import NotFound
 from animstudio.core.schemas import Character, Project, Scene, Status, Version
@@ -222,6 +223,18 @@ def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
 
 
 async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution: str) -> None:
+    label = (f"{gpu_queue.episode_label(c.repo.get_project(project_id, with_scenes=False))} · animation scène "
+             f"{c.repo.get_scene(scene_id).order + 1}")
+    try:
+        async with gpu_queue.gpu_job_async(label, project_id):
+            await _animate(c, project_id, scene_id, resolution)
+    except gpu_queue.JobCancelled:
+        scene = c.repo.get_scene(scene_id)
+        scene.video_status = Status.DRAFT
+        c.repo.save_scene(scene)
+
+
+async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: str) -> None:
     try:
         project = c.repo.get_project(project_id, with_scenes=False)
         scene = c.repo.get_scene(scene_id)

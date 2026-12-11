@@ -461,4 +461,16 @@ export interface NewsScenario { title: string; logline: string; script: string; 
 export interface NewsRun { day: string; fetched_at: string; mock: boolean; failed: string[]; excluded?: number; headlines: Headline[];
   ideas: NewsIdea[]; scenarios: Record<string, NewsScenario>; projects: Record<string, string> }
 
+// One piece of work on the tower's card (core/gpu_queue.py)
+export interface GpuJob {
+  id: string;
+  label: string;
+  project_id: string | null;
+  state: "waiting" | "running" | "done" | "failed" | "cancelled";
+  created: string;
+  started: string | null;
+  finished: string | null;
+  error: string;
+}
+
 export interface LibraryStyle { style: string; with_images: Record<string, number>; characters: number }

@@ -10,6 +10,7 @@ import type {
   PlaceView,
   Project,
   VoiceTry,
+  GpuJob,
   ProjectFile,
   SceneImageOptions,
   SceneImagePreview,
@@ -196,6 +197,8 @@ export const api = {
     request<Character>("POST", `/api/characters/${slug}/voice-tries/${stem}/adopt`),
   removeVoiceTry: (slug: string, stem: string) =>
     request<VoiceTry[]>("DELETE", `/api/characters/${slug}/voice-tries/${stem}`),
+  gpuJobs: () => request<GpuJob[]>("GET", "/api/gpu-queue/jobs"),
+  cancelGpuJob: (id: string) => request<GpuJob[]>("DELETE", `/api/gpu-queue/jobs/${id}`),
   voiceTries: (slug: string) => request<VoiceTry[]>("GET", `/api/characters/${slug}/voice-tries`),
   tryVoice: (slug: string, text: string, emotion: string) =>
     request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-tries`, { text, emotion }),

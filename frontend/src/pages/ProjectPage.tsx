@@ -206,11 +206,6 @@ function SettingsCard({ project, mode, styles, onChange, setSetting }: {
             {opt("audience").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </label>
-        <label className="field">Dialogues
-          <select value={s.dialogue_density} onChange={(e) => setSetting("dialogue_density", e.target.value)}>
-            {opt("dialogue_density").map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-        </label>
         <label className="field">Durée cible (s)
           <input type="number" min={15} max={600} defaultValue={project.target_duration_s}
                  onBlur={(e) => Number(e.target.value) !== project.target_duration_s &&

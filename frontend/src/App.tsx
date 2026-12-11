@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
+import GpuQueue from "./components/GpuQueue";
 import CharactersPage from "./pages/CharactersPage";
 import ProjectPage from "./pages/ProjectPage";
 import PlacesPage from "./pages/PlacesPage";
@@ -44,6 +45,7 @@ export default function App() {
           <Route path="*" element={<p>Page introuvable.</p>} />
         </Routes>
       </main>
+      <GpuQueue />
     </div>
   );
 }
