@@ -163,10 +163,11 @@ function ViewsEditor({ place: p, onChanged }: { place: Place; onChanged: () => v
             <option value="">pas de plateau</option>
             {p.images.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
-          {!v.plates[style] && v.id && !dirty && Object.keys(v.plates).length > 0 && (
+          {v.id && !dirty && Object.keys(v.plates).some((st) => st !== style) && (
             <button disabled={draw.isPending} title="Même pièce, même cadrage, redessinée dans ce style (quelques minutes)"
-                    onClick={() => draw.mutate(v.id)}>
-              {draw.isPending && draw.variables === v.id ? "Dessin…" : `Dessiner en ${styleName}`}</button>)}
+                    onClick={() => (!v.plates[style] || confirm(`Redessiner le plateau « ${v.name} » en ${styleName} ? `
+                      + "L'actuel reste dans les images du lieu.")) && draw.mutate(v.id)}>
+              {draw.isPending && draw.variables === v.id ? "Dessin…" : `${v.plates[style] ? "Redessiner" : "Dessiner"} en ${styleName}`}</button>)}
           <button className="danger" onClick={() => setViews(views.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}

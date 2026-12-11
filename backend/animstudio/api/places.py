@@ -88,10 +88,16 @@ class PlateDraw(BaseModel):
 def plate_prompt(view: PlaceView, style, n_style: int) -> str:
     look = (f" Images 2 to {n_style + 1} only show the drawing style to match: take nothing else from them, "
             "no person, no object, no furniture.") if n_style else ""
-    return (f"Image 1 is an empty room seen from a fixed camera position ({view.description}). Redraw exactly "
-            "the same empty room: the same layout, walls, openings, furniture and objects at the same places, the "
-            "same camera position, height, angle and lens, the same time of day and light sources." + look +
-            " Nobody in the room: no people, no characters, no animals. No text, no watermark. "
+    # v1 asked for "the same time of day and light sources": the model kept the photo's flat light and only
+    # outlined it. The room and the framing are kept; the light and the paint are the style's.
+    return ("Repaint image 1 entirely in the target style below. It is an empty room seen from a fixed camera "
+            f"position ({view.description}). Keep exactly the same room: the same layout, walls, openings, "
+            "furniture and objects at the same places, the same camera position, height, angle and lens. Do not "
+            "keep the photograph's flat light and textures: relight it the way the style lights its scenes, from "
+            "the room's own light sources (window, fire, candles), with warm saturated pools of light against deep "
+            "shadows, and paint every surface with visible brushwork, as a frame of the animated series, not a "
+            "filtered photograph." + look +
+            " Nobody in the room: no people, no characters, no animals. No text, no watermark. Target style: "
             f"{style.image_suffix}.")
 
 
