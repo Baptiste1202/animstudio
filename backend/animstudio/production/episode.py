@@ -1,20 +1,16 @@
-"""Clips of an episode with the validated voice chain, all local and free:
-our voice (Qwen3-TTS) -> LTX-2.5 around the imposed voice -> lips synced to it (LatentSync, one pass per
-speaker) -> MMAudio effects -> mix.
+"""Clips, check and film of an episode with the validated chain, all local and free:
+our voice (Qwen3-TTS, see voices.py) -> LTX-2.5 around the imposed voice -> lips synced to it (LatentSync, kept only
+when they follow the voice better than LTX's own) -> MMAudio effects -> mix; then each clip checked (lips, voice,
+face, look) and redone when it fails; then the film cut on the words.
 
-  python scripts/finish_episode.py <project_id> <work_dir> clips [--scenes 1,2] [--res 720p]
-  python scripts/finish_episode.py <project_id> <work_dir> film [--speed 1.2] [--cut serre]
-
-work_dir/voix: lignes.json (id, scene, char, text) and choix.json (line id -> wav file name).
-Each clip becomes a new version of the scene (never validated here). film: work_dir/episode.mp4
-(+ _sous_titres.mp4 with burnt-in subtitles). The AI notice is not burnt in: TikTok shows it from the
-video's metadata ("Contenu généré par IA", ticked when publishing).
+Driven by animstudio.production.run (one command, or the app's "Fabrication" panel). The work folder holds
+voix/lignes.json (id, scene, char, text, emotion), voix/choix.json (line id -> take) and tmp/. Each clip becomes
+a new version of the scene (never validated here). film: work/episode.mp4 (+ _sous_titres.mp4). The AI notice
+is not burnt in: TikTok shows it from the video's metadata ("Contenu généré par IA", ticked when publishing).
 """
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import json
 import shutil
 import subprocess
@@ -24,13 +20,10 @@ from animstudio.api.animations import _characters, _style, _take_last_frame
 from animstudio.api.story import needs_restaging, restage
 from animstudio.api.export import FILM_FILES, film_key
 from animstudio.api.scene_images import _assets, fix_chained_frame
-from animstudio.context import build_context
 from animstudio.core.catalog import load_mode
-from animstudio.core.config import load_config
-from animstudio.core import media
 from animstudio.core.schemas import Status, Version
 from animstudio.core.storage import compact_image
-from animstudio.pipeline import lipsync
+from animstudio.pipeline import clip_check, lipsync
 from animstudio.pipeline.animation import video_prompt
 from animstudio.providers import comfy_graphs as cg
 from animstudio.providers.local_comfy import LocalComfyClient, free_comfyui, unload_ollama
@@ -42,6 +35,12 @@ LEAD, GAP, TAIL = 0.8, 0.7, 1.2        # silences around the lines, seconds: tim
 MAX_EXTRA = 1.5                        # more silence at most, to get closer to the planned duration
 # --pace nerveux (the mode's social-media rhythm, a cut every ~2 s): tight silences around the lines
 PACES = {"normal": (LEAD, GAP, TAIL, MAX_EXTRA), "nerveux": (0.3, 0.4, 0.6, 0.5)}
+
+
+def set_pace(name: str) -> None:
+    """Silences around the lines for the clips made from now on ("nerveux": the validated one)."""
+    global LEAD, GAP, TAIL, MAX_EXTRA
+    LEAD, GAP, TAIL, MAX_EXTRA = PACES[name]
 NEGATIVE_SFX = "human voice, speech, talking, whispering, crowd chatter, singing, music"
 TRIM = "silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse"
 
@@ -125,8 +124,20 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
     return raw, padded, clip_s
 
 
-# Video LoRAs (--lora slug=file:strength): used on the shots where that character is alone
-VIDEO_LORAS: dict[str, tuple[str, float]] = {}
+LIPS_TIE = 0.02     # LTX's own mouth kept unless LatentSync's follows the voice better by more than this
+
+
+def video_lora(c, slug: str) -> tuple[str, float] | None:
+    """The character's video LoRA (sheet field video_lora, "file.safetensors:strength"), used on the shots where
+    they are alone."""
+    try:
+        spec = c.library.get(slug).video_lora.strip()
+    except Exception:                               # noqa: BLE001 - an extra without a sheet
+        return None
+    if not spec:
+        return None
+    file, _, strength = spec.partition(":")
+    return file, float(strength or 1.0)
 
 
 # MMAudio's room tones carry a loud rumble (half their energy under 150 Hz, 11 Dec 2026): cut, it hums under the voices
@@ -151,7 +162,7 @@ def mix_audio(voice: Path, sfx: Path, out: Path, spoken: bool = True) -> None:
 
 async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
-    lora = VIDEO_LORAS.get(scene.characters[0]) if len(scene.characters) == 1 else None
+    lora = video_lora(c, scene.characters[0]) if len(scene.characters) == 1 else None
     if scene.use_last_image and scene.order > 0:
         scene = _take_last_frame(c, project.id, scene)
         fixed = await fix_chained_frame(c, project, scene)     # small faces of a 704x1280 frame redrawn
@@ -193,13 +204,22 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
                "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[a]", "-map", "[a]", str(padded))
     free_comfyui(client.url, need_gb=20, wait_s=60)
     await unload_ollama(c.cfg.llm.ollama_url)    # LatentSync needs ~18 GB
-    synced = []
+    synced, lips_note = [], ""
     if sync and times:                      # LTX often moves the wrong mouth, or none: lips redrawn on the voice
         assets = _assets(c, project)
         on_screen = {s: assets.characters[s][1] for s in scene.characters if s in assets.characters}
         names = {s: assets.characters[s][0].name for s in on_screen}
         out = work / "tmp" / f"scene_{order:02d}_levres.mp4"
         synced = lipsync.sync(c.storage, raw, padded, times, on_screen, names, out)
+        if synced and len(scene.characters) == 1 and len({x["char"] for x in times}) == 1:
+            # One face, one speaker: LTX's own mouth is kept when it follows the voice as well as LatentSync's,
+            # it is sharper (11 Dec 2026: better on Marine Le Pen without a LoRA, worse on Léna with hers)
+            own, redrawn = clip_check.lip_sync(c.storage, raw, padded), clip_check.lip_sync(c.storage, out, padded)
+            lips_note = f"lèvres LTX {own:.2f} / LatentSync {redrawn:.2f}"
+            if own >= redrawn - LIPS_TIE:
+                synced = []
+                lips_note += " : celles de LTX"
+            print(f"scene {order}: {lips_note}", flush=True)
         if synced:
             raw = out
             print(f"scene {order}: lèvres synchronisées : {', '.join(synced)}", flush=True)
@@ -228,7 +248,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
                                   note=f"{res}{' · LTX complet' if full else ''}{f' · LoRA vidéo {lora[0]}' if lora else ''}"
                                        " · voix imposée + bruitages"
-                                       + (f" · lèvres synchronisées : {', '.join(synced)}" if synced else "")))
+                                       + (f" · lèvres synchronisées : {', '.join(synced)}" if synced else "")
+                                       + (f" · {lips_note}" if lips_note else "")))
     scene.video_path, scene.video_status, scene.video_error, scene.video_validated = key, Status.READY, "", False
     c.repo.save_scene(scene)
     (work / "tmp" / f"scene_{order:02d}.json").write_text(json.dumps({"clip_s": clip_s, "lines": times}, ensure_ascii=False))
@@ -258,6 +279,142 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
             await clip(c, client, project, scene, work, res, seed, full, sync)
         except Exception as e:                      # noqa: BLE001 - the other scenes go on
             print(f"ECHEC scene {order}: {e}", flush=True)
+
+
+# --- verifier: every clip checked (lips, voice, face, look), the failed ones done again -------------------
+
+def _takes(work: Path, line_id: str) -> list[Path]:
+    return sorted((work / "voix").glob(f"{line_id}_*_qwen.wav"))
+
+
+def check_clip(c, project, scene, work: Path, heard: dict[str, str], look: bool = True) -> dict:
+    """The checks of the scene's current clip: {"problems": [...], "lips", "face", "base", "bad_lines", ...}."""
+    order = scene.order + 1
+    info = json.loads((work / "tmp" / f"scene_{order:02d}.json").read_text())
+    video, voice = c.storage.path(scene.video_path), work / "tmp" / f"scene_{order:02d}_voix_pad.wav"
+    out = {"scene": order, "path": scene.video_path, "problems": [], "lips": None, "face": None, "base": None,
+           "bad_lines": [], "look": []}
+    if info["lines"] and voice.is_file():
+        out["lips"] = round(clip_check.lip_sync(c.storage, video, voice), 2)
+        if out["lips"] < clip_check.LIPS_MIN:
+            out["problems"].append(f"lèvres qui ne suivent pas la voix ({out['lips']:.2f})")
+    for x in info["lines"]:
+        ratio = clip_check.heard_ratio(x["text"], heard.get(x["id"], ""))
+        if heard.get(x["id"]) is not None and ratio < clip_check.VOICE_MIN:
+            out["bad_lines"].append(x["id"])
+            out["problems"].append(f"voix {x['id']} : « {heard[x['id']]} » au lieu de « {x['text']} »")
+    assets = _assets(c, project)
+    if len(scene.characters) == 1 and scene.characters[0] in assets.characters:
+        import cv2
+        keys = assets.characters[scene.characters[0]][1]
+        start = cv2.imread(str(work / "tmp" / f"scene_{order:02d}.jpg"))
+        out["base"] = round(clip_check.identity(c.storage, start, keys), 2) if start is not None else None
+        out["face"] = round(clip_check.clip_identity(c.storage, video, keys), 2)
+        if (out["base"] is not None and out["base"] > -1 and -1 < out["face"] < out["base"] - clip_check.FACE_DROP
+                and out["face"] < clip_check.FACE_MIN):
+            out["problems"].append(f"visage qui n'est plus le même ({out['face']:.2f} contre {out['base']:.2f} "
+                                   "sur l'image de départ)")
+    if look:
+        names = [assets.characters[s][0].name for s in scene.characters if s in assets.characters]
+        try:
+            seen = clip_check.look(c.llm, clip_check.three_frames(video), scene.summary or scene.image_prompt, names,
+                                   project.id)
+        except Exception as e:                      # noqa: BLE001 - the other checks still count
+            out["look"] = [f"regard impossible : {str(e)[:120]}"]
+        else:
+            out["look"] = seen.problems
+            if seen.serious and seen.problems:
+                out["problems"] += [f"à l'image : {x}" for x in seen.problems]
+    return out
+
+
+def better_take(work: Path, line_id: str, text: str, current: str) -> str | None:
+    """The take of this line that says its text best, when it is better than the current one."""
+    takes = _takes(work, line_id)
+    texts = clip_check.transcribe(takes)
+    scored = sorted(((clip_check.heard_ratio(text, h), t.name) for t, h in zip(takes, texts)), reverse=True)
+    if scored and scored[0][1] != current and scored[0][0] >= clip_check.VOICE_MIN:
+        return scored[0][1]
+    return None
+
+
+SCENE_FILES = ("{}.json", "{}_voix_pad.wav", "{}_voix.wav", "{}_sfx.wav", "{}_mix.wav")
+
+
+async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str, seed: int, full: bool,
+                 look: bool = True) -> None:
+    """Checks every clip (or `only`), redoes the failed ones up to `retries` times (another voice take when the
+    voice is wrong, another seed otherwise) and keeps the best version; report in verification.md."""
+    client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
+    pick_file = work / "voix" / "choix.json"
+    project = c.repo.get_project(pid)
+    scenes = [s for s in project.scenes if s.video_path and (not only or s.order + 1 in only)
+              and (work / "tmp" / f"scene_{s.order + 1:02d}.json").is_file()]
+    lines = [x for s in scenes for x in json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())["lines"]]
+    heard = dict(zip([x["id"] for x in lines], clip_check.transcribe([work / "tmp" / f"{x['id']}.wav" for x in lines])))
+    if look:
+        free_comfyui(client.url, need_gb=22, wait_s=120)
+    report = []
+    for scene in scenes:
+        order = scene.order + 1
+        tag = f"scene_{order:02d}"
+        result = check_clip(c, project, scene, work, heard, look)
+        print(f"scene {order}: {'; '.join(result['problems']) or 'ok'}", flush=True)
+        history = [result]
+        for attempt in range(1, retries + 1):
+            if not result["problems"]:
+                break
+            pick = json.loads(pick_file.read_text())
+            changed = {}
+            for line_id in result["bad_lines"]:
+                text = next(x["text"] for x in lines if x["id"] == line_id)
+                take = better_take(work, line_id, text, pick[line_id])
+                if take:
+                    changed[line_id] = take
+            if result["bad_lines"] and not changed and len(result["problems"]) == len(result["bad_lines"]):
+                print(f"scene {order}: aucune autre prise ne dit le texte, à refaire à la main", flush=True)
+                break
+            keep = {f: (work / "tmp" / f.format(tag)).read_bytes() for f in SCENE_FILES if (work / "tmp" / f.format(tag)).is_file()}
+            before = pick_file.read_text()
+            if changed:
+                pick_file.write_text(json.dumps({**pick, **changed}, indent=1, ensure_ascii=False))
+                print(f"scene {order}: autre prise pour {', '.join(changed)}", flush=True)
+            await unload_ollama(c.cfg.llm.ollama_url)
+            try:
+                await clip(c, client, project, scene, work, res, seed + 101 * attempt, full)
+            except Exception as e:                  # noqa: BLE001 - the clip as it was stays
+                print(f"scene {order}: nouvel essai en échec ({e})", flush=True)
+                break
+            scene = c.repo.get_scene(scene.id)
+            if changed:
+                for line_id, take in changed.items():
+                    heard[line_id] = clip_check.transcribe([work / "voix" / take])[0]
+            if look:
+                free_comfyui(client.url, need_gb=22, wait_s=120)
+            new = check_clip(c, project, scene, work, heard, look)
+            print(f"scene {order}, essai {attempt + 1}: {'; '.join(new['problems']) or 'ok'}", flush=True)
+            history.append(new)
+            if (len(new["problems"]), -(new["lips"] or 0)) > (len(result["problems"]), -(result["lips"] or 0)):
+                # worse than before: the previous clip, its timings and its voice takes come back
+                scene.video_path = result["path"]
+                c.repo.save_scene(scene)
+                for f, data in keep.items():
+                    (work / "tmp" / f.format(tag)).write_bytes(data)
+                pick_file.write_text(before)
+                print(f"scene {order}: l'essai est moins bon, la version précédente est gardée", flush=True)
+            else:
+                result = new
+        report.append({"scene": order, "final": result, "tries": history})
+    (work / "verification.json").write_text(json.dumps(report, indent=1, ensure_ascii=False))
+    md = ["# Vérification des plans", "", "| Plan | Lèvres | Visage (départ) | Problèmes restants | Essais |",
+          "|---|---|---|---|---|"]
+    for r in report:
+        f = r["final"]
+        face = f"{f['face']} ({f['base']})" if f["face"] is not None else "–"
+        md.append(f"| {r['scene']} | {f['lips'] if f['lips'] is not None else '–'} | {face} | "
+                  f"{'<br>'.join(f['problems']) or 'aucun'} | {len(r['tries'])} |")
+    (work / "verification.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    print("rapport :", work / "verification.md", flush=True)
 
 
 def remix(c, pid: str, work: Path, only: set[int]) -> None:
@@ -353,34 +510,3 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
     for name in FILM_FILES:                 # offered for download at the app's export step
         c.storage.copy_in(work / name, film_key(pid, name))
     print("film", round(t, 1), "s", f"(accéléré x{speed:g})" if speed != 1 else "")
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "remix", "film"])
-    ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
-    ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
-    ap.add_argument("--no-lipsync", action="store_true", help="keep the mouths as LTX drew them")
-    ap.add_argument("--lora", action="append", default=[], metavar="SLUG=FILE:STRENGTH",
-                    help="clips: a character's video LoRA, on the shots where they are alone (repeatable)")
-    ap.add_argument("--pace", choices=sorted(PACES), default="normal", help="clips: silences around the lines")
-    ap.add_argument("--speed", type=float, default=None, help="film: speed-up of every scene (default: the mode's)")
-    ap.add_argument("--cut", choices=["large", "serre"], default="large",
-                    help="film: whole clips, or each one cut on its first and last word")
-    a = ap.parse_args()
-    work = a.work.resolve()
-    (work / "tmp").mkdir(parents=True, exist_ok=True)
-    LEAD, GAP, TAIL, MAX_EXTRA = PACES[a.pace]
-    cfg = load_config()
-    cfg.mock = False        # this script only uses the local, free models (Ollama, ComfyUI, Docker)
-    ctx = build_context(cfg)
-    for x in a.lora:
-        slug, spec = x.split("=", 1)
-        file, _, strength = spec.partition(":")
-        VIDEO_LORAS[slug] = (file, float(strength or 1.0))
-    if a.what == "clips":
-        asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full, not a.no_lipsync))
-    elif a.what == "remix":
-        remix(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x})
-    else:
-        film(ctx, a.project, work, a.speed, a.cut == "serre")

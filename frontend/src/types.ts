@@ -12,11 +12,20 @@ export interface Voice {
   reference_audio: string | null;
   reference_note: string;
   notes: string;
+  samples?: VoiceSample[];
+}
+
+export interface VoiceSample {
+  audio: string;
+  text: string;
+  emotions: string[];
+  source: string;
 }
 
 export interface Character {
   id: string;
   slug: string;
+  video_lora?: string;
   name: string;
   description: string;
   outfit: string;
@@ -172,6 +181,7 @@ export interface Project {
   id: string;
   slug: string;
   title: string;
+  episode: number | null;
   mode: string;
   style: string;
   settings: ProjectSettings;
@@ -190,6 +200,37 @@ export interface Project {
   current_step: number;
   spent_usd: number;
   updated_at: string;
+}
+
+/** The "Fabrication" panel: the background production of an episode. */
+export interface Production {
+  steps: string[];
+  work: string | null;
+  status: {
+    state: "running" | "done" | "failed" | "stopped";
+    step: string | null;
+    done: string[];
+    error: string;
+    started_at: string;
+    finished_at: string | null;
+  } | null;
+  log: string[];
+}
+
+/** The series bible (serie.yaml): the writing rules every agent reads. */
+export interface Series {
+  name: string;
+  universe: string;
+  satire: string[];
+  language: string[];
+  opening: string[];
+  ending: string[];
+}
+
+/** "Épisode 6 · Le Bug de Gaspard"; the title alone when it is already "Episode 3" or the project has no number. */
+export function episodeName(p: Pick<Project, "episode" | "title">): string {
+  if (p.episode == null || /^[ÉéEe]pisode\s*\d+$/.test(p.title.trim())) return p.title;
+  return `Épisode ${p.episode} · ${p.title}`;
 }
 
 export interface RhythmPreset {

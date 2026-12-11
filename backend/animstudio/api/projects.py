@@ -78,6 +78,7 @@ def get_project(project_id: str, c: AppContext = Depends(ctx)):
 
 class ProjectUpdate(BaseModel):
     title: str | None = None
+    episode: int | None = None
     script: str | None = None
     style: str | None = None
     settings: dict | None = None
@@ -112,6 +113,8 @@ def update_project(project_id: str, body: ProjectUpdate, c: AppContext = Depends
         changes["settings"] = project.settings.model_copy(update=changes["settings"]).model_dump()
     if "title" in changes:
         changes["slug"] = c.repo.unique_slug(changes["title"], exclude_id=project.id)
+    if changes.get("episode") is not None and changes["episode"] < 1:
+        raise CatalogError("le numéro d'épisode commence à 1")
     if changes.get("current_step") is not None and not 1 <= changes["current_step"] <= 7:
         raise CatalogError("étape inconnue")
     updated = Project.model_validate({**project.model_dump(), **changes})

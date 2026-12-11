@@ -97,12 +97,10 @@ class NewsFeed(BaseModel):
 
 
 class NewsConfig(BaseModel):
-    """News agent: public RSS feeds read for the previous day's news, and the series' universe the
-    stories are transposed into."""
+    """News agent: public RSS feeds read for the previous day's news."""
     feeds: list[NewsFeed] = Field(default_factory=list)
     per_feed: int = 12                   # headlines kept per feed, so that no source takes all the room
-    max_headlines: int = 90
-    universe: str = ""
+    max_headlines: int = 90            # the series the stories are transposed into: serie.yaml (core/series.py)
 
 
 class BudgetConfig(BaseModel):

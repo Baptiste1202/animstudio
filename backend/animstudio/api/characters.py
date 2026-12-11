@@ -3,19 +3,23 @@ character in a series style (source images + style board -> final image)."""
 
 from __future__ import annotations
 
+import asyncio
+import subprocess
 from pathlib import PurePosixPath
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from pydantic import BaseModel
 
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
-from animstudio.core.schemas import Voice
+from animstudio.core.schemas import Voice, VoiceSample
 from animstudio.pipeline.character_sheet import VIEWS, build_prompt, pick_references
+from animstudio.production.voices import run_worker
 from animstudio.providers import specs
+from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 from animstudio.providers.registry import ProviderRegistry
 
 router = APIRouter(prefix="/api/characters", tags=["characters"])
@@ -208,3 +212,78 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
     return {"character": _out(c, char), "cost_usd": res.cost_usd, "mock": c.cfg.mock, "prompt": prompt,
             "references": {"subject": len(subject), "style": len(style_refs)}, "model": pcfg.label,
             "quality": body.quality}
+
+
+# --- voice samples: what the episode voices are cloned from (Qwen3-TTS) --------------------------------------
+
+def _sample_key(slug: str, stem: str) -> str:
+    return f"library/characters/{slug}/voice/{stem}_{uuid4().hex[:6]}.wav"
+
+
+@router.post("/{slug}/voice-samples")
+async def add_voice_sample(slug: str, file: UploadFile = File(...), text: str = Form(...), emotions: str = Form(""),
+                           source: str = Form(""), c: AppContext = Depends(ctx)):
+    """A recording of the character's voice (5 to 20 s, one voice, no music) and its exact words. emotions: the
+    lines' emotions it serves (angry, happy…, comma separated); none: the default sample."""
+    char = c.library.get(slug)
+    data = await file.read()
+    if len(data) > MAX_UPLOAD_MB * 1_000_000:
+        raise CatalogError(f"{file.filename} dépasse {MAX_UPLOAD_MB} Mo")
+    if not text.strip():
+        raise CatalogError("écris les mots exacts de l'extrait : la voix est clonée à partir d'eux")
+    key = _sample_key(slug, PurePosixPath(file.filename or "voix").stem[:40] or "voix")
+    raw = c.storage.path(key).with_suffix(".upload")
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    raw.write_bytes(data)
+    try:                                            # any audio or video file: mono wav, 24 kHz
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-vn", "-ac", "1", "-ar", "24000",
+                        str(c.storage.path(key))], check=True, capture_output=True)
+    except subprocess.CalledProcessError as e:
+        raise CatalogError(f"fichier audio illisible : {e.stderr.decode()[-200:]}") from None
+    finally:
+        raw.unlink(missing_ok=True)
+    sample = VoiceSample(audio=key, text=text.strip(), source=source.strip(),
+                         emotions=[x.strip() for x in emotions.split(",") if x.strip()])
+    voice = char.voice.model_copy(update={"samples": [*char.voice.samples, sample]})
+    return _out(c, c.library.update(slug, {"voice": voice.model_dump()}))
+
+
+@router.delete("/{slug}/voice-samples/{index}")
+def remove_voice_sample(slug: str, index: int, c: AppContext = Depends(ctx)):
+    char = c.library.get(slug)
+    if not 0 <= index < len(char.voice.samples):
+        raise CatalogError("extrait de voix inconnu")
+    samples = [s for i, s in enumerate(char.voice.samples) if i != index]
+    return _out(c, c.library.update(slug, {"voice": {**char.voice.model_dump(), "samples": [s.model_dump() for s in samples]}}))
+
+
+class VoiceDesign(BaseModel):
+    instruct: str                   # the voice, described (English works best): "nasal, high-energy male voice…"
+    text: str                       # what the invented voice says: it becomes the sample's words
+
+
+@router.post("/{slug}/voice-design")
+async def design_voice(slug: str, body: VoiceDesign, c: AppContext = Depends(ctx)):
+    """A voice invented from its description (Qwen3-TTS VoiceDesign, on the tower's GPU, about a minute), for a
+    character with no real recording: it becomes their default sample."""
+    if c.cfg.mock:
+        raise CatalogError("mode simulation : la voix serait inventée par le vrai modèle de la tour")
+    char = c.library.get(slug)
+    if not body.instruct.strip() or not body.text.strip():
+        raise CatalogError("décris la voix et écris la phrase qu'elle doit dire")
+    key = _sample_key(slug, "voix_inventee")
+    c.storage.path(key).parent.mkdir(parents=True, exist_ok=True)
+    free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
+    await unload_ollama(c.cfg.llm.ollama_url)
+    job = c.storage.path(key).with_suffix(".json")
+    try:
+        await asyncio.to_thread(run_worker, {"design": [{"text": body.text.strip(), "instruct": body.instruct.strip(),
+                                                         "seed": 1, "out": str(c.storage.path(key))}]}, job)
+    except RuntimeError as e:
+        raise CatalogError(str(e)) from None
+    finally:
+        job.unlink(missing_ok=True)
+    sample = VoiceSample(audio=key, text=body.text.strip(), source=f"voix inventée (Qwen3-TTS VoiceDesign) : {body.instruct.strip()}")
+    others = [s for s in char.voice.samples if s.emotions]          # the new one is the default sample
+    voice = char.voice.model_copy(update={"samples": [sample, *others]})
+    return _out(c, c.library.update(slug, {"voice": voice.model_dump()}))

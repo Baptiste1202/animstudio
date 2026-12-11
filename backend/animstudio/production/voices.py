@@ -1,0 +1,99 @@
+"""The episode's lines in the characters' voices: voix/lignes.json from the scenes, three Qwen3-TTS takes per line
+cloned from the character's voice sample (sheet: voice.samples, by emotion), and the take Whisper hears saying the
+line best, in voix/choix.json. A take chosen by hand stays chosen while its line does not change."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from animstudio.core.schemas import Project, voice_sample
+from animstudio.pipeline import clip_check
+
+QWEN = Path.home() / ".local/share/tts-tests/qwen/bin/python"
+WORKER = Path(__file__).resolve().parents[3] / "workers" / "voices" / "qwen_voices.py"
+SEEDS = (1, 2, 3)
+
+
+def lines_of(project: Project) -> list[dict]:
+    return [{"id": f"s{s.order + 1:02d}_{i}", "scene": s.order + 1, "char": d.character, "text": d.line.strip(),
+             "emotion": d.emotion} for s in project.scenes for i, d in enumerate(s.dialogues) if d.line.strip()]
+
+
+def _takes(voix: Path, line_id: str) -> list[Path]:
+    return sorted(voix.glob(f"{line_id}_*_qwen.wav"))
+
+
+def write_lines(work: Path, project: Project) -> list[dict]:
+    """lignes.json from the scenes. A line whose words or speaker changed loses its takes and its choice."""
+    voix = work / "voix"
+    voix.mkdir(parents=True, exist_ok=True)
+    lines = lines_of(project)
+    old = {x["id"]: x for x in json.loads((voix / "lignes.json").read_text())} if (voix / "lignes.json").is_file() else {}
+    pick = json.loads((voix / "choix.json").read_text()) if (voix / "choix.json").is_file() else {}
+    for x in lines:
+        before = old.get(x["id"])
+        if before and (before["text"], before["char"]) != (x["text"], x["char"]):
+            for f in _takes(voix, x["id"]):
+                f.unlink()
+            pick.pop(x["id"], None)
+    pick = {k: v for k, v in pick.items() if k in {x["id"] for x in lines}}
+    (voix / "lignes.json").write_text(json.dumps(lines, indent=1, ensure_ascii=False), encoding="utf-8")
+    (voix / "choix.json").write_text(json.dumps(pick, indent=1, ensure_ascii=False), encoding="utf-8")
+    return lines
+
+
+def run_worker(job: dict, job_file: Path) -> None:
+    """Qwen3-TTS in its own venv, its output in ours (and so in the production log)."""
+    if not QWEN.is_file():
+        raise RuntimeError(f"Qwen3-TTS n'est pas installé ({QWEN})")
+    job_file.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
+    p = subprocess.Popen([str(QWEN), "-I", str(WORKER), str(job_file)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True)
+    tail = []
+    for line in p.stdout:                       # type: ignore[union-attr]
+        if line.startswith(("prise", "voix inventée")):
+            print(line.rstrip(), flush=True)
+        tail = (tail + [line])[-15:]
+    if p.wait() != 0:
+        raise RuntimeError("Qwen3-TTS : " + "".join(tail)[-800:])
+
+
+def make_takes(c, work: Path, lines: list[dict]) -> None:
+    """Three takes of every line that has none yet, each in the voice of the character's sample."""
+    voix = work / "voix"
+    takes, missing = [], set()
+    for x in lines:
+        if _takes(voix, x["id"]):
+            continue
+        sample = voice_sample(c.library.get(x["char"]).voice, x["emotion"])
+        if sample is None:
+            missing.add(x["char"])
+            continue
+        takes += [{"text": x["text"], "sample": str(c.storage.path(sample.audio)), "sample_text": sample.text,
+                   "seed": seed, "out": str(voix / f"{x['id']}_{seed}_qwen.wav")} for seed in SEEDS]
+    if missing:
+        raise RuntimeError(f"pas de voix de référence pour : {', '.join(sorted(missing))} (fiche du personnage, "
+                           "page Personnages)")
+    if takes:
+        print(f"voix : {len(takes)} prises à dire", flush=True)
+        run_worker({"takes": takes}, work / "tmp" / "voix_job.json")
+
+
+def pick_takes(work: Path, lines: list[dict]) -> dict[str, str]:
+    """For each line without a chosen take, the take Whisper hears saying it best."""
+    voix = work / "voix"
+    pick = json.loads((voix / "choix.json").read_text()) if (voix / "choix.json").is_file() else {}
+    todo = [x for x in lines if not (pick.get(x["id"]) and (voix / pick[x["id"]]).is_file())]
+    files = [(x, f) for x in todo for f in _takes(voix, x["id"])]
+    heard = clip_check.transcribe([f for _, f in files])
+    for x in todo:
+        scored = [(clip_check.heard_ratio(x["text"], h), f.name, h) for (y, f), h in zip(files, heard) if y is x]
+        if not scored:
+            continue
+        score, name, h = max(scored)
+        pick[x["id"]] = name
+        print(f"{x['id']} : {name} ({score:.2f}) « {h} »", flush=True)
+    (voix / "choix.json").write_text(json.dumps(pick, indent=1, ensure_ascii=False), encoding="utf-8")
+    return pick

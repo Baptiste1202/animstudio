@@ -131,3 +131,41 @@ def make_project(day: str, index: int, body: MakeProject, c: AppContext = Depend
     run["projects"][str(index)] = project["id"]
     _save(c, run)
     return {"project_id": project["id"], "created_characters": created}
+
+
+# --- a project made from an idea: its scenario written again from the project page --------------------------
+
+def _origin(c: AppContext, project_id: str) -> tuple[dict, int] | None:
+    """The news run and the idea a project was made from, if any (latest run first)."""
+    folder = c.storage.path("news")
+    for f in sorted(folder.glob("*.json"), reverse=True) if folder.is_dir() else []:
+        run = json.loads(f.read_text(encoding="utf-8"))
+        for index, pid in run.get("projects", {}).items():
+            if pid == project_id:
+                return run, int(index)
+    return None
+
+
+@router.get("/origin/{project_id}")
+def origin(project_id: str, c: AppContext = Depends(ctx)):
+    found = _origin(c, project_id)
+    if found is None:
+        return None
+    run, index = found
+    return {"day": run["day"], "index": index, "title": run["ideas"][index]["title"]}
+
+
+@router.post("/origin/{project_id}/scenario")
+def rewrite_for_project(project_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """The news agent writes the idea's scenario again and it becomes the project's pseudo-script (the story
+    steps are then to run again: the analysis shows it is out of date)."""
+    found = _origin(c, project_id)
+    if found is None:
+        raise CatalogError("ce projet ne vient pas d'une idée de la page Actualité")
+    run, index = found
+    scenario(run["day"], index, body, c)
+    sc = _load(c, run["day"])["scenarios"][str(index)]
+    project = c.repo.get_project(project_id, with_scenes=False)
+    project.script = sc["script"]
+    c.repo.save_project(project)
+    return {"script": sc["script"], "title": sc["title"], "logline": sc["logline"]}

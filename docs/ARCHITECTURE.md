@@ -1,0 +1,77 @@
+# Architecture d'AnimStudio
+
+*Mise à jour le 11 décembre 2026, après le rangement.*
+
+AnimStudio fabrique les épisodes de « Dans le pétrin » sur la tour (RTX 3090), sans service payant. Tout se pilote
+depuis l'application (http://127.0.0.1:8770, ou le tunnel depuis le portable).
+
+## Le chemin d'un épisode
+
+```mermaid
+flowchart TD
+    A["Page Actualité<br/>titres d'hier → 3 idées"] --> B["Scénario d'une idée<br/>(Gemma 4 31B)"]
+    B --> C["Projet"]
+    C --> D["Analyse → Bible → Accroche → Découpage<br/>(scènes, répliques, prompts)"]
+    D --> E["Fabrication<br/>images → voix → clips → vérification → film"]
+    E --> F["Export : episode.mp4<br/>et version sous-titrée"]
+    S[("serie.yaml<br/>page Série")] -.-> A & B & D
+    P[("Fiches personnages<br/>page Personnages")] -.-> B & D & E
+    M[("modes/dessin_anime.yaml<br/>règles de cinéma")] -.-> D
+```
+
+| Étape | Où dans l'app | Ce qui travaille |
+|---|---|---|
+| Idées et scénario | Actualité | `pipeline/news.py`, LLM local (Ollama) |
+| Analyse, bible, accroche, découpage | Projet, étapes 1 à 4 | `pipeline/story.py` |
+| Retouches d'une scène | Projet, étape « Scènes » | `api/scene_images.py`, `pipeline/director.py` |
+| Fabrication | Projet, « Fabrication et export » | `production/run.py` (une seule commande) |
+
+## Où sont les règles (un seul endroit chacune)
+
+| Quoi | Fichier | Modifiable dans l'app |
+|---|---|---|
+| La série : univers, satire, langue, ouverture, fin | `serie.yaml` | page **Série** |
+| Les règles de cinéma (cadrage, caméra, durée des plans) | `modes/dessin_anime.yaml` | non (rarement touché) |
+| Chaque personnage : visage, tenue, éléments cultes, voix de référence, LoRA vidéo | fiche du personnage (`storage/library/characters/<nom>/`) | page **Personnages** |
+| Réglages techniques (modèles, flux RSS, chemins) | `config.yaml` | page **Paramètres** (en partie) |
+
+Tous les agents lisent `serie.yaml` : l'agent d'actualité (idées, scénario) et ceux de l'histoire (analyse, accroche,
+découpage). Changer une règle de la série, c'est la changer partout.
+
+## La fabrication
+
+Un bouton dans l'app (« Fabrication et export ») lance `python -m animstudio.production.run <projet>`, en arrière-plan.
+L'app peut redémarrer : la fabrication continue. Les étapes, dans l'ordre :
+
+1. **images** : images de départ (et de fin) des scènes qui n'en ont pas. FLUX 3 klein, HD, visages retouchés.
+2. **voix** : répliques tirées des scènes, 3 prises par réplique avec Qwen3-TTS. La voix est clonée de l'extrait de
+   référence du personnage, choisi selon l'émotion. Whisper garde la prise qui dit le mieux le texte.
+3. **clips** : LTX-2.5 en 720p (modèle complet) autour de la voix imposée. Le LoRA vidéo du personnage s'applique sur
+   ses plans seul. Les lèvres sont redessinées par LatentSync (40 étapes) seulement si elles suivent mieux la voix
+   que celles de LTX. MMAudio fait l'ambiance et les bruitages.
+4. **vérification** : chaque clip est contrôlé : lèvres, voix entendue, visage, et un coup d'œil de Gemma sur trois
+   images. Un plan raté est refait une fois ; la meilleure version est gardée. Les petits défauts d'accessoires ne
+   comptent pas : le public les commente.
+5. **film** : chaque plan est coupé sur ses mots, puis on monte la version avec sous-titres et la version sans.
+
+Dossier de travail : `output/episodes/<épisode>/` (prises de voix, clips intermédiaires, `production.log`,
+`verification.md`). Chaque clip devient une nouvelle version de sa scène dans l'app : on peut toujours revenir à une
+version précédente.
+
+## Les programmes sur la tour
+
+| Programme | Rôle | Où |
+|---|---|---|
+| L'app (FastAPI + React) | tout piloter | `backend/`, `frontend/` |
+| Ollama, Gemma 4 31B | écrire, relire, regarder les images | service local |
+| ComfyUI | images (FLUX 3 klein), vidéo (LTX-2.5) | `~/ComfyUI` |
+| Qwen3-TTS | voix clonées, voix inventées | `workers/voices/`, venv `~/.local/share/tts-tests/qwen` |
+| Whisper | vérifier ce que disent les voix | `scripts/transcribe.py`, venv `~/.local/share/whisper-venv` |
+| LatentSync, MMAudio | lèvres, bruitages | conteneurs Docker (`workers/lipsync`, `workers/mmaudio`) |
+
+## Ce qui reste hors de l'app
+
+- Entraîner un LoRA (image ou vidéo) : ai-toolkit, lancé à la main. Le fichier obtenu se renseigne ensuite dans la
+  fiche du personnage.
+- Télécharger un extrait de voix réelle (yt-dlp, isolation par Demucs). L'extrait s'ajoute ensuite dans la fiche.
+- La publication sur TikTok, et la musique, ajoutée depuis TikTok.

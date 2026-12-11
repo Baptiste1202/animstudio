@@ -1,0 +1,25 @@
+import numpy as np
+
+from animstudio.pipeline import clip_check
+
+
+def test_sync_correlation_finds_a_mouth_that_follows_the_voice_even_late():
+    rng = np.random.default_rng(0)
+    voice = np.abs(np.sin(np.arange(75) / 3)) + 0.1 * rng.random(75)
+    late = np.roll(voice, 2) + 0.05 * rng.random(75)          # the mouth 2 frames behind the voice
+    shut = 0.01 * rng.random(75)
+    assert clip_check.sync_correlation(late, voice) > 0.9
+    assert clip_check.sync_correlation(shut, voice) < 0.4
+    holes = late.copy()
+    holes[::3] = np.nan                                       # frames without a face are left out
+    assert clip_check.sync_correlation(holes, voice) > 0.9
+    assert clip_check.sync_correlation(np.full(75, np.nan), voice) == -1.0
+
+
+def test_heard_ratio_catches_a_wrong_name_and_an_added_first_word():
+    assert clip_check.heard_ratio("Léna, c'est l'enfer !", "Léna, c'est l'enfer.") == 1.0
+    assert clip_check.heard_ratio("Léna, c'est l'enfer !", "Gléna, c'est l'enfer.") < clip_check.VOICE_MIN
+    assert clip_check.heard_ratio("On a besoin d'un agenda optimisé.", "Et on a besoin d'un agenda optimisé.") \
+        < clip_check.VOICE_MIN
+    assert clip_check.heard_ratio("C'est juste avant le premier tour !", "C'est juste avant le premier tour") == 1.0
+    assert clip_check.heard_ratio("Bonjour", "") == 0.0

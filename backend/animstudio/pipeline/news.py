@@ -23,6 +23,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from animstudio.core.config import AppConfig
+from animstudio.core.series import Series, load_series, rules
 from animstudio.core.schemas import Character
 from animstudio.llm.base import LLMClient
 from animstudio.pipeline.story import word_count
@@ -35,19 +36,8 @@ ATOM = "{http://www.w3.org/2005/Atom}"
 TOKENS = {"news_ideas": (6_000, 1_200), "news_scenario": (4_000, 2_500)}
 
 # The comic tradition the agent follows, and what it never laughs at.
-SATIRE_RULES = """- On se moque des personnalités publiques pour ce qu'elles ont dit ou fait publiquement, et des institutions.
-- On part des faits rapportés par les titres. L'exagération doit être évidente (c'est une parodie) : n'invente
-  jamais un fait, un délit ou une citation qui pourrait passer pour vrai.
-- Jamais de moquerie sur les victimes : pas de sujet tiré d'un décès, d'un attentat, d'un accident, d'un crime
-  contre une personne, de violences sexuelles, de maladie, ni impliquant des enfants.
-- Aucun particulier n'est nommé ni montré (témoins, accusés, auteurs d'un geste, anonymes) : seules les personnalités
-  publiques le sont, c'est-à-dire les élus, les ministres, les chefs de parti et les dirigeants connus.
-- Les affaires judiciaires des personnalités publiques sont un sujet permis, en s'en tenant au stade rapporté par
-  les titres : une enquête ou une mise en examen n'est pas une condamnation, une condamnation en première instance
-  peut faire l'objet d'un appel. On n'invente ni délit, ni peine, ni verdict.
-- Pas de violence physique sur une personne réelle (coup, gifle, agression), même pour rire.
-- Pas de propos haineux envers un groupe (origine, religion, sexe, orientation, handicap).
-- Les titres des différents bords politiques sont traités avec la même distance."""
+# The satire rules, the series, its language, opening and ending: serie.yaml (core/series.py), one file
+# every agent reads.
 
 
 # Headlines the agent never sees: the local model does not follow the satire rules reliably enough
@@ -236,11 +226,16 @@ class IdeasOut(BaseModel):
     ideas: list[IdeaOut]
 
 
+def _series(cfg: AppConfig) -> Series:
+    return load_series(cfg.root)
+
+
 def ideas_request(cfg: AppConfig, headlines: list[Headline], chars: list[Character], count: int) -> str:
+    s = _series(cfg)
     return "\n\n".join([
-        "## La série", cfg.news.universe.strip(),
+        "## La série", s.universe.strip(),
         _library(chars), _headlines(headlines),
-        "## Règles de la satire", SATIRE_RULES,
+        "## Règles de la satire", rules(s.satire),
         f"## Ta tâche\nPropose {count} idées d'épisodes, chacune sur un sujet différent. Choisis les sujets qui parlent "
         "au plus grand nombre et qui se prêtent à un gag visuel. Réutilise de préférence les personnages déjà créés ; "
         "propose un nouveau personnage seulement si le sujet l'exige (une personnalité publique au cœur de l'actualité, "
@@ -311,16 +306,20 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
                      duration_s: int) -> str:
     used = [h for h in headlines if h.id in idea.headline_ids]
     words = int(duration_s * 2.5)
+    s = _series(cfg)
     return "\n\n".join([
-        "## La série", cfg.news.universe.strip(),
+        "## La série", s.universe.strip(),
         _library(chars), _headlines(used),
-        "## Règles de la satire", SATIRE_RULES,
+        "## Règles de la satire", rules(s.satire),
+        "## Comment on parle", rules(s.language),
+        "## Ouverture (les 3 premières secondes)", rules(s.opening),
+        "## Fin", rules(s.ending),
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
         f"## L'idée retenue\nTitre : {idea.title}\nFait réel : {idea.news}\nAngle : {idea.angle}\n"
         f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
         + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else ""),
         f"## Ta tâche\nÉcris le pseudo-scénario de cet épisode de {duration_s} secondes (format vertical 9:16). "
-        "Une première scène qui accroche en moins de 4 secondes, une montée du gag, une chute nette. "
+        "Une ouverture et une fin qui suivent les règles ci-dessus, entre les deux une montée du gag et une chute nette. "
         f"Au plus {words} mots de répliques au total (on parle à environ 2,5 mots par seconde), des répliques courtes. "
         "Peu de lieux (un ou deux), peu de personnages (deux à cinq). Chaque personnage nommé dans le scénario est "
         "soit dans cast, soit dans new_characters. cast ne contient que des identifiants de la liste des personnages "

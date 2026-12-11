@@ -331,6 +331,75 @@ contre parole »). Mesure avec Whisper, plan par plan, sur deux de ses vidéos e
   la voix) : 0,24 pour LTX seul en 720p, 0,30 en 720p avec LatentSync (la version actuelle), 0,39 pour LTX seul
   en 1080p, 0,46 en 1080p avec LatentSync. À confirmer sur un plan de Léna et un plan à deux personnages.
 
+### Des agents qui se relisent (11 déc., fin d'après-midi)
+
+- **1080p, pourquoi pire avec la LoRA ?** La LoRA de Léna a été entraînée sur des clips en 512 px, sans le son.
+  En 720p, LTX travaille en 352×640 au premier passage, proche de l'entraînement ; en 1080p, c'est 544×960, hors
+  de ce qu'elle connaît. Et ne connaissant pas le lien entre la voix et la bouche, elle l'affaiblit : en 1080p,
+  Léna sourit lèvres closes pendant qu'elle parle (score 0,26), alors que Marine, sans LoRA, articule bien
+  (0,39). Un seul essai par cas, donc à confirmer. Décision de l'auteur : on reste en 720p (le 1080p est 5 à 7
+  fois plus long).
+- **Lèvres hybrides** : sur un plan à un seul personnage, le script mesure si la bouche suit la voix, avec la
+  bouche de LTX et avec celle de LatentSync, et garde celle de LTX (plus nette) sauf si LatentSync fait
+  nettement mieux.
+- **Un agent vérifie chaque plan** (étape « vérification » de la fabrication) comme l'auteur le regarde :
+  - les lèvres suivent-elles la voix ?
+  - la prise dit-elle le texte (Whisper : « Gléna », un « Et » ajouté) ?
+  - le visage est-il resté le même que sur l'image de départ ?
+  - Gemma regarde trois images du plan : voitures, vêtements modernes, visages ou mains déformés, personnage en
+    trop.
+
+  Un plan raté est refait, avec une autre prise de voix si c'est la voix qui pèche, sinon avec un autre tirage,
+  et seule la meilleure version est gardée. Rapport dans `verification.md`.
+- **Le scénario perdait son sens au découpage** : dans l'épisode 5, « La Cour de cassation me cale ça le 4 mars »
+  était devenu « Tout est calé le 4 mars », et « pour diriger la France, on n'a pas besoin d'être exemplaire »
+  avait disparu. Pour tenir 12 mots par réplique, le metteur en scène coupait des idées et ajoutait du
+  remplissage (« C'est n'importe quoi ! » deux fois). Un contrôle relève maintenant les répliques du
+  pseudo-scénario dont les mots importants ont disparu, et demande une fois au metteur en scène de les couper en
+  répliques courtes plutôt que de les vider. Sur l'épisode 5, il relève exactement les quatre pertes.
+- **Éléments cultes** : chaque fiche de personnage a les siens, et le scénariste de l'actualité pioche ceux qui
+  collent à l'épisode. Essai sur l'actualité du jour : Mélenchon harangue avec « le bruit et la fureur » et
+  « ma personne est sacrée », Bardella demande « mais est-ce que c'est chiffré ? », Marine part de son grand rire
+  grave ; les sujets interdits ont été respectés.
+
+### Le grand rangement (11 déc., soir)
+
+L'auteur ne s'y retrouvait plus : « on approche du plat de spaghetti ». Deux symptômes, le même jour :
+
+- La règle « ouvrir sur Léna » était écrite à **trois endroits**, et il a fallu la corriger trois fois.
+- Chaque épisode se fabriquait avec **des scripts copiés-collés** dans son dossier, hors de l'application.
+
+Ce qui a changé :
+
+- **Une seule bible de la série** (`serie.yaml`, page « Série » de l'app) : univers, satire, langue, ouverture, fin.
+  Tous les agents la lisent, y compris celui du découpage, qui ne recevait pas jusqu'ici la description de la
+  série.
+- **Une seule commande de fabrication**, aussi lancée par un bouton de l'app : images → voix → clips → vérification
+  → film, avec les réglages validés. La page montre l'étape en cours et le journal ; on peut l'arrêter.
+- **Les voix de référence et le LoRA vidéo sont sur la fiche du personnage**, et non plus éparpillés dans les dossiers
+  d'épisodes. Depuis l'app, on peut écouter un extrait, en ajouter un ou inventer une voix (Qwen3-TTS
+  VoiceDesign) pour un personnage sans enregistrement réel.
+- **Les épisodes sont numérotés** dans la liste des projets (« Épisode 6 · Le Bug de Gaspard »).
+- **Le scénario se réécrit depuis le projet** : bouton « Réécrire avec l'agent d'actualité ».
+- La carte de l'ensemble est dans [ARCHITECTURE.md](ARCHITECTURE.md).
+
+Deux règles nouvelles, venues de l'auteur :
+
+- **Ouvrir sur un politique, jamais sur Léna** : le public ne la connaît pas encore, il reconnaît les politiques. Il
+  faut garder 50 % des spectateurs à 3 secondes. Les 3 accroches proposées pour « Le Bug de Gaspard » ouvrent
+  toutes sur Mélenchon, et un contrôle refuse une accroche sans personnalité réelle.
+- **Les petits défauts font commenter** : une main ratée ou des menottes qui disparaissent ne justifient plus de
+  refaire un plan. Le vérificateur ne relance que pour les lèvres, la voix, un personnage absent ou un visage qui
+  change. Seuils recalés sur son avis : lèvres à 0,18 jugées bonnes, à 0,09 trop molles.
+
+Une erreur aussi :
+
+- Pour « Le Bug de Gaspard », l'agent avait écrit une bonne version, et je l'ai réécrite à ma façon. L'auteur
+  préférait celle de l'agent. Désormais, un désaccord sur un scénario se signale ; on ne le réécrit pas.
+- Une phrase du 1er jet (« les banquiers cachent l'or… c'est un complot ») reprenait un vrai cliché antisémite, dans
+  un épisode qui parle justement de partages antisémites. La bible interdit maintenant ce genre de cliché, même
+  dans la bouche d'un personnage ridicule.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
@@ -344,9 +413,8 @@ contre parole »). Mesure avec Whisper, plan par plan, sur deux de ses vidéos e
 - Données de fine-tuning : voir [DONNEES_FINE_TUNE.md](DONNEES_FINE_TUNE.md) (vidéos Gemini sur clé USB, journal des corrections à terminer).
 - Regarder « Le Planning de la Cour » (`output/episodes/episode-5-planning-de-la-cour/`) : est-ce que les plans
   courts à un seul personnage marchent mieux que l'épisode 4 ?
-- Brancher la LoRA vidéo dans l'application (aujourd'hui, seulement dans le script de finition) et
-  enchaîner tous les plans LTX avant les lèvres, pour ne pas recharger les modèles à chaque plan (environ
-  8 min par plan aujourd'hui).
+- Enchaîner tous les plans LTX avant les lèvres, pour ne pas recharger les modèles à chaque plan (environ
+  8 min par plan aujourd'hui). La LoRA vidéo est désormais réglée sur la fiche du personnage.
 - Plus tard : un gros plan peut devenir une scène séparée dès le découpage (champ / contrechamp).
 - Découpage : regrouper les phrases d'un même personnage dans un plan, garder les échanges rapides à deux
   dans le même cadre ; reprendre les principes de « bot_cut » (projet de découpe de vidéos YouTube de

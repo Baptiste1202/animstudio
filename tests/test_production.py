@@ -1,0 +1,63 @@
+"""The production command's parts that need no GPU: the lines, the work folder, the app's panel."""
+
+import json
+
+from tests.conftest import needs_ffmpeg
+
+from animstudio.core.schemas import DialogueLine, Scene, Voice, VoiceSample, voice_sample
+from animstudio.production import voices
+from animstudio.production.run import work_dir
+
+
+def _project(client, context, lines):
+    pid = client.post("/api/projects", json={"title": "Le Bug"}).json()["id"]
+    context.repo.replace_scenes(pid, [Scene(project_id=pid, order=i, dialogues=[DialogueLine(character=c, line=t)])
+                                      for i, (c, t) in enumerate(lines)])
+    return context.repo.get_project(pid)
+
+
+def test_a_changed_line_loses_its_takes_and_its_choice(client, context, tmp_path):
+    p = _project(client, context, [("lena", "Bonjour"), ("lena", "Au revoir")])
+    work = tmp_path / "ep"
+    assert [x["id"] for x in voices.write_lines(work, p)] == ["s01_0", "s02_0"]
+    for line_id in ("s01_0", "s02_0"):
+        (work / "voix" / f"{line_id}_1_qwen.wav").write_bytes(b"")
+    (work / "voix" / "choix.json").write_text(json.dumps({"s01_0": "s01_0_1_qwen.wav", "s02_0": "s02_0_1_qwen.wav"}))
+    p.scenes[1].dialogues[0].line = "À demain"
+    voices.write_lines(work, p)
+    assert (work / "voix" / "s01_0_1_qwen.wav").exists() and not (work / "voix" / "s02_0_1_qwen.wav").exists()
+    assert json.loads((work / "voix" / "choix.json").read_text()) == {"s01_0": "s01_0_1_qwen.wav"}
+
+
+def test_the_sample_follows_the_emotion_of_the_line():
+    v = Voice(samples=[VoiceSample(audio="a.wav", text="a"), VoiceSample(audio="b.wav", text="b", emotions=["angry"])])
+    assert voice_sample(v, "angry").audio == "b.wav" and voice_sample(v, "happy").audio == "a.wav"
+    assert voice_sample(Voice(), "angry") is None
+
+
+def test_the_work_folder_is_found_again(client, context):
+    p = _project(client, context, [("lena", "Bonjour")])
+    p.episode = 6
+    work = work_dir(context, p)
+    assert work.name == "episode-6-le-bug" and work_dir(context, p) == work
+
+
+def test_the_panel_shows_nothing_yet_and_refuses_in_simulation(client, context):
+    p = _project(client, context, [("lena", "Bonjour")])
+    r = client.get(f"/api/projects/{p.id}/production").json()
+    assert r["status"] is None and r["work"] is None and "film" in r["steps"]
+    assert client.post(f"/api/projects/{p.id}/production", json={}).status_code == 400
+
+
+@needs_ffmpeg
+def test_a_voice_sample_is_added_and_removed_from_the_app(client, tmp_path):
+    import subprocess
+    wav = tmp_path / "extrait.mp3"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "sine=d=1", str(wav)], check=True)
+    slug = client.post("/api/characters", json={"name": "Sébastien Lecornu"}).json()["slug"]
+    r = client.post(f"/api/characters/{slug}/voice-samples", files={"file": ("extrait.mp3", wav.read_bytes())},
+                    data={"text": "Bonjour à tous", "emotions": "angry, excited", "source": "test"})
+    assert r.status_code == 200, r.text
+    s = r.json()["voice"]["samples"][0]
+    assert s["audio"].endswith(".wav") and s["emotions"] == ["angry", "excited"] and s["text"] == "Bonjour à tous"
+    assert client.delete(f"/api/characters/{slug}/voice-samples/0").json()["voice"]["samples"] == []

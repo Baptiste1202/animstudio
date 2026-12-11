@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import ProjectGallery from "../components/ProjectGallery";
+import { episodeName } from "../types";
 import type { ModeDefinition, Project, Style } from "../types";
 import { StepExport } from "./StepExport";
 import { StepScenes } from "./StepScenes";
@@ -17,7 +18,7 @@ const STEPS = [
   { n: 3, name: "Bible" },
   { n: 4, name: "Découpage" },
   { n: 5, name: "Scènes" },
-  { n: 7, name: "Export" },
+  { n: 7, name: "Fabrication et export" },
 ];
 
 export default function ProjectPage() {
@@ -51,7 +52,13 @@ export default function ProjectPage() {
   return (
     <div className="stack">
       <div className="row">
-        <h1 style={{ margin: 0 }}>{p.title}</h1>
+        <h1 style={{ margin: 0 }}>{episodeName(p)}</h1>
+        <label className="muted" title="Numéro de l'épisode dans la série (liste des projets)">Épisode n°{" "}
+          <input type="number" min={1} style={{ width: 64 }} defaultValue={p.episode ?? ""} key={p.episode ?? "none"}
+                 onBlur={(e) => {
+                   const n = e.target.value ? Number(e.target.value) : null;
+                   if (n !== p.episode) update.mutate({ episode: n });
+                 }} /></label>
       </div>
       <div className="stepper">
         {STEPS.map((s, i) => (
@@ -86,6 +93,15 @@ function StepScript({ project, onChange, saving }: {
 
   const dirty = script !== project.script;
   const m = mode.data;
+  const qc = useQueryClient();
+  const origin = useQuery({ queryKey: ["newsOrigin", project.id], queryFn: () => api.newsOrigin(project.id) });
+  const rewrite = useMutation({
+    mutationFn: () => api.newsRewriteForProject(project.id),   // a paid LLM answers 428: shown as the error
+    onSuccess: (r) => {
+      setScript(r.script);
+      qc.invalidateQueries({ queryKey: ["project", project.id] });
+    },
+  });
   const setSetting = (key: string, value: unknown) => onChange({ settings: { [key]: value } });
 
   return (
@@ -96,7 +112,17 @@ function StepScript({ project, onChange, saving }: {
           <span className="spacer" />
           <span className="muted">{saving ? "Enregistrement…" : dirty ? "Modifications non enregistrées" : "Enregistré"}</span>
           <button className="primary" disabled={!dirty || saving} onClick={() => onChange({ script })}>Enregistrer</button>
+          {origin.data && (
+            <button disabled={rewrite.isPending} title={`Idée « ${origin.data.title} » de la revue du ${origin.data.day}`}
+                    onClick={() => {
+                      if (confirm("L'agent d'actualité réécrit le scénario de cette idée, qui remplace le pseudo-scénario "
+                        + "du projet. Les étapes suivantes (analyse, bible, accroche, découpage) seront à relancer. Continuer ?"))
+                        rewrite.mutate();
+                    }}>
+              {rewrite.isPending ? "Réécriture… (une à deux minutes)" : "Réécrire avec l'agent d'actualité"}</button>
+          )}
         </div>
+        {rewrite.error && <p className="error">{rewrite.error.message}</p>}
         <textarea value={script} onChange={(e) => setScript(e.target.value)} onBlur={() => dirty && onChange({ script })}
                   placeholder="Raconte l'histoire à ta façon : personnages, situation, rebondissements, chute…" />
       </div>

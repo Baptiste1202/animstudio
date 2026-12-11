@@ -91,6 +91,10 @@ function Scenario({ run, index, onRun }: { run: NewsRun; index: number; onRun: (
   const projectId = run.projects[String(index)];
   const [skip, setSkip] = useState<string[]>([]);
   const write = useMutation({ mutationFn: () => withConfirm((c) => api.newsScenario(run.day, index, c)), onSuccess: onRun });
+  const toProject = useMutation({
+    mutationFn: () => api.updateProject(projectId!, { script: sc!.script }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["project", projectId] }),
+  });
   const create = useMutation({
     mutationFn: () => api.newsProject(run.day, index,
       (sc?.new_characters ?? []).map((n) => n.name).filter((n) => !skip.includes(n))),
@@ -132,6 +136,10 @@ function Scenario({ run, index, onRun }: { run: NewsRun; index: number; onRun: (
           )}
           {projectId ? (
             <p>Projet créé : <Link to={`/projets/${projectId}`}>l'ouvrir</Link>
+              {" · "}<button className="link" disabled={toProject.isPending} onClick={() => {
+                if (confirm("Remplacer le pseudo-scénario du projet par ce scénario ? Les étapes suivantes seront à relancer."))
+                  toProject.mutate();
+              }}>{toProject.isSuccess ? "scénario mis dans le projet" : "mettre ce scénario dans le projet"}</button>
               {sc.new_characters.length > 0 && <> · les nouveaux personnages n'ont pas encore d'images :
                 {" "}<Link to="/personnages">page Personnages</Link></>}</p>
           ) : (

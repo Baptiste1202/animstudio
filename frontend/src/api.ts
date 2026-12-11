@@ -22,6 +22,8 @@ import type {
   StoryStep,
   Style,
   StylizeResult,
+  Series,
+  Production,
 } from "./types";
 
 export class ApiError extends Error {
@@ -72,6 +74,12 @@ export const api = {
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
   gpuStop: () => request<GpuStatus>("POST", "/api/gpu/stop"),
   settings: () => request<Settings>("GET", "/api/settings"),
+  series: () => request<Series>("GET", "/api/series"),
+  production: (projectId: string) => request<Production>("GET", `/api/projects/${projectId}/production`),
+  startProduction: (projectId: string, steps: string[], scenes: number[]) =>
+    request<Production>("POST", `/api/projects/${projectId}/production`, { steps, scenes }),
+  stopProduction: (projectId: string) => request<Production>("POST", `/api/projects/${projectId}/production/stop`),
+  saveSeries: (s: Series) => request<Series>("PUT", "/api/series", s),
   updateSettings: (body: Partial<{ mock: boolean; model: string; effort: string }>) =>
     request<Settings>("PUT", "/api/settings", body),
   providers: () => request<ProviderStatus[]>("GET", "/api/providers"),
@@ -106,6 +114,10 @@ export const api = {
   newsIdeas: (confirmed = false) => request<NewsRun>("POST", "/api/news/ideas", { confirmed }),
   newsScenario: (day: string, index: number, confirmed = false) =>
     request<NewsRun>("POST", `/api/news/${day}/ideas/${index}/scenario`, { confirmed }),
+  newsOrigin: (projectId: string) =>
+    request<{ day: string; index: number; title: string } | null>("GET", `/api/news/origin/${projectId}`),
+  newsRewriteForProject: (projectId: string, confirmed = false) =>
+    request<{ script: string; title: string; logline: string }>("POST", `/api/news/origin/${projectId}/scenario`, { confirmed }),
   newsProject: (day: string, index: number, newCharacters: string[]) =>
     request<{ project_id: string; created_characters: { slug: string; name: string; role: string }[] }>(
       "POST", `/api/news/${day}/ideas/${index}/project`, { new_characters: newCharacters }),
@@ -163,6 +175,18 @@ export const api = {
   setLibraryStyle: (styleId: string) => request<LibraryStyle>("PUT", "/api/characters/style", { style_id: styleId }),
   createCharacter: (body: Partial<Character> & { name: string }) =>
     request<Character>("POST", "/api/characters", body),
+  addVoiceSample: (slug: string, file: File, text: string, emotions: string, source: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("text", text);
+    form.append("emotions", emotions);
+    form.append("source", source);
+    return request<Character>("POST", `/api/characters/${slug}/voice-samples`, form);
+  },
+  removeVoiceSample: (slug: string, index: number) =>
+    request<Character>("DELETE", `/api/characters/${slug}/voice-samples/${index}`),
+  designVoice: (slug: string, instruct: string, text: string) =>
+    request<Character>("POST", `/api/characters/${slug}/voice-design`, { instruct, text }),
   updateCharacter: (slug: string, changes: Record<string, unknown>) =>
     request<Character>("PUT", `/api/characters/${slug}`, changes),
   duplicateCharacter: (slug: string) => request<Character>("POST", `/api/characters/${slug}/duplicate`, {}),

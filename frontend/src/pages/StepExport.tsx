@@ -4,6 +4,7 @@ import { useState } from "react";
 import { api } from "../api";
 import type { Project } from "../types";
 import { CaptionCard } from "./StorySteps";
+import ProductionPanel from "../components/ProductionPanel";
 
 export function StepExport({ project }: { project: Project }) {
   const [all, setAll] = useState(false);
@@ -18,6 +19,7 @@ export function StepExport({ project }: { project: Project }) {
 
   return (
     <div className="stack">
+      <ProductionPanel projectId={project.id} />
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Télécharger le film</h3>
         {film.length > 0 ? (
@@ -34,7 +36,7 @@ export function StepExport({ project }: { project: Project }) {
           </>
         ) : (
           <p className="muted">Pas encore de film monté pour ce projet : il apparaît ici une fois le montage
-            final fait (étape « film » de la finition).</p>
+            final fait (étape « Film » de la fabrication ci-dessus).</p>
         )}
       </div>
       <div className="card stack">

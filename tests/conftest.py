@@ -22,7 +22,7 @@ def _no_real_keys(monkeypatch):
 
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
-    for name in ("config.yaml", "styles.yaml"):
+    for name in ("config.yaml", "styles.yaml", "serie.yaml"):
         shutil.copy(REPO / name, tmp_path / name)
     for folder in ("modes", "workflows"):
         shutil.copytree(REPO / folder, tmp_path / folder)

@@ -56,6 +56,14 @@ VOICE_LANGUAGES = {
 }
 
 
+class VoiceSample(BaseModel):
+    """A short recording of the character's voice and its exact words: what our TTS (Qwen3-TTS) clones."""
+    audio: str                      # storage key of the .wav
+    text: str                       # its exact words
+    emotions: list[str] = Field(default_factory=list)   # the lines' emotions it is used for; empty: the default one
+    source: str = ""                # where it comes from (interview and date, licence, "voix inventée")
+
+
 class Voice(BaseModel):
     provider: str = "minimax"
     voice_id: str = ""
@@ -69,6 +77,13 @@ class Voice(BaseModel):
     reference_audio: str | None = None
     reference_note: str = ""       # where the reference comes from ("Episode 2, scène 3")
     notes: str = ""
+    samples: list[VoiceSample] = Field(default_factory=list)   # the episode voices are cloned from these
+
+
+def voice_sample(voice: Voice, emotion: str | None) -> VoiceSample | None:
+    """The sample for a line said with this emotion: the one made for it, else the default one."""
+    tagged = next((s for s in voice.samples if emotion and emotion in s.emotions), None)
+    return tagged or next((s for s in voice.samples if not s.emotions), None) or next(iter(voice.samples), None)
 
 
 class Character(BaseModel):
@@ -83,6 +98,9 @@ class Character(BaseModel):
     # the news scenario writer picks the ones that fit the episode, never all of them
     cult: list[str] = Field(default_factory=list)
     voice: Voice = Field(default_factory=Voice)
+    # LTX-2.5 video LoRA ("file.safetensors:strength", in ComfyUI's models/loras), used on the shots where this
+    # character is alone on screen; empty: none
+    video_lora: str = ""
     # Final images, already in the series style: sent with every scene (UI: "images finales").
     reference_images: list[str] = Field(default_factory=list)
     # Source images (photos, drawings in another style): only used to generate final images in
@@ -316,6 +334,7 @@ class Project(BaseModel):
     id: str = Field(default_factory=lambda: new_id("prj"))
     slug: str
     title: str
+    episode: int | None = None      # number in the series (projects list: "Épisode 6 · Le Bug de Gaspard")
     mode: str = "dessin_anime"
     style: str = "illustratif_2d"
     settings: ProjectSettings = Field(default_factory=ProjectSettings)

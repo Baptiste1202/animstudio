@@ -6,6 +6,7 @@ import ProjectPage from "./pages/ProjectPage";
 import PlacesPage from "./pages/PlacesPage";
 import ProjectsPage from "./pages/ProjectsPage";
 import NewsPage from "./pages/NewsPage";
+import SeriesPage from "./pages/SeriesPage";
 import SettingsPage from "./pages/SettingsPage";
 import StylesPage from "./pages/StylesPage";
 
@@ -18,6 +19,7 @@ export default function App() {
         <span className="brand">AnimStudio</span>
         <nav>
           <NavLink to="/" end>Projets</NavLink>
+          <NavLink to="/serie">Série</NavLink>
           <NavLink to="/actualite">Actualité</NavLink>
           <NavLink to="/personnages">Personnages</NavLink>
           <NavLink to="/lieux">Lieux</NavLink>
@@ -33,6 +35,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<ProjectsPage />} />
           <Route path="/projets/:id" element={<ProjectPage />} />
+          <Route path="/serie" element={<SeriesPage />} />
           <Route path="/actualite" element={<NewsPage />} />
           <Route path="/personnages" element={<CharactersPage />} />
           <Route path="/lieux" element={<PlacesPage />} />

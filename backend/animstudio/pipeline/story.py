@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.catalog import ModeDefinition, Style
 from animstudio.core.config import AppConfig
+from animstudio.core.series import Series
 from animstudio.core.schemas import (
     Analysis,
     Bible,
@@ -66,6 +67,42 @@ def word_count(text: str) -> int:
     return len(re.findall(r"[\w'’-]+", text))
 
 
+# --- fidelity to the script ------------------------------------------------------------------
+# 11 Dec 2026: "La Cour de cassation me cale ça le 4 mars !" became "Tout est calé le 4 mars !" in the breakdown, and
+# "Pour diriger la France, on n'a pas besoin d'être exemplaire" disappeared: nobody understood the episode. The
+# words that carry a line's meaning must survive the cut into short lines.
+
+FILLER = set("""alors comme quand juste avant apres toujours encore aussi toute toutes faire etre avoir cette celui
+celle parce pourquoi comment votre notre leurs elles quelque chose choses depuis pendant contre entre ensuite voila
+regardez ecoutez salut bonjour allez bisous merci franchement vraiment jamais desole desolee mesdames messieurs
+attends attendez vraiment peut-etre quoi""".split())
+QUOTED = re.compile(r'"([^"]+)"|«\s*([^»]+?)\s*»|“([^”]+)”')
+
+
+def _plain_words(text: str) -> list[str]:
+    import unicodedata
+    text = unicodedata.normalize("NFKD", text.lower().replace("’", "'"))
+    return re.findall(r"[a-z0-9]+", "".join(ch for ch in text if not unicodedata.combining(ch)).replace("'", " "))
+
+
+def key_words(text: str) -> set[str]:
+    """The words that carry a line's meaning: 5 letters or more, or a number, minus the filler."""
+    return {w for w in _plain_words(text) if (len(w) >= 5 or (w.isdigit() and len(w) >= 2)) and w not in FILLER}
+
+
+def lost_meaning(script: str, lines: list[str]) -> list[tuple[str, list[str]]]:
+    """Script lines (quoted) whose key words are mostly missing from the breakdown's lines: (line, missing words)."""
+    kept = set(_plain_words(" ".join(lines)))
+    out = []
+    for m in QUOTED.finditer(script):
+        said = next(g for g in m.groups() if g)
+        words = key_words(said)
+        missing = sorted(w for w in words if w not in kept)
+        if len(missing) >= 2 and len(missing) >= 0.25 * len(words):
+            out.append((said, missing))
+    return out
+
+
 # --- context -------------------------------------------------------------------------
 
 @dataclass
@@ -75,6 +112,7 @@ class StoryContext:
     style: Style
     cast: list[tuple[CastMember, Character]]   # character at the version kept by the project
     places: list[Place] = field(default_factory=list)   # library of sets
+    series: Series = field(default_factory=Series)      # the writing rules of the series (serie.yaml)
 
     @property
     def place_slugs(self) -> list[str]:
@@ -83,6 +121,20 @@ class StoryContext:
     @property
     def slugs(self) -> list[str]:
         return [m.slug for m, _ in self.cast]
+
+    @property
+    def public_figures(self) -> list[str]:
+        """Cast members who are real people (imported from photos of them), the episode's hero aside: the
+        audience knows them, not the hero, so the opening shows one of them."""
+        return [m.slug for m, ch in self.cast if ch.source_images and not self._hero(ch)]
+
+    @property
+    def heroes(self) -> list[str]:
+        return [m.slug for m, ch in self.cast if self._hero(ch)]
+
+    @staticmethod
+    def _hero(ch: Character) -> bool:
+        return any(t.lower() in ("héroïne", "héros") for t in ch.tags)
 
     @property
     def hook_range(self) -> tuple[float, float]:
@@ -123,7 +175,10 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
     p, mode = ctx.project, ctx.mode
     rhythm = mode.rhythms[p.settings.rhythm]
     lang = mode.options.get("language", {}).get(p.language, p.language)
+    s = ctx.series
     lines = [
+        *([f"## La série{f' : {s.name}' if s.name else ''}", s.universe.strip(), "Satire :",
+           *[f"- {r}" for r in s.satire], ""] if s.universe.strip() else []),
         "## Projet",
         f"Titre : {p.title}",
         f"Durée cible : au moins {ctx.planned_s} s de scènes (format vertical 9:16)"
@@ -136,11 +191,11 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
         f"transitions : {rhythm.transitions}.",
         "",
         f"Accroche (scène 1, {ctx.hook_range[0]:g} à {ctx.hook_range[1]:g} s) :",
-        *[f"- {r}" for r in mode.hook.rules],
+        *[f"- {r}" for r in [*ctx.series.opening, *mode.hook.rules]],
         "Fin :",
-        *[f"- {r}" for r in mode.ending.rules],
+        *[f"- {r}" for r in [*ctx.series.ending, *mode.ending.rules]],
         "Dialogues :",
-        *[f"- {r}" for r in mode.dialogue.rules],
+        *[f"- {r}" for r in [*ctx.series.language, *mode.dialogue.rules]],
         *(["Mise en scène (règles souples) :", *[f"- {r}" for r in mode.staging.rules]] if mode.staging.rules else []),
         "",
         "## Casting (identifiants entre crochets, à reprendre tels quels)",
@@ -368,10 +423,13 @@ class HooksOut(BaseModel):
 def hooks_task(ctx: StoryContext) -> str:
     lo, hi = ctx.hook_range
     max_words = int(WORDS_PER_SECOND * hi)
+    figures = ", ".join(f"[{s}]" for s in ctx.public_figures)
+    opening = (f"\nChaque variante ouvre sur une personnalité réelle du casting ({figures}), visible dès la première image ;"
+               " si elle a une réplique, c'est elle qui la dit, pas l'héroïne." if figures else "")
     return f"""## Ta tâche : accroche (étape 4)
 Propose exactement {ctx.mode.hook.variants} variantes différentes pour la scène d'ouverture
 ({lo:g} à {hi:g} s), en respectant les règles d'accroche. Varie les ressorts (question, surprise,
-conflit, gag visuel). Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
+conflit, gag visuel) : la moitié des spectateurs doit rester après 3 secondes.{opening} Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
 
 
 _BRACKETED = re.compile(r"\[([A-Za-z0-9_\-]+)\]")
@@ -403,6 +461,11 @@ def check_hooks(ctx: StoryContext):
             unknown = [s for s in v.characters if s not in ctx.slugs]
             if unknown:
                 problems.append(f"variante {i} : personnages hors casting {unknown}")
+            if ctx.public_figures and not set(v.characters) & set(ctx.public_figures):
+                problems.append(f"variante {i} : l'accroche montre une personnalité réelle du casting "
+                                f"({', '.join(ctx.public_figures)}), pas seulement l'héroïne")
+            if v.line and ctx.public_figures and v.speaker in ctx.heroes:
+                problems.append(f"variante {i} : la réplique d'ouverture est dite par la personnalité, pas par l'héroïne")
             if v.line:
                 if ctx.no_dialogue:
                     problems.append(f"variante {i} : pas de réplique quand les dialogues sont « aucun »")
@@ -541,8 +604,8 @@ def breakdown_task(ctx: StoryContext) -> str:
     sur la dernière image de la précédente, sans coupure et sans image à dessiner (laisse image_prompt
     vide). Ses personnages sont déjà visibles à la fin de la scène précédente (dans ses personnages ou
     nommés dans son image de fin). Pas plus de 2 scènes enchaînées d'affilée, jamais pour la scène 1.
-  - Exemple : l'accroche est un selfie de Léna ; son image de fin recule et montre la boulangerie avec
-    Macron dans l'embrasure de la porte ; la scène suivante est enchaînée et Macron entre.
+  - Exemple : l'accroche est un gros plan de Macron qui jure devant la vitrine ; son image de fin recule
+    et montre la boulangerie, Léna au comptoir ; la scène suivante est enchaînée et Macron entre.
 - De préférence un seul personnage parle par scène, deux au plus (une question et sa réponse) ; les
   répliques d'une scène font au plus {WORDS_PER_SECOND:g} mots par seconde de scène, et chaque réplique
   {LINE_WORDS} mots au plus (une phrase courte, lisible d'un coup d'œil en sous-titre ; une idée de plus
@@ -617,10 +680,18 @@ def check_breakdown(ctx: StoryContext):
     target = ctx.planned_s
     locations = {loc.name.strip().lower() for loc in ctx.project.bible.locations}
 
+    asked = []                             # fidelity is asked for once: never a reason to fail the breakdown
+
     def check(b: BreakdownOut) -> list[str]:
         problems = []
         if len(b.scenes) < 2:
             return ["il faut au moins deux scènes (l'accroche puis la suite)"]
+        if not asked and not ctx.no_dialogue:
+            asked.append(True)
+            for said, missing in lost_meaning(ctx.project.script, [d.line for s in b.scenes for d in s.dialogues]):
+                problems.append(f"la réplique du pseudo-scénario « {said} » a perdu ce qui la fait comprendre "
+                                f"({', '.join(missing)}) : coupe-la en plusieurs répliques courtes qui gardent ces mots, "
+                                "au lieu d'en retirer une idée ou de la remplacer par une réplique de remplissage")
         total = sum(s.duration_s for s in b.scenes)
         if total < target:
             problems.append(f"durée totale {total:g} s, il faut au moins {target} s")

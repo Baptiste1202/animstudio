@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
+import VoiceSamples from "../components/VoiceSamples";
 import { api } from "../api";
 import ImageDropZone from "../components/ImageDropZone";
 import { preview } from "../media";
@@ -313,6 +314,7 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
   const [f, setF] = useState({
     name: c.name, description: c.description, outfit: c.outfit, personality: c.personality,
     cult: (c.cult ?? []).join("\n"), voice_notes: c.voice.notes, tags: c.tags.join(", "),
+    video_lora: c.video_lora ?? "",
   });
   const [language, setLanguage] = useState(c.voice.language ?? "fr-FR");
   const save = useMutation({
@@ -321,6 +323,7 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
       cult: f.cult.split("\n").map((t) => t.trim()).filter(Boolean),
       tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
       voice: { ...c.voice, notes: f.voice_notes, language },
+      video_lora: f.video_lora.trim(),
     }),
     onSuccess: onSaved,
   });
@@ -345,10 +348,12 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
         <textarea style={{ minHeight: 180 }} value={f.cult} onChange={(e) => setF({ ...f, cult: e.target.value })} />
       </label>
       {text("voice_notes", "Notes sur la voix (en anglais : reprises dans les prompts vidéo)", true)}
+      {text("video_lora", "LoRA vidéo (fichier.safetensors:force, ex. lena_video_ltx25_v1.safetensors:1.0 ; utilisé sur ses plans seul ; vide : aucun)")}
       <div className="row">
         <button className="primary" disabled={save.isPending} onClick={() => save.mutate()}>Enregistrer (nouvelle version)</button>
         {save.error && <span className="error">{save.error.message}</span>}
       </div>
+      <VoiceSamples character={c} />
     </div>
   );
 }

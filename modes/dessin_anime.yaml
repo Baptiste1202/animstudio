@@ -71,6 +71,8 @@ rhythms:
     music_bpm: [120, 150]
 
 # Règle n°1 : l'accroche (0–4 s), vive quel que soit le rythme.
+# Règles de cinéma valables pour tout dessin animé. Celles de la série (ouverture sur un politique, dernier mot à
+# Léna, langue d'aujourd'hui, satire) sont dans serie.yaml, page « Série » de l'application.
 hook:
   duration_s: [3, 4]
   variants: 3
@@ -78,22 +80,19 @@ hook:
     - "Action ou image forte dès la première image : pas d'intro, pas de plan d'établissement lent, pas de titre."
     - "Une question, une surprise, un conflit ou un gag visuel immédiat."
     - "Mouvement dès la première seconde (personnage ou caméra)."
-    - "Le spectateur sait où et quand on est en une seconde : un carton (champ card) donne le lieu et la date, par exemple « BOULANGERIE DU FAUBOURG, PARIS, 1789 », sur l'accroche ou la scène 2."
+    - "Le spectateur sait où et quand on est en une seconde : un carton (champ card) donne le lieu et la date, par exemple « Boulangerie de Léna, Paris, 1789 », sur l'accroche ou la scène 2."
     - "Si dialogue : une réplique courte et intrigante."
     - "Même en rythme contemplatif : image saisissante et mouvement."
-    - "Si l'histoire le permet, au moins une variante ouvre sur Léna qui se filme en selfie (bras tendu, face caméra, format vertical) et lance le sujet comme une créatrice de contenu : anachronisme assumé. Son prompt d'image contient le mot « selfie »."
-    - "Sinon, une variante ouvre sur Léna assise sur le comptoir (ou sur un bureau), jambes croisées, une jambe dénudée par la fente de sa jupe, qui regarde le spectateur et lance le sujet. Son prompt d'image contient « sitting on the counter »."
 
 ending:
   rules:
     - "Terminer sur une chute, un gag ou un retournement."
-    - "La dernière scène boucle sur la première : si l'épisode s'ouvre sur Léna en selfie, il se ferme le plus souvent sur Léna en selfie (même cadrage, bras tendu, face caméra) qui tire la conclusion avec un clin d'œil ; s'il s'ouvre sur Léna assise sur le comptoir, il se ferme sur elle assise au même endroit. Le dernier mot est à Léna."
     - "Pas de fondu au noir interminable."
 
 dialogue:
   rules:
     - "Un seul personnage parle par scène ; un échange devient une suite de plans (champ / contrechamp), de préférence un personnage par plan, tournés sur deux axes de caméra du lieu qui se font face."
-    - "Répliques courtes, en français d'aujourd'hui, simple et oral, avec les mots de l'actualité (casier judiciaire, budget, sondage) : seuls les costumes et les décors sont de 1789. Aucun mot d'époque ou vieilli (mitron, gabelle, édit, sire, certificat de bonnes mœurs). Entre guillemets doubles, avec le personnage qui parle."
+    - "Répliques entre guillemets doubles, avec le personnage qui parle."
     - "Plan parlant : plan rapproché taille, caméra fixe."
     - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde) : 4 à 8 mots dans un plan de 2 à 3,5 s."
 

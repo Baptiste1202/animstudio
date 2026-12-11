@@ -1,0 +1,142 @@
+"""Makes an episode, all local and free, with the settings validated by the author:
+
+  images   start images (and end images) of the scenes that have none: FLUX 3 klein, HD, faces fixed
+  voix     lignes.json from the scenes, 3 Qwen3-TTS takes per line, the best one picked by Whisper
+  clips    LTX-2.5 at 720p (full model), tight pace, the characters' video LoRAs, lips kept or redrawn
+  verifier each clip checked (lips, voice, face, look) and redone once when it fails
+  film     the episode cut on the words, with and without subtitles (offered at the app's export step)
+
+  python -m animstudio.production.run <project_id> [--etapes images,voix,clips,verifier,film] [--scenes 3,5]
+
+The app's "Fabrication" panel runs this same command in the background. Work folder: output/episodes/<episode>/,
+found again from its projet.json; production.json says where it is, production.log tells what it did."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import re
+import signal
+import traceback
+from datetime import datetime
+from pathlib import Path
+
+from animstudio.api.scene_images import FINAL_MODEL, _generate_one
+from animstudio.context import AppContext, build_context
+from animstudio.core.config import load_config
+from animstudio.core.schemas import Project
+from animstudio.production import episode, voices
+from animstudio.providers.local_comfy import free_comfyui, unload_ollama
+
+STEPS = ("images", "voix", "clips", "verifier", "film")
+# Validated by the author (11 Dec 2026): 720p (1080p is much slower and worse with Léna's LoRA), the full LTX
+# model, the tight pace, one more try for a clip that fails the check, the film cut on the words.
+RES, FULL, SEED, PACE, RETRIES = "720p", True, 1234, "nerveux", 1
+
+
+def work_dir(c: AppContext, project: Project) -> Path:
+    """The episode's folder: the one whose projet.json names the project, else a new one."""
+    root = c.cfg.output_dir / "episodes"
+    root.mkdir(parents=True, exist_ok=True)
+    for marker in root.glob("*/projet.json"):
+        if json.loads(marker.read_text()).get("project") == project.id:
+            return marker.parent
+    name = (f"episode-{project.episode}-" if project.episode else "") + project.slug
+    work = root / re.sub(r"[^a-z0-9-]+", "-", name.lower())
+    (work / "tmp").mkdir(parents=True, exist_ok=True)
+    (work / "projet.json").write_text(json.dumps({"project": project.id, "title": project.title}, ensure_ascii=False))
+    return work
+
+
+class Status:
+    """production.json: what the app's panel shows."""
+
+    def __init__(self, work: Path, project_id: str, steps: list[str], scenes: list[int]):
+        self.path = work / "production.json"
+        self.data = {"project": project_id, "steps": steps, "scenes": scenes, "step": None, "done": [],
+                     "state": "running", "error": "", "pid": os.getpid(),
+                     "started_at": datetime.now().isoformat(timespec="seconds"), "finished_at": None}
+        self.save()
+
+    def save(self, **changes) -> None:
+        self.data.update(changes)
+        self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+async def images(c: AppContext, pid: str, only: set[int]) -> None:
+    for s in c.repo.get_project(pid).scenes:
+        order = s.order + 1
+        if only and order not in only:
+            continue
+        if not s.image_path and not (s.use_last_image and s.order > 0):
+            await _generate_one(c, pid, s.id, FINAL_MODEL, "hd")
+            s = c.repo.get_scene(s.id)
+            print(f"scène {order} : image de départ {s.image_status}{f' ({s.image_error})' if s.image_error else ''}",
+                  flush=True)
+        if s.end_image_prompt.strip() and not s.end_image_path:
+            await _generate_one(c, pid, s.id, FINAL_MODEL, "hd", target="end")
+            s = c.repo.get_scene(s.id)
+            print(f"scène {order} : image de fin {s.end_image_status}", flush=True)
+
+
+async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], retries: int = RETRIES) -> Path:
+    project = c.repo.get_project(pid)
+    work = work_dir(c, project)
+    status = Status(work, pid, steps, sorted(only))
+    episode.set_pace(PACE)
+    comfy = c.cfg.comfyui.url
+    try:
+        for step in STEPS:
+            if step not in steps:
+                continue
+            status.save(step=step)
+            print(f"=== {datetime.now():%H:%M:%S} {step}", flush=True)
+            if step == "images":
+                await images(c, pid, only)
+            elif step == "voix":
+                free_comfyui(comfy, need_gb=12, wait_s=60)          # the GPU goes to Qwen3-TTS
+                await unload_ollama(c.cfg.llm.ollama_url)
+                lines = voices.write_lines(work, c.repo.get_project(pid))
+                voices.make_takes(c, work, lines)
+                voices.pick_takes(work, lines)
+            elif step == "clips":
+                await episode.clips(c, pid, work, only, RES, SEED, FULL)
+            elif step == "verifier":
+                await episode.verify(c, pid, work, only, retries, RES, SEED, FULL)
+            elif step == "film":
+                episode.film(c, pid, work, tight=True)
+            status.save(done=status.data["done"] + [step])
+        status.save(state="done", step=None, finished_at=datetime.now().isoformat(timespec="seconds"))
+        print(f"=== {datetime.now():%H:%M:%S} terminé", flush=True)
+    except BaseException as e:                     # noqa: BLE001 - written for the app's panel, then raised
+        status.save(state="stopped" if isinstance(e, KeyboardInterrupt) else "failed", error=str(e)[:500],
+                    finished_at=datetime.now().isoformat(timespec="seconds"))
+        traceback.print_exc()
+        raise
+    return work
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project")
+    ap.add_argument("--etapes", default=",".join(STEPS), help=f"parmi {', '.join(STEPS)}")
+    ap.add_argument("--scenes", default="", help="numéros de scènes (1, 2…) ; toutes par défaut")
+    ap.add_argument("--relancer", type=int, default=RETRIES, help="verifier : nouveaux essais au plus par clip raté")
+    a = ap.parse_args()
+    steps = [s.strip() for s in a.etapes.split(",") if s.strip()]
+    if unknown := [s for s in steps if s not in STEPS]:
+        ap.error(f"étapes inconnues : {', '.join(unknown)}")
+    def stop(*_):
+        raise KeyboardInterrupt                     # the app's "Arrêter": production.json says "stopped"
+    signal.signal(signal.SIGTERM, stop)
+    cfg = load_config()
+    cfg.mock = False            # local and free models only (Ollama, ComfyUI, Docker, Qwen, Whisper)
+    work = asyncio.run(produce(build_context(cfg), a.project, steps, {int(x) for x in a.scenes.split(",") if x},
+                               a.relancer))
+    print("dossier :", work, flush=True)
+
+
+if __name__ == "__main__":
+    main()

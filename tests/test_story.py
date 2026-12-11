@@ -302,3 +302,19 @@ def test_director_is_told_the_place_and_axis(root):
     scene = Scene(project_id=ctx.project.id, order=3, summary="s", location="Boulangerie")
     text = director.director_request(ctx, scene)
     assert "Lieu : Boulangerie (bakery)" in text and "n'en invente pas d'autre" in text
+
+
+def test_the_opening_shows_a_politician_not_the_hero(root):
+    ctx = _ctx(root)
+    ctx.cast[0][1].tags = ["héroïne"]                   # lena
+    ctx.cast[1][1].source_images = ["src_01.jpg"]       # macron, imported from photos of the real man
+    assert ctx.public_figures == ["macron"] and ctx.heroes == ["lena"]
+    assert "[macron]" in story.hooks_task(ctx)
+
+    def hooks(characters, speaker):
+        return story.HooksOut(variants=[story.HookOut(title="t", opening_image="o", action="a", line="Salut !",
+                                                      speaker=speaker, characters=characters, why="w")
+                                        for _ in range(ctx.mode.hook.variants)])
+    assert story.check_hooks(ctx)(hooks(["macron", "lena"], "macron")) == []
+    problems = " ".join(story.check_hooks(ctx)(hooks(["lena"], "lena")))
+    assert "personnalité réelle" in problems and "pas par l'héroïne" in problems

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
+import { episodeName } from "../types";
 
 export default function ProjectsPage() {
   const qc = useQueryClient();
@@ -29,9 +30,12 @@ export default function ProjectsPage() {
       {projects.isLoading && <p className="muted">Chargement…</p>}
       {projects.data?.length === 0 && <p className="muted">Aucun projet pour l'instant.</p>}
       <div className="grid">
-        {projects.data?.map((p) => (
+        {[...(projects.data ?? [])]
+          // the episodes first, the latest on top; then the other projects, as the server sorts them
+          .sort((a, b) => (b.episode ?? 0) - (a.episode ?? 0))
+          .map((p) => (
           <Link key={p.id} to={`/projets/${p.id}`} className="card" style={{ textDecoration: "none", color: "inherit" }}>
-            <h3>{p.title}</h3>
+            <h3>{episodeName(p)}</h3>
             <p className="muted">Étape {p.current_step} / 7 · {p.target_duration_s} s</p>
           </Link>
         ))}

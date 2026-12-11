@@ -1,0 +1,63 @@
+// A character's voice samples: what the episode voices are cloned from (Qwen3-TTS). One per tone if needed
+// (angry, happy…); the one without emotion is the default. A character with no real recording gets a voice
+// invented from its description.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { api } from "../api";
+import type { Character } from "../types";
+
+export default function VoiceSamples({ character: c }: { character: Character }) {
+  const qc = useQueryClient();
+  const done = () => qc.invalidateQueries({ queryKey: ["characters"] });
+  const [file, setFile] = useState<File | null>(null);
+  const [text, setText] = useState("");
+  const [emotions, setEmotions] = useState("");
+  const [source, setSource] = useState("");
+  const [instruct, setInstruct] = useState(c.voice.notes);
+  const [line, setLine] = useState("");
+  const add = useMutation({ mutationFn: () => api.addVoiceSample(c.slug, file!, text, emotions, source), onSuccess: done });
+  const remove = useMutation({ mutationFn: (i: number) => api.removeVoiceSample(c.slug, i), onSuccess: done });
+  const design = useMutation({ mutationFn: () => api.designVoice(c.slug, instruct, line), onSuccess: done });
+  const samples = c.voice.samples ?? [];
+
+  return (
+    <div className="stack">
+      <strong>Voix de référence</strong>
+      <span className="muted">Les répliques des épisodes sont dites avec la voix clonée de ces extraits (5 à 20 s,
+        une seule voix, sans musique, avec leurs mots exacts). Un extrait par ton si besoin ; celui sans émotion sert
+        par défaut.</span>
+      {samples.length === 0 && <p className="error">Aucune voix : ce personnage ne peut pas parler dans un épisode.</p>}
+      {samples.map((s, i) => (
+        <div key={s.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+          <audio controls src={`/media/${s.audio}`} style={{ height: 32 }} />
+          <span>{s.emotions.length ? s.emotions.join(", ") : "par défaut"}</span>
+          <span className="muted" style={{ flex: 1, minWidth: 200 }}>« {s.text} »{s.source && ` · ${s.source}`}</span>
+          <button className="link" onClick={() => confirm("Supprimer cet extrait ?") && remove.mutate(i)}>supprimer</button>
+        </div>
+      ))}
+      <details>
+        <summary className="muted">Ajouter un extrait (interview, discours…)</summary>
+        <div className="stack">
+          <input type="file" accept="audio/*,video/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          <input placeholder="Les mots exacts de l'extrait" value={text} onChange={(e) => setText(e.target.value)} />
+          <input placeholder="Émotions servies (angry, happy… ; vide : par défaut)" value={emotions}
+                 onChange={(e) => setEmotions(e.target.value)} />
+          <input placeholder="Source (vidéo, date)" value={source} onChange={(e) => setSource(e.target.value)} />
+          <button disabled={!file || !text.trim() || add.isPending} onClick={() => add.mutate()}>
+            {add.isPending ? "Envoi…" : "Ajouter l'extrait"}</button>
+        </div>
+      </details>
+      <details>
+        <summary className="muted">Inventer une voix (personnage sans enregistrement réel)</summary>
+        <div className="stack">
+          <textarea style={{ minHeight: 60 }} placeholder="La voix décrite (en anglais de préférence)" value={instruct}
+                    onChange={(e) => setInstruct(e.target.value)} />
+          <input placeholder="Une phrase typique du personnage, qu'elle dira" value={line} onChange={(e) => setLine(e.target.value)} />
+          <button disabled={!instruct.trim() || !line.trim() || design.isPending} onClick={() => design.mutate()}>
+            {design.isPending ? "Invention de la voix… (une à deux minutes)" : "Inventer la voix"}</button>
+        </div>
+      </details>
+      {[add, remove, design].map((m, i) => m.error && <p key={i} className="error">{m.error.message}</p>)}
+    </div>
+  );
+}

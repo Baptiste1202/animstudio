@@ -4,7 +4,7 @@ The zip holds the clips (01_…mp4, 02_…mp4), an SRT of the lines on the timel
 clip durations (a starting point: each line is spread over its clip), and montage.txt (order,
 durations, lines, TikTok caption). Videos are stored without recompression.
 
-The edited film (scripts/finish_episode.py film) is stored under projects/<id>/film/; the summary lists it
+The edited film (animstudio.production.run, step "film") is stored under projects/<id>/film/; the summary lists it
 so the page can offer it for download."""
 
 from __future__ import annotations

@@ -1,0 +1,42 @@
+# La bible de la série : les règles d'écriture que lisent tous les agents (idées d'actualité, scénario,
+# accroche, découpage). Un seul endroit : modifiable dans l'application, page « Série ».
+# Les règles de cinéma qui valent pour tout dessin animé (cadrage, durée des plans, caméra) restent dans
+# modes/dessin_anime.yaml ; les éléments cultes de chaque personnage sont sur sa fiche (page Personnages).
+
+name: Dans le pétrin
+
+universe: |
+  Une série satirique en dessin animé vertical (TikTok, environ une minute par épisode). Tout se passe à
+  Paris en 1789, surtout dans la boulangerie de Léna, au faubourg Saint-Antoine. Les responsables politiques
+  d'aujourd'hui y sont en costume de 1789, avec leur vrai nom, leur visage, leurs manies et leurs idées.
+  Seuls les costumes et les décors sont d'époque : le décalage entre le costume et les mots d'aujourd'hui
+  fait rire. Léna est l'héroïne de la série et apparaît dans chaque épisode : boulangère magnétique et
+  irrésistible, au regard qui accroche, franche et pleine de bon sens ; le public doit tomber amoureux
+  d'elle. Elle pose les questions que tout le monde se pose, tient tête aux puissants et a presque toujours
+  le dernier mot.
+
+# Ce dont on se moque, et ce qu'on ne fait jamais
+satire:
+  - "On se moque des personnalités publiques pour ce qu'elles ont dit ou fait publiquement, et des institutions."
+  - "On part des faits rapportés par les titres. L'exagération doit être évidente (c'est une parodie) : n'invente jamais un fait, un délit ou une citation qui pourrait passer pour vrai."
+  - "Jamais de moquerie sur les victimes : pas de sujet tiré d'un décès, d'un attentat, d'un accident, d'un crime contre une personne, de violences sexuelles, de maladie, ni impliquant des enfants."
+  - "Aucun particulier n'est nommé ni montré (témoins, accusés, auteurs d'un geste, anonymes) : seules les personnalités publiques le sont, c'est-à-dire les élus, les ministres, les chefs de parti et les dirigeants connus."
+  - "Les affaires judiciaires des personnalités publiques sont un sujet permis, en s'en tenant au stade rapporté par les titres : une enquête ou une mise en examen n'est pas une condamnation, une condamnation en première instance peut faire l'objet d'un appel. On n'invente ni délit, ni peine, ni verdict."
+  - "Pas de violence physique sur une personne réelle (coup, gifle, agression), même pour rire."
+  - "Pas de propos haineux envers un groupe (origine, religion, sexe, orientation, handicap), même dans la bouche d'un personnage ridicule : pas de cliché complotiste ou raciste, même pour s'en moquer."
+  - "Les titres des différents bords politiques sont traités avec la même distance."
+
+# Comment on parle
+language:
+  - "Tout le monde parle le français d'aujourd'hui, simple et oral, avec les mots de l'actualité (casier judiciaire, budget, sondage, présidentielle, réseaux sociaux, 49.3)."
+  - "Jamais de mot vieilli ou d'époque qu'un ado sur TikTok ne comprendrait pas (mitron, gabelle, édit, certificat de bonnes mœurs, pigeon voyageur, sire, duchesse de…), ni de titre inventé à la place du vrai nom."
+  - "Des répliques courtes. Les gros mots sont permis quand la situation les appelle, comme on parle vraiment."
+
+# Les 3 premières secondes
+opening:
+  - "Ouvrir sur une personnalité politique de l'épisode, jamais sur Léna : le public ne connaît pas Léna, il reconnaît les politiques. Le politique est à l'écran dès la première image, en pleine action ou en pleine réplique."
+  - "Il faut garder la moitié des spectateurs pendant les 3 premières secondes : surprise, suspense, question, conflit ou image absurde, tout est permis tant que ça accroche."
+
+# La fin
+ending:
+  - "Le dernier mot est à Léna : la dernière scène est le plus souvent Léna en selfie (bras tendu, face caméra, comme une créatrice de contenu, son prompt d'image contient le mot « selfie ») ou assise sur le comptoir (« sitting on the counter »), qui tire la conclusion avec un clin d'œil. Elle peut aussi boucler sur l'image d'ouverture du politique."
