@@ -3,7 +3,7 @@ our voice (Qwen3-TTS) -> LTX-2.5 around the imposed voice -> lips synced to it (
 speaker) -> MMAudio effects -> mix.
 
   python scripts/finish_episode.py <project_id> <work_dir> clips [--scenes 1,2] [--res 720p]
-  python scripts/finish_episode.py <project_id> <work_dir> film [--speed 1.2]
+  python scripts/finish_episode.py <project_id> <work_dir> film [--speed 1.2] [--cut serre]
 
 work_dir/voix: lignes.json (id, scene, char, text) and choix.json (line id -> wav file name).
 Each clip becomes a new version of the scene (never validated here). film: work_dir/episode.mp4
@@ -37,7 +37,7 @@ from animstudio.providers.local_comfy import LocalComfyClient, free_comfyui, unl
 
 import base64
 
-SIZES = {"480p": (480, 832), "720p": (704, 1280)}
+SIZES = {"480p": (480, 832), "720p": (704, 1280), "1080p": (1088, 1920)}   # 1080p: stage 1 at 544x960
 LEAD, GAP, TAIL = 0.8, 0.7, 1.2        # silences around the lines, seconds: time to see the reactions
 MAX_EXTRA = 1.5                        # more silence at most, to get closer to the planned duration
 # --pace nerveux (the mode's social-media rhythm, a cut every ~2 s): tight silences around the lines
@@ -287,9 +287,26 @@ def ass_time(t: float) -> str:
     return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
 
 
-def film(c, pid: str, work: Path, speed: float | None = None) -> None:
+# --cut serre: the author's own edits (11 Dec 2026) cut on the words: a shot starts as its first word does and
+# ends as its last word does (0.05 s and 0.09 s on average), where ours kept 0.8 to 1.5 s of silence after each line
+CUT_HEAD, CUT_TAIL, SILENT_MAX = 0.05, 0.2, 1.8   # seconds kept before the first word / after the last; a shot without words
+
+
+def cut_window(info: dict, clip_s: float, tight: bool) -> tuple[float, float]:
+    """The part of a clip kept in the film, in the clip's own seconds: all of it, or (tight) from its first
+    word to its last one, and at most SILENT_MAX of a shot without words."""
+    if not tight:
+        return 0.0, clip_s
+    if not info["lines"]:
+        return 0.0, min(clip_s, SILENT_MAX)
+    a = max(0.0, min(x["start"] for x in info["lines"]) - CUT_HEAD)
+    return a, min(clip_s, max(x["end"] for x in info["lines"]) + CUT_TAIL)
+
+
+def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = False) -> None:
     """The episode from the scenes' current clips, each played `speed` times faster (images and voices, pitch
-    kept; default: the mode's video.speed), then the same with burnt-in subtitles."""
+    kept; default: the mode's video.speed), then the same with burnt-in subtitles. `tight`: each clip cut on
+    its words (see cut_window)."""
     project = c.repo.get_project(pid)
     speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
     parts, events, cards, t = [], [], [], 0.0
@@ -299,14 +316,15 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
             continue
         src = c.storage.path(s.video_path)
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
-        ffmpeg("-i", str(src), "-vf", f"setpts=PTS/{speed},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-               "crop=1080:1920,fps=24,format=yuv420p", "-af", f"atempo={speed}",
-               "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
         info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
+        a, b = cut_window(info, seconds(src), tight)
+        ffmpeg("-i", str(src), "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-vf", f"setpts=PTS/{speed},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
+               "crop=1080:1920,fps=24,format=yuv420p", "-af", f"atempo={speed},afade=t=in:d=0.02,afade=t=out:st={max(0.0, (b - a) / speed - 0.03):.3f}:d=0.03",
+               "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
         if s.card.strip():
             cards.append((t, t + seconds(norm), s.card.strip()))
         for x in info["lines"]:
-            events.append((t + x["start"] / speed, t + (x["end"] + 0.15) / speed, x["text"]))
+            events.append((t + (x["start"] - a) / speed, t + min(x["end"] + 0.15 - a, b - a) / speed, x["text"]))
         parts.append(norm)
         t += seconds(norm)
     lst = work / "tmp" / "film.txt"
@@ -346,6 +364,8 @@ if __name__ == "__main__":
                     help="clips: a character's video LoRA, on the shots where they are alone (repeatable)")
     ap.add_argument("--pace", choices=sorted(PACES), default="normal", help="clips: silences around the lines")
     ap.add_argument("--speed", type=float, default=None, help="film: speed-up of every scene (default: the mode's)")
+    ap.add_argument("--cut", choices=["large", "serre"], default="large",
+                    help="film: whole clips, or each one cut on its first and last word")
     a = ap.parse_args()
     work = a.work.resolve()
     (work / "tmp").mkdir(parents=True, exist_ok=True)
@@ -362,4 +382,4 @@ if __name__ == "__main__":
     elif a.what == "remix":
         remix(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x})
     else:
-        film(ctx, a.project, work, a.speed)
+        film(ctx, a.project, work, a.speed, a.cut == "serre")

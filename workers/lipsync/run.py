@@ -1,6 +1,6 @@
 """Lip sync of one face in a clip with LatentSync 1.6.
 
-  run.py <video> <voice> <out> [--track track.json] [--steps 20] [--guidance 1.5] [--seed 1247]
+  run.py <video> <voice> <out> [--track track.json] [--steps 40] [--guidance 1.5] [--seed 1247] [--no-deepcache]
 
 <voice> holds only the lines of the face to sync (silence elsewhere: the mouth stays closed). LatentSync
 redraws the largest face of the picture; with several people on screen, --track gives where the speaker's
@@ -116,9 +116,10 @@ def main() -> None:
     ap.add_argument("voice")
     ap.add_argument("out")
     ap.add_argument("--track", default="", help="json [[seconds, x, y, h], ...] of the speaker's face")
-    ap.add_argument("--steps", type=int, default=20)
+    ap.add_argument("--steps", type=int, default=40)
     ap.add_argument("--guidance", type=float, default=1.5)
     ap.add_argument("--seed", type=int, default=1247)
+    ap.add_argument("--no-deepcache", action="store_true", help="slower, keeps more mouth detail")
     a = ap.parse_args()
     TMP.mkdir(parents=True, exist_ok=True)
 
@@ -141,7 +142,7 @@ def main() -> None:
     infer(OmegaConf.load(config_path), argparse.Namespace(
         unet_config_path=config_path, inference_ckpt_path=str(CKPT / "latentsync_unet.pt"), video_path=str(full),
         audio_path=str(voice), video_out_path=str(synced), inference_steps=a.steps, guidance_scale=a.guidance,
-        temp_dir=str(TMP / "temp"), seed=a.seed, enable_deepcache=True))
+        temp_dir=str(TMP / "temp"), seed=a.seed, enable_deepcache=not a.no_deepcache))
     if not synced.is_file():
         raise SystemExit("LatentSync n'a rien produit")
     # Over the whole clip: a synced video a frame short (audio rounding) leaves the last frame as it was

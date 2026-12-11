@@ -285,6 +285,35 @@ Verdict : la LoRA de Léna est très bonne. Cinq défauts relevés, cinq causes 
   mémoire vive. Les processus suivants, et ComfyUI, ont été tués faute de mémoire. Leçon : toujours borner
   une source générée (`anullsrc`) par `-t` placé avant elle.
 
+### Le montage : couper sur les mots (11 déc., après-midi)
+
+L'auteur trouvait ses propres montages, faits à la main, meilleurs que le nôtre (« ça fait cut cut, parole
+contre parole »). Mesure avec Whisper, plan par plan, sur deux de ses vidéos et sur l'épisode :
+
+| | Du raccord au 1er mot | Du dernier mot au raccord | Temps parlé |
+|---|---|---|---|
+| Montage à la main (« 72 heures ») | 0,05 s | 0,09 s | 84 % |
+| Montage à la main (« Le roi s'en va ») | 0,37 s | 0,07 s | 61 % |
+| Notre épisode | 0,22 s | **0,82 s** (jusqu'à 1,5 s) | 47 % |
+| Notre épisode, coupé sur les mots | 0,10 s | 0,06 s | 66 % |
+
+- **La cause** : ce n'était pas la longueur des plans, mais le silence après chaque réplique. Le script de
+  finition garde des marges autour des répliques, LTX arrondit la durée du clip à 8 images, puis le film
+  colle les clips entiers. Chaque réplique finissait donc par une seconde de vide avant la coupe.
+- **La solution** : `film --cut serre` coupe chaque plan 0,05 s avant son premier mot et 0,2 s après le
+  dernier (un plan muet : 1,8 s au plus), sans rien régénérer. L'épisode passe de 57,7 s à 36,5 s ; l'auteur
+  valide ce montage.
+- **Ce qui reste** : le ping-pong d'une réplique courte par plan. Dans les montages à la main, un plan porte
+  une à trois phrases du même personnage, ou un échange rapide à deux dans le même cadre : c'est au
+  découpage du metteur en scène de le faire.
+- **Lèvres** : LatentSync 1.6 tourne déjà dans sa meilleure version (512 px). Comparatif sur un gros plan de
+  Marine Le Pen : 40 étapes de calcul au lieu de 20 donnent une bouche plus nette (validé par l'auteur, c'est
+  le réglage par défaut) ; couper DeepCache ou forcer le guidage double le temps sans gain visible.
+- **« Gléna »** : dans la prise choisie, le « L » de « Léna » traînait. Six nouvelles prises, dont une dit
+  bien « Léna » dans sa tessiture (207 Hz) ; une autre, à 309 Hz, était trop aiguë.
+- **Musique** : l'auteur l'ajoutera dans TikTok (la bibliothèque de sons TikTok n'est accessible que dans
+  l'application).
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
@@ -302,3 +331,6 @@ Verdict : la LoRA de Léna est très bonne. Cinq défauts relevés, cinq causes 
   enchaîner tous les plans LTX avant les lèvres, pour ne pas recharger les modèles à chaque plan (environ
   8 min par plan aujourd'hui).
 - Plus tard : un gros plan peut devenir une scène séparée dès le découpage (champ / contrechamp).
+- Découpage : regrouper les phrases d'un même personnage dans un plan, garder les échanges rapides à deux
+  dans le même cadre ; reprendre les principes de « bot_cut » (projet de découpe de vidéos YouTube de
+  l'auteur, sur son portable).

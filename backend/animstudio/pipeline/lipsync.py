@@ -22,6 +22,8 @@ from animstudio.pipeline import face_fix
 log = logging.getLogger(__name__)
 
 IMAGE = "animstudio-lipsync:dev"
+# 40 denoising steps: a sharper mouth than the 20 of LatentSync's default (author's A/B on Marine Le Pen, 11 Dec 2026)
+STEPS = 40
 STEP = 3              # one frame in STEP is looked at to follow the speaker's face
 SEEN = 0.4            # the speaker must be found on this share of those frames
 
@@ -92,7 +94,7 @@ def sync(storage, video: Path, voice: Path, lines: list[dict], characters: dict[
         where.write_text(json.dumps(track))
         result = work / f"{out.stem}_{speaker}.mp4"
         cmd = ["docker", "run", "--rm", "--gpus", "all", "-v", f"{cache}:/cache", "-v", f"{work}:/data", IMAGE,
-               f"/data/{current.name}", f"/data/{audio.name}", f"/data/{result.name}", "--track", f"/data/{where.name}"]
+               f"/data/{current.name}", f"/data/{audio.name}", f"/data/{result.name}", "--track", f"/data/{where.name}", "--steps", str(STEPS)]
         p = subprocess.run(cmd, capture_output=True, text=True)
         if p.returncode != 0 or not result.is_file():
             log.warning("lipsync %s / %s failed: %s", video.name, speaker, (p.stderr or p.stdout)[-400:])
