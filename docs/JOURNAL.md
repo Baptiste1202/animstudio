@@ -503,6 +503,29 @@ visage photographié.
 redessiné dans un autre style depuis la page Lieux. C'est la même pièce et le même cadrage, avec les planches du
 style pour le rendu.
 
+**Les lèvres dans un style peint.** Dans l'épisode 7, LatentSync redessine la bouche en basse résolution, et ça
+se voit sur un visage peint (scène 2). Dans un style peint, on garde désormais les lèvres de LTX, sauf si celles
+de LatentSync sont nettement meilleures : il faut 0,15 d'écart au score de synchronisation, contre 0,02 en
+réaliste.
+
+**Le jeu muet ne passe pas.** En regardant l'épisode 6, l'auteur a vu que la communication non verbale ne se
+lit pas. Le sursaut de Mélenchon (scène 6) est trop timide pour être drôle. Le regard sceptique de Léna
+(scène 13) ne montre rien. Il y avait deux causes :
+- le metteur en scène avait pour consigne de retirer « les gestes brusques », d'où un « jumping slightly » ;
+- le prompt décrivait un état intérieur, « eyes sparkling with irony », que la vidéo ne sait pas montrer.
+
+Ce qui change, dans les règles du mode (modifiables dans l'app) et dans les deux agents de mise en scène :
+- le dialogue porte ce qu'il faut comprendre ;
+- un plan muet décrit l'expression muscle par muscle et en grand (« she raises one eyebrow high and looks
+  sideways at him, lips pursed ») ;
+- une réaction comique est énorme mais sur place : les épaules, la tête, les yeux et la bouche jouent, sans saut
+  ni course.
+
+**Le téléphone de la scène 9.** Dans l'épisode 6, le découpage écrit « as if holding a smartphone » pour un
+geste de swipe dans le vide. FLUX a dessiné un vrai téléphone. Le metteur en scène qui adapte le mouvement à
+l'image a suivi l'image (« swipe sur l'écran du téléphone ») au lieu de signaler l'anachronisme. On laisse le
+vérificateur le juger, pour voir s'il le relève.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

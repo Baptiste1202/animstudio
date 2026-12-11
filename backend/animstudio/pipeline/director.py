@@ -26,6 +26,16 @@ class DirectionOut(BaseModel):
                                                   "vide si le mouvement n'a pas à finir sur un cadrage précis")
 
 
+# Wordless acting barely reads in the clips (episode 6: a startle "jumping slightly", a look "sparkling with irony"
+# that showed nothing): the face is written as visible muscle moves, and a comic reaction is broad, in place.
+SILENT_ACTING = ("Le jeu muet passe mal en vidéo : décris chaque expression concrètement et en grand, comme un acteur "
+                 "de dessin animé (« she raises one eyebrow high and looks sideways at him, lips pursed, suspicious »), "
+                 "jamais un état intérieur (irony in her eyes, sceptical) ni un mot qui l'éteint (slightly, subtle, "
+                 "a little, faint). Une réaction comique est franche et énorme, sur place : un sursaut, c'est les "
+                 "épaules qui remontent d'un coup, la tête qui part en arrière, les yeux écarquillés, la bouche grande "
+                 "ouverte ; le visage et les épaules jouent, sans sauter ni courir.")
+
+
 DIRECTOR_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. On te donne une scène déjà
 écrite. Tu améliores sa mise en scène : cadrage, place des personnages, regards, jeu, caméra. Tu ne changes ni
 l'histoire, ni les répliques, ni les personnages présents, ni le lieu, ni les accessoires importants. Les règles sont
@@ -73,8 +83,8 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
               "avec des gestes naturels ; ceux qui écoutent réagissent (hochement, regard, respiration), jamais immobiles. "
               "Puis la caméra : fixe ou lente (slow push-in, gentle handheld) pendant une réplique, mouvement à vitesse "
               "naturelle sinon (travelling, recul lent, panoramique), jamais rapide (fast, quick, whip, crash zoom). "
-              "Réduis-le à une action par personnage et retire les gestes "
-              "brusques des personnages (springs, jumps, wildly, abruptly), même s'ils sont dans l'ancien prompt. Si deux "
+              "Réduis-le à une action par personnage et retire les sauts, les courses et les grands gestes de bras "
+              "(springs, jumps, leaps, runs, wildly), même s'ils sont dans l'ancien prompt. " + SILENT_ACTING + " Si deux "
                "personnages se répondent dans le même plan, la caméra est fixe. Propose une image de fin seulement quand un "
                "mouvement lent doit arriver sur un cadrage précis (recul qui découvre la pièce, quelqu'un qui entre, révélation) : "
                "jamais plus serrée que l'image de départ (un gros plan est une autre scène) et avec tous ses "
@@ -166,7 +176,7 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
               "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, une action "
               "simple par personnage, à vitesse naturelle ; ceux qui écoutent réagissent (hochement, regard, "
               "respiration), jamais immobiles. Puis la caméra : fixe ou lente pendant une réplique, à vitesse naturelle "
-              "sinon, jamais rapide (fast, quick, whip, crash zoom). "
+              "sinon, jamais rapide (fast, quick, whip, crash zoom). " + SILENT_ACTING + " "
               "Les répliques ne vont pas dans le prompt d'animation."]
     return [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": image_b64}},
             {"type": "text", "text": "\n".join(lines)}]
