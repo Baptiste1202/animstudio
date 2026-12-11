@@ -39,6 +39,24 @@ def _alive(pid: int | None) -> bool:
     return True
 
 
+def producing(c: AppContext, project_id: str) -> bool:
+    """A production of this project is running (its process alive)."""
+    work = _found(c, project_id)
+    f = work / "production.json" if work else None
+    if not f or not f.is_file():
+        return False
+    status = json.loads(f.read_text())
+    return status.get("state") == "running" and _alive(status.get("pid"))
+
+
+def check_not_producing(c: AppContext, project_id: str) -> None:
+    """Adding or removing a scene renumbers the others: a running production would take a scene, or its voice
+    lines, for another one."""
+    if producing(c, project_id):
+        raise CatalogError("une fabrication est en cours : ajouter ou supprimer une scène décalerait les suivantes "
+                           "(images, voix). Arrête-la d'abord (Fabrication et export), ou attends qu'elle finisse.")
+
+
 @router.get("")
 def production_status(project_id: str, c: AppContext = Depends(ctx)):
     c.repo.get_project(project_id, with_scenes=False)          # 404 if unknown

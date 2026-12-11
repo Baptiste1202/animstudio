@@ -220,6 +220,8 @@ class SceneInsert(BaseModel):
 @router.post("/{project_id}/scenes")
 def insert_scene(project_id: str, body: SceneInsert, c: AppContext = Depends(ctx)):
     c.repo.get_project(project_id, with_scenes=False)
+    from animstudio.api.production import check_not_producing      # local: avoids an import cycle
+    check_not_producing(c, project_id)
     scenes = c.repo.list_scenes(project_id)
     after = body.after_order if body.after_order is not None else (scenes[-1].order if scenes else -1)
     for sc in scenes:
@@ -296,5 +298,7 @@ def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = 
 
 @router.delete("/{project_id}/scenes/{scene_id}")
 def delete_scene(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
+    from animstudio.api.production import check_not_producing
+    check_not_producing(c, project_id)
     c.repo.delete_scene(scene_id)        # 409 for the hook scene
     return get_project(project_id, c)
