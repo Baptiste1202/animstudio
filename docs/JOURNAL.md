@@ -523,8 +523,17 @@ Ce qui change, dans les règles du mode (modifiables dans l'app) et dans les deu
 
 **Le téléphone de la scène 9.** Dans l'épisode 6, le découpage écrit « as if holding a smartphone » pour un
 geste de swipe dans le vide. FLUX a dessiné un vrai téléphone. Le metteur en scène qui adapte le mouvement à
-l'image a suivi l'image (« swipe sur l'écran du téléphone ») au lieu de signaler l'anachronisme. On laisse le
-vérificateur le juger, pour voir s'il le relève.
+l'image a suivi l'image (« swipe sur l'écran du téléphone ») au lieu de signaler l'anachronisme. On a laissé le
+vérificateur juger, pour voir s'il le relèverait. Il ne l'a pas vu : il a noté « main légèrement déformée » et
+jugé le plan bon. Sa consigne excusait le téléphone du selfie de Léna et ne comptait comme grave que les
+voitures, les rues et les vêtements.
+
+L'erreur est maintenant arrêtée à trois endroits :
+- **à l'écriture :** un prompt d'image qui nomme un objet d'aujourd'hui (smartphone, écran tactile,
+  ordinateur...) est renvoyé à l'agent, sauf pour un selfie ;
+- **à l'adaptation à l'image :** un tel objet dessiné par erreur est signalé comme une image ratée, et le jeu
+  ne se bâtit pas dessus ;
+- **à la vérification :** hors selfie prévu, c'est un anachronisme, et le plan est à refaire.
 
 ### Machine et organisation
 

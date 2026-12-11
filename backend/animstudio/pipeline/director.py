@@ -143,7 +143,8 @@ class ImageStagingOut(BaseModel):
     seen: str = Field(description="Ce que montre l'image, en français, une ou deux phrases : qui est où, à quelle "
                                   "distance des objets, ce que chacun tient, vers où il regarde")
     fits_story: bool = Field(description="false si l'image empêche de raconter la scène (personnage qui parle absent, "
-                                         "mauvais lieu, action principale impossible même adaptée) ou si elle ne se "
+                                         "mauvais lieu, action principale impossible même adaptée, objet d'aujourd'hui "
+                                         "que l'histoire ne prévoit pas : téléphone, écran) ou si elle ne se "
                                          "lit pas sur un téléphone (personnages minuscules, visage de celui qui parle "
                                          "caché ou perdu dans la foule, visage dans le bas de l'image ou au bord droit)")
     remarks: list[str] = Field(description="Ce qui a été changé dans l'animation et pourquoi, en français, phrases "
@@ -160,6 +161,9 @@ un visage caché, ni tenir un accessoire qu'il n'a pas. Tu gardes le sens de la 
 personnages ; si l'action prévue est impossible depuis l'image, tu la remplaces par l'action jouable la plus proche
 qui raconte la même chose (trop loin du comptoir pour le frapper avec la baguette : elle pointe la baguette vers la
 foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
+Hors selfie, un objet d'aujourd'hui dessiné par erreur (téléphone, écran, ordinateur) est une image ratée, pas un
+accessoire : tu le dis (fits_story à false) et tu ne bâtis pas le jeu dessus (un geste prévu dans le vide reste
+dans le vide).
 Le film se regarde sur un téléphone, dans TikTok : vérifie aussi que les personnages de la scène sont grands
 dans l'image et que le visage de celui qui parle se voit ; sinon dis-le dans les remarques (image à refaire
 plus serrée). Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""

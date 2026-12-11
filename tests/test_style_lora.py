@@ -66,3 +66,11 @@ def test_main_image_chosen_in_another_style(client):
     assert len(names) == 2 and c["reference_images"] == []          # kept aside for that style's episodes
     c = client.put(f"/api/characters/{slug}/images/{names[1]}/first").json()
     assert c["style_images"]["realiste_1789"] == [names[1], names[0]]
+
+
+def test_modern_object_in_image_prompt_is_refused_except_selfie():
+    from animstudio.pipeline.story import staging_problems
+    phone = staging_problems("static", "he swipes", "Close-up of his hand, fingers as if holding a smartphone", "", [])
+    assert any("smartphone" in p for p in phone)
+    assert not staging_problems("static", "she winks", "Léna takes a selfie, arm outstretched, phone out of frame", "", ["Léna"])
+    assert not staging_problems("static", "he walks", "He walks off-screen toward the oven", "", [])

@@ -158,13 +158,16 @@ def clip_identity(storage, video: Path, keys: list[str], n: int = 8) -> float:
 class LookOut(BaseModel):
     problems: list[str] = Field(description="Défauts visibles, en français, un par élément ; liste vide si rien")
     serious: bool = Field(description="true seulement si le plan est à refaire : personnage prévu absent, visage "
-                                      "devenu quelqu'un d'autre, élément moderne (voiture, rue, vêtement)")
+                                      "devenu quelqu'un d'autre, élément moderne (voiture, rue, vêtement, "
+                                      "téléphone ou écran hors selfie prévu)")
 
 
 LOOK_SYSTEM = ("Tu es le monteur d'une série satirique : des personnalités d'aujourd'hui en costume de 1789, dans une "
                "boulangerie de Paris. Tu regardes trois images d'un plan vidéo, côte à côte de gauche à droite (début, milieu, fin), et tu relèves "
                "seulement ce qui est raté. Ce qui est voulu n'est pas un défaut : les mots d'aujourd'hui, un téléphone "
-               "tenu en selfie par l'héroïne, un accessoire avec une inscription. "
+               "tenu en selfie par l'héroïne quand le plan prévoit un selfie, un accessoire avec une inscription. "
+               "Tout autre objet d'aujourd'hui (téléphone dans une main, écran, ordinateur) est un anachronisme, "
+               "même si le plan parle d'un geste comme sur un téléphone : le plan est à refaire. "
                "Les petits défauts (une main ratée, un accessoire qui disparaît, un objet qui change) ne rendent jamais "
                "le plan à refaire : le public les commente, c'est bon pour la vidéo. Note-les quand même.")
 
@@ -173,7 +176,8 @@ def look_request(frames_jpg: list[bytes], description: str, characters: list[str
     blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                            "data": base64.b64encode(b).decode()}} for b in frames_jpg]
     text = (f"Le plan doit montrer : {description}\nPersonnages prévus : {', '.join(characters) or 'aucun'}.\n\n"
-            "Relève : voitures, panneaux, rues ou vêtements modernes ; visage ou mains déformés ; visage qui change "
+            "Relève : voitures, panneaux, rues ou vêtements modernes ; téléphone, écran ou autre objet d'aujourd'hui "
+            "(sauf le téléphone d'un selfie prévu) ; visage ou mains déformés ; visage qui change "
             "de personne d'une image à l'autre ; personnage qui apparaît sans être prévu ou qui disparaît ; texte "
             "illisible incrusté dans l'image. Puis dis si le plan est à refaire.")
     return blocks + [{"type": "text", "text": text}]

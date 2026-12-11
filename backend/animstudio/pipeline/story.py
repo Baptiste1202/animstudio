@@ -634,6 +634,10 @@ FAST_CAMERA = re.compile(r"\b(?:fast|quick|rapid|swift|sudden|abrupt|snappy|whip
 STILL = re.compile(r"\b(?:remains?|remaining|stays?|staying|stands?|standing|keeps?|keeping|sits?|sitting|holds?)\s+"
                    r"(?:(?:perfectly|completely|totally|very|quite)\s+)?(?:still|motionless|immobile|frozen)\b|\bmotionless\b",
                    re.I)
+# A modern object named in an image prompt gets drawn, even "as if holding a smartphone" (episode 6, scene 9: a
+# swipe in empty air came out as a real phone). Léna's selfie is the one intended phone, kept out of frame.
+MODERN = re.compile(r"\b(?:smart ?phones?|(?:mobile |cell |tele)?phones?|tablets?|laptops?|computers?|"
+                    r"touch ?screens?|keyboards?|headphones?|earbuds?)\b", re.I)
 CLOSE_UP = re.compile(r"\b(?:(?:extreme |medium )?close[- ]?up|gros plan|tight shot|fills? the frame|filling the frame)\b",
                       re.I)
 
@@ -660,6 +664,11 @@ def staging_problems(camera: str, animation: str, start: str, end: str, names: l
     if m := STILL.search(animation):
         problems.append(f"« {m.group(0)} » : un personnage figé devient une statue ; ceux qui écoutent réagissent "
                         "(hochement de tête, regard, respiration, petit geste)")
+    for image in (start, end):
+        if (m := MODERN.search(image)) and "selfie" not in image.lower():
+            problems.append(f"« {m.group(0)} » dans un prompt d'image : le modèle d'image le dessine, même « as if » ; "
+                            "décris le geste sans nommer l'objet (fingers swiping in empty air)")
+            break
     if end.strip() and start.strip():
         if CLOSE_UP.search(end) and not CLOSE_UP.search(f"{start} {camera.split(',')[0]}"):
             problems.append("l'image de fin est un gros plan alors que le plan part plus large : le modèle vidéo y "
