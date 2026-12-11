@@ -43,7 +43,9 @@ découpage). Changer une règle de la série, c'est la changer partout.
 Un bouton dans l'app (« Fabrication et export ») lance `python -m animstudio.production.run <projet>`, en arrière-plan.
 L'app peut redémarrer : la fabrication continue. Les étapes, dans l'ordre :
 
-1. **images** : images de départ (et de fin) des scènes qui n'en ont pas. FLUX 3 klein, HD, visages retouchés.
+1. **images** : d'abord, les scènes dont l'auteur a changé « ce qui se passe » ou une réplique voient leurs prompts
+   réécrits par le metteur en scène (le moins de changements possible). Puis les images de départ (et de fin) des
+   scènes qui n'en ont pas, y compris celles dont le prompt vient de changer. FLUX 3 klein, HD, visages retouchés.
 2. **voix** : répliques tirées des scènes, 3 prises par réplique avec Qwen3-TTS. La voix est clonée de l'extrait de
    référence du personnage, choisi selon l'émotion. Whisper garde la prise qui dit le mieux le texte.
 3. **clips** : LTX-2.5 en 720p (modèle complet) autour de la voix imposée. Le LoRA vidéo du personnage s'applique sur
@@ -53,6 +55,19 @@ L'app peut redémarrer : la fabrication continue. Les étapes, dans l'ordre :
    images. Un plan raté est refait une fois ; la meilleure version est gardée. Les petits défauts d'accessoires ne
    comptent pas : le public les commente.
 5. **film** : chaque plan est coupé sur ses mots, puis on monte la version avec sous-titres et la version sans.
+
+### Quand l'auteur change une scène
+
+| Ce qui change | Ce qui suit, tout seul |
+|---|---|
+| Une réplique (texte ou émotion) | Le prompt vidéo, qui reprend les répliques. La voix est refaite. Les prompts d'image et d'animation sont relus par le metteur en scène. |
+| « Ce qui se passe » | Les prompts d'image et d'animation, réécrits par le metteur en scène. L'image est redessinée si son prompt a changé. |
+| Les personnages à l'image | Les prompts sont réécrits tout de suite. |
+| L'image de départ | Le mouvement est réadapté à l'image avant d'animer. |
+| Un prompt écrit à la main | Il est gardé tel quel : il vaut pour la scène telle qu'elle est. |
+
+Dans l'atelier des scènes, une scène à mettre à jour porte la marque « prompts ». Deux boutons : un pour les scènes
+modifiées, un autre (« Tout revérifier ») pour relire les prompts de toutes les scènes d'un coup.
 
 Dossier de travail : `output/episodes/<épisode>/` (prises de voix, clips intermédiaires, `production.log`,
 `verification.md`). Chaque clip devient une nouvelle version de sa scène dans l'app : on peut toujours revenir à une

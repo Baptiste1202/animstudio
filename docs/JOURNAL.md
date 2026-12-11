@@ -400,6 +400,57 @@ Une erreur aussi :
   un épisode qui parle justement de partages antisémites. La bible interdit maintenant ce genre de cliché, même
   dans la bouche d'un personnage ridicule.
 
+### Vraies voix, nouveau personnage, prompts qui suivent l'auteur (11 déc., nuit)
+
+**Une vraie voix par politique.** Comme pour Marine Le Pen, chaque politique est cloné à partir d'un vrai extrait.
+La méthode :
+
+1. Deux vidéos publiques par personne, les 4 premières minutes.
+2. Voix isolée par Demucs, puis découpée en phrases par Whisper.
+3. Fenêtres de 9 à 15 s, sans question (une question, c'est souvent le journaliste).
+4. Le bon extrait est celui qui ressemble le plus à la voix de **son autre vidéo** (empreinte vocale
+   Resemblyzer) : les journalistes changent d'une vidéo à l'autre, le politique non.
+
+Résultat :
+
+- 6 voix, avec une ressemblance de 0,88 à 0,94 entre les deux vidéos de chaque politique : Mélenchon (posée,
+  plus une colère pour ses « FACHO ! »), Bardella (remplace un extrait d'origine inconnue), Lecornu, Attal,
+  Retailleau et Glucksmann.
+- Chaque source est notée dans `output/voix/references/<personnage>/SOURCE.md`.
+- Deux pièges, à éviter en relisant le texte : un extrait d'Attal contenait une relance du journaliste, et deux
+  versions de Whisper n'entendaient pas la même fin de phrase pour Glucksmann.
+- **Gaspard** est un personnage inventé, donc sans vrai enregistrement. Sa voix est inventée à partir de sa
+  description (Qwen3-TTS VoiceDesign). Vérification : elle est plus proche de Macron que de Léna, c'est bien une
+  voix d'homme qui crie.
+
+**Sébastien Lecornu**, nouveau personnage :
+
+- 14 photos libres de droits (Wikimedia Commons) : de face, de profil et de trois quarts, des deux côtés. Les
+  licences sont dans `SOURCES.md`.
+- Premier essai raté (une caricature de dessin animé) : la consigne des fiches demandait toujours une
+  caricature, même pour le style réaliste. C'est corrigé : un style « prise de vue réelle » demande le même vrai
+  visage, en photo.
+- Pas de LoRA pour lui : Marine Le Pen rendait mieux sans.
+
+**Quand l'auteur change une scène, les prompts suivent.** L'auteur avait modifié des répliques directement dans
+les scènes. Avant ce soir :
+
+- les répliques allaient déjà dans le prompt vidéo, et la voix était refaite ;
+- mais « ce qui se passe » ne changeait ni le prompt d'image ni celui d'animation, et une image déjà dessinée
+  n'était jamais refaite.
+
+Désormais :
+
+1. Une scène dont « ce qui se passe » ou une réplique a changé est marquée « prompts » dans la liste.
+2. Le metteur en scène réécrit ses prompts en changeant le moins possible : on garde la version d'avant pour lui
+   montrer ce qui a changé.
+3. Si le prompt de l'image change, l'image est redessinée. L'ancienne reste dans les versions.
+4. Le mouvement est ensuite réadapté à la nouvelle image avant l'animation.
+5. La fabrication le fait d'elle-même avant de dessiner.
+
+Dans l'app, deux boutons : « Mettre à jour les prompts des scènes modifiées » et « Tout revérifier », qui relit
+toutes les scènes d'un coup au lieu de demander l'avis du metteur en scène scène par scène.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
