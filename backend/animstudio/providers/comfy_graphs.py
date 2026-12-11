@@ -31,7 +31,10 @@ QWEN21_CLIP = "qwen3vl_8b_bf16.safetensors"
 QWEN21_VAE = "qwen_image_2.1_vae_bf16.safetensors"
 PROMPTS = Path(__file__).parent / "prompts"      # official instructions of the prompt upsamplers
 LTX_FPS = 24
-LTX_NEGATIVE = "pc game, console game, video game, childish, ugly, low quality, blurry, subtitles, captions, text, watermark"
+# Cars and a modern street: LTX puts them behind the bakery windows (more with Léna's video LoRA, trained on
+# clips filmed in today's Paris, 11 Dec 2026). Used by the full recipe only (the distilled one has no guidance).
+LTX_NEGATIVE = ("pc game, console game, video game, childish, ugly, low quality, blurry, subtitles, captions, text, watermark, "
+                "cars, modern vehicles, modern street, asphalt, street signs, modern clothes")
 
 
 def qwen_edit(images: list[str], prompt: str, width: int, height: int, seed: int, prefix: str) -> dict:

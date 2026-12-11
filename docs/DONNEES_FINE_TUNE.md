@@ -94,8 +94,16 @@ reprendre sans l'historique de la conversation. Les prompts à envoyer à Gemini
 - **Lancement** : `~/ai-toolkit/train_lena_video_v1.sh` (journal `~/ComfyUI/logs/train_lena_video_v1.log`).
   Il attend que la carte soit libre, entraîne, puis copie la LoRA dans `ComfyUI/models/loras/`. Une
   sauvegarde tous les 250 pas permet de comparer les étapes.
-- **Reste à faire** : essayer la LoRA dans ComfyUI (nœud LoRA sur le modèle LTX) sur les plans de Léna de
-  l'épisode 4, puis mesurer avec `face_similarity.py` si le visage dérive moins.
+- **Testée la nuit du 10 au 11 déc. : elle marche.** Ressemblance avec les photos de Léna de 0,30 à 0,63 sur
+  un plan où elle se retourne, et de 0,65 à 0,76 sur les plans de l'épisode « Le Planning de la Cour », où
+  elle est seule à l'image (ses clips Gemini : 0,76 à 0,79). Détails dans le journal ; script
+  `scripts/test_lora_video.py`, résultats dans `output/lora/lena_video/test_v1/`.
+- **Utilisation** : `finish_episode.py ... clips --lora lena=lena_video_ltx25_v1.safetensors:1.0`, sur les
+  plans où Léna est seule. Pas encore dans l'interface de l'application.
+- **Défaut à corriger dans la v2** : des voitures modernes derrière les fenêtres (les clips de l'influenceuse
+  sont filmés dans le Paris d'aujourd'hui). Pour la v2 : retirer ou recadrer les clips avec une rue moderne
+  visible, ou les légender (« modern street outside ») pour que la LoRA ne l'apprenne pas comme faisant
+  partie de Léna.
 - Il faudra ensuite plus de clips (20 à 50 clips de 3 à 5 s) : les séries Gemini à venir, et nos meilleures
   prises LTX.
 - Les conditions d'utilisation de Google sur l'entraînement à partir de vidéos générées restent à vérifier.

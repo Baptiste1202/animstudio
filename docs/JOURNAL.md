@@ -213,6 +213,48 @@ le découpage et le metteur en scène :
   couche par couche ; l'encodeur de texte utilisé une fois puis libéré ; aucune copie inutile.
 - **Résultat** : 6,7 s par pas, soit environ 4 h pour 2000 pas, lancées pour la nuit.
 
+### Test de la LoRA vidéo (nuit du 10 au 11 déc.)
+
+- **Protocole** : 23 vidéos de 5 s, avec le même prompt et la même graine, sans puis avec la LoRA. Les images
+  de départ sont dessinées par Klein, dont deux nouvelles où le visage de Léna n'est pas visible (de dos, de
+  profil) : quand elle se retourne, c'est le modèle vidéo qui doit inventer son visage. Un outil mesure ensuite
+  la ressemblance avec ses photos (de 0 à 1 ; ses vrais clips Gemini obtiennent 0,76 à 0,79).
+- **La LoRA marche**, et elle se pose sur le modèle quantifié de ComfyUI sans rien changer :
+  | Plan | Sans LoRA | Avec LoRA |
+  |---|---|---|
+  | Texte seul, sans image de départ | 0,22 | 0,53 |
+  | Léna de dos qui se retourne (mode rapide) | 0,39 | 0,53 |
+  | Léna de dos qui se retourne (recette complète) | 0,30 | **0,63** |
+  | Léna de profil (recette complète) | 0,48 | 0,62 |
+  Sans LoRA, LTX invente une autre femme (peau claire, autres traits) dès qu'elle tourne la tête ; avec, on
+  retrouve son teint hâlé, ses cheveux et ses traits.
+- **Pleine force (1,0) plutôt que 0,6**, et l'entraînement n'a pas été trop loin : les sauvegardes des pas
+  500, 1000 et 1500 donnent 0,49, 0,52 et 0,59.
+- **Défaut** : la LoRA ajoute des voitures modernes derrière les fenêtres (les clips d'entraînement sont
+  filmés dans le Paris d'aujourd'hui). Le modèle de base en met déjà un peu. Elles sont ajoutées au prompt
+  négatif de LTX, qui ne joue qu'avec la recette complète.
+- **Dans l'application** : la LoRA n'est utilisée que sur les plans où Léna est seule, sinon son visage
+  déteint sur les autres. Le découpage en plans d'un seul personnage la rend donc utilisable presque partout.
+- Planches et vidéos côte à côte : `output/lora/lena_video/test_v1/comparaisons/`.
+
+### Épisode « Le Planning de la Cour » produit en une nuit (11 déc.)
+
+- **Toute la chaîne a tourné seule pendant la nuit**, en local et gratuitement : 21 images Klein (1 h 25),
+  16 répliques en voix clonée par Qwen avec 3 prises chacune (5 min), puis 21 plans LTX en recette complète
+  avec la LoRA de Léna, les lèvres synchronisées et les bruitages (2 h 40), et enfin le montage.
+- **Une vraie voix pour Marine Le Pen** : 14 s extraites d'une de ses interviews sur YouTube (sans musique,
+  vérifié avec Demucs), qui servent de référence au clonage de voix.
+- **Plans courts, un seul personnage** : 60 s pour 21 plans, de 2 à 4,7 s chacun, soit environ 2,9 s en
+  moyenne. Pour y arriver, les silences autour des répliques passent de 0,8 + 1,2 s à 0,3 + 0,6 s (option
+  `--pace nerveux`), et les inserts sans réplique ont leur propre durée.
+- **Résultat de la LoRA vidéo dans l'épisode** : sur les plans où Léna est seule, la ressemblance est de 0,65 à
+  0,76, quasiment au niveau de ses clips Gemini. C'est un effet direct du découpage en plans d'un seul
+  personnage : la LoRA n'est posée que là où elle ne peut pas déteindre sur quelqu'un d'autre.
+- **Vérifications** : la transcription automatique du film retrouve les 16 répliques. Les plans muets font
+  « halluciner » Whisper (« Sous-titres réalisés par la communauté d'Amara.org »), un défaut connu de
+  Whisper face au silence : il n'y a aucune voix fantôme dans le film.
+- **À revoir** : les menottes de la fiche de Marine Le Pen se voient sur presque tous ses plans.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
@@ -224,6 +266,9 @@ le découpage et le metteur en scène :
 ## Prochaines étapes
 
 - Données de fine-tuning : voir [DONNEES_FINE_TUNE.md](DONNEES_FINE_TUNE.md) (vidéos Gemini sur clé USB, journal des corrections à terminer).
-- Valider les vidéos d'exemple (scènes 2, 3, 4, 6) avec les nouvelles règles et la synchro des lèvres.
-- Si validé : regénérer tout l'épisode 4, puis le monter.
+- Regarder « Le Planning de la Cour » (`output/episodes/episode-5-planning-de-la-cour/`) : est-ce que les plans
+  courts à un seul personnage marchent mieux que l'épisode 4 ?
+- Brancher la LoRA vidéo dans l'application (aujourd'hui, seulement dans le script de finition) et
+  enchaîner tous les plans LTX avant les lèvres, pour ne pas recharger les modèles à chaque plan (environ
+  8 min par plan aujourd'hui).
 - Plus tard : un gros plan peut devenir une scène séparée dès le découpage (champ / contrechamp).

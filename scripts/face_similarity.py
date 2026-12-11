@@ -41,7 +41,8 @@ def frames(video: Path, n: int = 10):
         t = dur * (0.05 + 0.9 * k / (n - 1))
         raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
                               "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True).stdout
-        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        # no frame near the end when the audio track outlasts the video one
+        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR) if raw else None
         if img is not None:
             yield img
 
