@@ -105,6 +105,7 @@ class CharacterCreate(BaseModel):
     outfit: str = ""
     colors: list[str] = []
     personality: str = ""
+    cult: list[str] = []
     voice: Voice | None = None
     tags: list[str] = []
     source: str = "generated"

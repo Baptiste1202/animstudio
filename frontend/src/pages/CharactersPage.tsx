@@ -312,12 +312,13 @@ function StylizePanel({ character: c, onDone }: { character: Character; onDone: 
 function EditForm({ character: c, onSaved }: { character: Character; onSaved: () => void }) {
   const [f, setF] = useState({
     name: c.name, description: c.description, outfit: c.outfit, personality: c.personality,
-    voice_notes: c.voice.notes, tags: c.tags.join(", "),
+    cult: (c.cult ?? []).join("\n"), voice_notes: c.voice.notes, tags: c.tags.join(", "),
   });
   const [language, setLanguage] = useState(c.voice.language ?? "fr-FR");
   const save = useMutation({
     mutationFn: () => api.updateCharacter(c.slug, {
       name: f.name, description: f.description, outfit: f.outfit, personality: f.personality,
+      cult: f.cult.split("\n").map((t) => t.trim()).filter(Boolean),
       tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
       voice: { ...c.voice, notes: f.voice_notes, language },
     }),
@@ -339,6 +340,10 @@ function EditForm({ character: c, onSaved }: { character: Character; onSaved: ()
       {text("description", "Description visuelle", true)}
       {text("outfit", "Tenue", true)}
       {text("personality", "Personnalité", true)}
+      <label className="field">Éléments cultes : un par ligne (phrases célèbres, manies, image publique ;
+        « Jamais : … » pour un sujet à éviter). Le scénariste de l'actualité pioche ceux qui collent à l'épisode.
+        <textarea style={{ minHeight: 180 }} value={f.cult} onChange={(e) => setF({ ...f, cult: e.target.value })} />
+      </label>
       {text("voice_notes", "Notes sur la voix (en anglais : reprises dans les prompts vidéo)", true)}
       <div className="row">
         <button className="primary" disabled={save.isPending} onClick={() => save.mutate()}>Enregistrer (nouvelle version)</button>

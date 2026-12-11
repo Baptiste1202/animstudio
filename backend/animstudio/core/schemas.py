@@ -79,6 +79,9 @@ class Character(BaseModel):
     outfit: str = ""
     colors: list[str] = Field(default_factory=list)
     personality: str = ""
+    # Cult elements of a real person (famous lines, habits, public image; "Jamais : ..." marks a topic to avoid):
+    # the news scenario writer picks the ones that fit the episode, never all of them
+    cult: list[str] = Field(default_factory=list)
     voice: Voice = Field(default_factory=Voice)
     # Final images, already in the series style: sent with every scene (UI: "images finales").
     reference_images: list[str] = Field(default_factory=list)

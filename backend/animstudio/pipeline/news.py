@@ -173,6 +173,20 @@ def _library(chars: list[Character]) -> str:
     return "\n".join(lines)
 
 
+def _cult(chars: list[Character], slugs: list[str]) -> str:
+    """The cult elements of the episode's characters, for the writer to pick from (empty: no section)."""
+    picked = [c for c in chars if c.slug in slugs and c.cult]
+    if not picked:
+        return ""
+    lines = ["## Éléments cultes des personnages prévus",
+             "Des faits publics de chaque personnage : phrases célèbres, manies, image publique. Pioche seulement ceux "
+             "qui servent cet épisode et son actualité, un ou deux par personnage au plus, jamais tous ; un élément "
+             "qui commence par « Jamais » est un sujet interdit."]
+    for c in picked:
+        lines += [f"### {c.name} [{c.slug}]"] + [f"- {x}" for x in c.cult]
+    return "\n".join(lines)
+
+
 def _headlines(items: list[Headline]) -> str:
     lines = ["## Titres de l'actualité (depuis hier)"]
     for h in items:
@@ -301,6 +315,7 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         "## La série", cfg.news.universe.strip(),
         _library(chars), _headlines(used),
         "## Règles de la satire", SATIRE_RULES,
+        *([cult] if (cult := _cult(chars, idea.characters)) else []),
         f"## L'idée retenue\nTitre : {idea.title}\nFait réel : {idea.news}\nAngle : {idea.angle}\n"
         f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
         + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else ""),

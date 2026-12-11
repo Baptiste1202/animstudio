@@ -83,6 +83,19 @@ def test_scenario_check():
     assert "Lecornu est à créer mais n'apparaît pas" in problems and "trop long" in problems
 
 
+def test_scenario_request_offers_the_cult_elements_of_the_episode_characters(cfg):
+    chars = [Character(slug="lena", name="Léna"),
+             Character(slug="marine-lepen", name="Marine Lepen", cult=["Ses chats", "Jamais : son père"]),
+             Character(slug="gabriel-attal", name="Gabriel Attal", cult=["« Désmicardiser »"])]
+    idea = news.IdeaOut(title="t", headline_ids=[1], news="n", angle="a", characters=["lena", "marine-lepen"],
+                        new_characters=[])
+    text = news.scenario_request(cfg, idea, [], chars, 60)
+    assert "## Éléments cultes des personnages prévus" in text and "- Ses chats" in text and "- Jamais : son père" in text
+    assert "Désmicardiser" not in text                     # Attal does not play in this episode
+    alone = idea.model_copy(update={"characters": ["lena"]})
+    assert "Éléments cultes" not in news.scenario_request(cfg, alone, [], chars, 60)
+
+
 def test_news_endpoints_end_to_end(client, context):
     assert client.get("/api/news/latest").json()["run"] is None
     run = client.post("/api/news/ideas", json={}).json()

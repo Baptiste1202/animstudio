@@ -22,6 +22,7 @@ export interface Character {
   outfit: string;
   colors: string[];
   personality: string;
+  cult: string[];               // famous lines, habits, public image: the news writer picks the ones that fit
   voice: Voice;
   reference_images: string[];   // final images, used as is in scenes
   image_urls: string[];
