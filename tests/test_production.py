@@ -61,3 +61,11 @@ def test_a_voice_sample_is_added_and_removed_from_the_app(client, tmp_path):
     s = r.json()["voice"]["samples"][0]
     assert s["audio"].endswith(".wav") and s["emotions"] == ["angry", "excited"] and s["text"] == "Bonjour à tous"
     assert client.delete(f"/api/characters/{slug}/voice-samples/0").json()["voice"]["samples"] == []
+
+
+def test_a_replaced_script_is_kept_and_can_come_back(client):
+    pid = client.post("/api/projects", json={"title": "Le Bug", "script": "Le bon scénario"}).json()["id"]
+    p = client.patch(f"/api/projects/{pid}", json={"script": "Un autre"}).json()
+    assert p["script"] == "Un autre" and [v["text"] for v in p["script_history"]] == ["Le bon scénario"]
+    p = client.patch(f"/api/projects/{pid}", json={"script": "Le bon scénario"}).json()
+    assert p["script"] == "Le bon scénario" and [v["text"] for v in p["script_history"]] == ["Le bon scénario", "Un autre"]

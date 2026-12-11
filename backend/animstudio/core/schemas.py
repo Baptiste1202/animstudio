@@ -80,6 +80,16 @@ class Voice(BaseModel):
     samples: list[VoiceSample] = Field(default_factory=list)   # the episode voices are cloned from these
 
 
+def is_hero(c: "Character") -> bool:
+    return any(t.lower() in ("héroïne", "héros") for t in c.tags)
+
+
+def is_public_figure(c: "Character") -> bool:
+    """A real person (imported from photos of them), the series' hero aside: the audience knows them, so an
+    episode opens on one of them. Gaspard le Crieur, the delivery boy, the customer are invented."""
+    return bool(c.source_images) and not is_hero(c)
+
+
 def voice_sample(voice: Voice, emotion: str | None) -> VoiceSample | None:
     """The sample for a line said with this emotion: the one made for it, else the default one."""
     tagged = next((s for s in voice.samples if emotion and emotion in s.emotions), None)
@@ -330,6 +340,20 @@ class Scene(BaseModel):
         return {d.character for d in self.dialogues}
 
 
+class ScriptVersion(BaseModel):
+    """A pseudo-script the project had before: nothing the author wrote or chose is ever lost."""
+    text: str
+    at: datetime = Field(default_factory=utc_now)
+    note: str = ""
+
+
+def keep_script(project: "Project", new: str, note: str = "") -> None:
+    """The project's current pseudo-script goes to its history before `new` replaces it."""
+    if project.script.strip() and new.strip() != project.script.strip():
+        project.script_history = [*project.script_history, ScriptVersion(text=project.script, note=note)][-30:]
+    project.script = new
+
+
 class Project(BaseModel):
     id: str = Field(default_factory=lambda: new_id("prj"))
     slug: str
@@ -341,6 +365,7 @@ class Project(BaseModel):
     target_duration_s: int = 60
     language: str = "fr"
     script: str = ""
+    script_history: list[ScriptVersion] = Field(default_factory=list)   # previous pseudo-scripts, oldest first
     cast: list[CastMember] = Field(default_factory=list)
     analysis: Analysis | None = None
     bible: Bible = Field(default_factory=Bible)

@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from animstudio.core.catalog import ModeDefinition, Style
 from animstudio.core.config import AppConfig
 from animstudio.core.series import Series
+from animstudio.core.schemas import is_hero, is_public_figure
 from animstudio.core.schemas import (
     Analysis,
     Bible,
@@ -126,15 +127,11 @@ class StoryContext:
     def public_figures(self) -> list[str]:
         """Cast members who are real people (imported from photos of them), the episode's hero aside: the
         audience knows them, not the hero, so the opening shows one of them."""
-        return [m.slug for m, ch in self.cast if ch.source_images and not self._hero(ch)]
+        return [m.slug for m, ch in self.cast if is_public_figure(ch)]
 
     @property
     def heroes(self) -> list[str]:
-        return [m.slug for m, ch in self.cast if self._hero(ch)]
-
-    @staticmethod
-    def _hero(ch: Character) -> bool:
-        return any(t.lower() in ("héroïne", "héros") for t in ch.tags)
+        return [m.slug for m, ch in self.cast if is_hero(ch)]
 
     @property
     def hook_range(self) -> tuple[float, float]:

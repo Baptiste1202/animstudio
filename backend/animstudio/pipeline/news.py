@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.config import AppConfig
 from animstudio.core.series import Series, load_series, rules
-from animstudio.core.schemas import Character
+from animstudio.core.schemas import Character, is_public_figure
 from animstudio.llm.base import LLMClient
 from animstudio.pipeline.story import word_count
 
@@ -317,7 +317,9 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
         f"## L'idée retenue\nTitre : {idea.title}\nFait réel : {idea.news}\nAngle : {idea.angle}\n"
         f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
-        + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else ""),
+        + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else "")
+        + (f"\nPersonnalités réelles (l'une d'elles ouvre l'épisode) : {', '.join(real)}" if (real := real_people(idea, chars)[0]) else "")
+        + (f"\nPersonnages inventés (jamais en ouverture) : {', '.join(fake)}" if (fake := real_people(idea, chars)[1]) else ""),
         f"## Ta tâche\nÉcris le pseudo-scénario de cet épisode de {duration_s} secondes (format vertical 9:16). "
         "Une ouverture et une fin qui suivent les règles ci-dessus, entre les deux une montée du gag et une chute nette. "
         f"Au plus {words} mots de répliques au total (on parle à environ 2,5 mots par seconde), des répliques courtes. "
@@ -327,6 +329,13 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         "description. Un nouveau personnage réel est décrit fidèlement (traits reconnaissables, sans caricature "
         "blessante) et habillé en 1789.",
     ])
+
+
+def real_people(idea: IdeaOut, chars: list[Character]) -> tuple[list[str], list[str]]:
+    """Names of the episode's real public figures (one of them opens it) and of its invented characters."""
+    cast = [c for c in chars if c.slug in idea.characters]
+    real = [c.name for c in cast if is_public_figure(c)] + list(idea.new_characters)
+    return real, [c.name for c in cast if not is_public_figure(c)]
 
 
 def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
@@ -353,6 +362,12 @@ def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
         problems += [f"description de {n.name} vide" for n in out.new_characters if not n.description.strip()]
         if not out.cast and not out.new_characters:
             problems.append("aucun personnage")
+        real = [c.name for c in chars if c.slug in {m.slug for m in out.cast} and is_public_figure(c)]
+        real += [n.name for n in out.new_characters if n.public_figure]
+        first = next((l for l in out.script.splitlines() if l.strip()), "")
+        if real and not any(named(n, first) for n in real):
+            problems.append(f"le premier moment doit montrer une personnalité réelle ({', '.join(real)}) ; les "
+                            "personnages inventés et Léna n'ouvrent jamais un épisode")
         if word_count(out.script) > max_words:
             problems.append(f"scénario trop long ({word_count(out.script)} mots, au plus {max_words}) : raccourcis")
         return problems

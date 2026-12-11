@@ -69,7 +69,8 @@ export default function ProjectPage() {
         ))}
       </div>
       {update.error && <p className="error">{update.error.message}</p>}
-      {current === 1 && <StepScript project={p} onChange={(changes) => update.mutate(changes)} saving={update.isPending} />}
+      {current === 1 && <StepScript project={p} onChange={(changes) => update.mutate(changes)} saving={update.isPending}
+                                    goTo={setStep} />}
       {current === 2 && <StepClarifications project={p} goTo={setStep} />}
       {current === 3 && <StepBible project={p} goTo={setStep} />}
       {current === 4 && <StepBreakdown project={p} openScene={openScene} />}
@@ -81,15 +82,17 @@ export default function ProjectPage() {
   );
 }
 
-function StepScript({ project, onChange, saving }: {
+function StepScript({ project, onChange, saving, goTo }: {
   project: Project;
   onChange: (changes: Record<string, unknown>) => void;
   saving: boolean;
+  goTo: (step: number) => void;
 }) {
   const mode = useQuery({ queryKey: ["mode", project.mode], queryFn: () => api.mode(project.mode) });
   const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
   const [script, setScript] = useState(project.script);
-  useEffect(() => setScript(project.script), [project.id]);  // eslint-disable-line react-hooks/exhaustive-deps
+  // follows the server's text (a restored version, the news agent's), so that a stale page never saves an old one back
+  useEffect(() => setScript(project.script), [project.id, project.script]);
 
   const dirty = script !== project.script;
   const m = mode.data;
@@ -102,6 +105,11 @@ function StepScript({ project, onChange, saving }: {
       qc.invalidateQueries({ queryKey: ["project", project.id] });
     },
   });
+  const redo = useMutation({
+    mutationFn: () => api.storyRun(project.id, "redo"),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["project", project.id] }); goTo(4); },
+  });
+  const history = [...(project.script_history ?? [])].reverse();
   const setSetting = (key: string, value: unknown) => onChange({ settings: { [key]: value } });
 
   return (
@@ -112,19 +120,46 @@ function StepScript({ project, onChange, saving }: {
           <span className="spacer" />
           <span className="muted">{saving ? "Enregistrement…" : dirty ? "Modifications non enregistrées" : "Enregistré"}</span>
           <button className="primary" disabled={!dirty || saving} onClick={() => onChange({ script })}>Enregistrer</button>
+        </div>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <button className="primary" disabled={dirty || redo.isPending} title="Le scénario n'est pas modifié"
+                  onClick={() => {
+                    if (confirm("Refaire l'analyse, la bible et les accroches à partir de ce scénario (il n'est pas modifié). "
+                      + "Ensuite, à l'étape Découpage : choisis l'accroche et découpe en scènes. Continuer ?")) redo.mutate();
+                  }}>
+            {redo.isPending ? "Analyse, bible et accroches… (quelques minutes)" : "Refaire l'histoire avec ce scénario"}</button>
           {origin.data && (
             <button disabled={rewrite.isPending} title={`Idée « ${origin.data.title} » de la revue du ${origin.data.day}`}
                     onClick={() => {
-                      if (confirm("L'agent d'actualité réécrit le scénario de cette idée, qui remplace le pseudo-scénario "
-                        + "du projet. Les étapes suivantes (analyse, bible, accroche, découpage) seront à relancer. Continuer ?"))
+                      if (confirm("L'agent d'actualité écrit un NOUVEAU scénario, qui remplace celui-ci. "
+                        + "Celui-ci reste dans les versions précédentes, juste en dessous. Continuer ?"))
                         rewrite.mutate();
                     }}>
-              {rewrite.isPending ? "Réécriture… (une à deux minutes)" : "Réécrire avec l'agent d'actualité"}</button>
+              {rewrite.isPending ? "Écriture… (une à deux minutes)" : "Demander un nouveau scénario à l'agent"}</button>
           )}
         </div>
-        {rewrite.error && <p className="error">{rewrite.error.message}</p>}
+        {(rewrite.error || redo.error) && <p className="error">{(rewrite.error ?? redo.error)!.message}</p>}
         <textarea value={script} onChange={(e) => setScript(e.target.value)} onBlur={() => dirty && onChange({ script })}
                   placeholder="Raconte l'histoire à ta façon : personnages, situation, rebondissements, chute…" />
+        {history.length > 0 && (
+          <details>
+            <summary className="muted">Versions précédentes ({history.length})</summary>
+            {history.map((v, i) => (
+              <div key={i} className="panel stack">
+                <div className="row">
+                  <span className="muted">{new Date(v.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
+                    {v.note && ` · ${v.note}`}</span>
+                  <span className="spacer" />
+                  <button onClick={() => {
+                    if (confirm("Revenir à cette version ? Le scénario actuel est gardé dans les versions précédentes."))
+                      onChange({ script: v.text });
+                  }}>Revenir à cette version</button>
+                </div>
+                <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", margin: 0 }}>{v.text}</pre>
+              </div>
+            ))}
+          </details>
+        )}
       </div>
 
       {m && styles.data && <SettingsCard project={project} mode={m} styles={styles.data} onChange={onChange}

@@ -125,3 +125,23 @@ def test_news_endpoints_end_to_end(client, context):
     assert char.tags == ["actu"] and char.voice.notes == "calm" and not char.reference_images
     assert client.get("/api/news/latest").json()["run"]["projects"]["0"] == r["project_id"]
     assert client.post("/api/news/../ideas/0/scenario", json={}).status_code >= 400
+
+
+def test_an_invented_character_never_opens_the_episode(cfg):
+    chars = [Character(slug="lena", name="Léna", tags=["héroïne"], source_images=["a.jpg"]),
+             Character(slug="jean-luc-melenchon", name="Jean-Luc Mélenchon", source_images=["m.jpg"]),
+             Character(slug="gaspard-le-crieur", name="Gaspard le Crieur")]
+    idea = news.IdeaOut(title="t", headline_ids=[], news="n", angle="a",
+                        characters=["lena", "jean-luc-melenchon", "gaspard-le-crieur"], new_characters=[])
+    cast = [news.CastOut(slug=s, role="r") for s in idea.characters]
+    script = ("0s | Rue | GASPARD : « Alerte ! »\n5s | Boulangerie | MÉLENCHON : « Erreur de modération ! »\n"
+              "10s | Boulangerie | LÉNA : « T'as liké. »")
+    out = news.ScenarioOut(title="t", logline="l", script=script, cast=cast, new_characters=[])
+    assert any("personnalité réelle" in p for p in news.check_scenario(idea, chars, 60)(out))
+    out.script = "\n".join(reversed(script.splitlines()))     # Léna first: refused too
+    assert any("personnalité réelle" in p for p in news.check_scenario(idea, chars, 60)(out))
+    out.script = script.splitlines()[1] + "\n" + script.splitlines()[0]
+    assert not any("personnalité réelle" in p for p in news.check_scenario(idea, chars, 60)(out))
+    text = news.scenario_request(cfg, idea, [], chars, 60)
+    assert "Personnalités réelles (l'une d'elles ouvre l'épisode) : Jean-Luc Mélenchon" in text
+    assert "Personnages inventés (jamais en ouverture) : Léna, Gaspard le Crieur" in text

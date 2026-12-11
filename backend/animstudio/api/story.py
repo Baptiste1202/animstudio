@@ -91,6 +91,15 @@ def hooks(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     return _run(c, project_id, "hooks", body.confirmed, fn)
 
 
+@router.post("/redo")
+def redo(project_id: str, body: Run, c: AppContext = Depends(ctx)):
+    """The story again from the current pseudo-script, which is kept as is: analysis, bible and hook variants.
+    The author then picks a hook and cuts into scenes (step 4)."""
+    analyze(project_id, body, c)
+    bible(project_id, body, c)
+    return hooks(project_id, body, c)
+
+
 class Choose(BaseModel):
     variant_id: str
 

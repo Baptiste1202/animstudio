@@ -12,6 +12,7 @@ const STEP_LABELS: Record<StoryStep, string> = {
   bible: "Proposer la bible",
   hooks: "Proposer les accroches",
   breakdown: "Découper en scènes",
+  redo: "Refaire l'histoire avec ce scénario",
 };
 
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();

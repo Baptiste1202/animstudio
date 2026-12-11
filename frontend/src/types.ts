@@ -182,6 +182,7 @@ export interface Project {
   slug: string;
   title: string;
   episode: number | null;
+  script_history?: { text: string; at: string; note: string }[];
   mode: string;
   style: string;
   settings: ProjectSettings;
@@ -355,7 +356,7 @@ export interface StylizeResult {
   quality: string;
 }
 
-export type StoryStep = "analyze" | "bible" | "hooks" | "breakdown";
+export type StoryStep = "analyze" | "bible" | "hooks" | "breakdown" | "redo";
 
 export interface StoryEstimates {
   estimate_usd: Record<StoryStep | "direct", number>;

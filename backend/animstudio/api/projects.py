@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
-from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene, Status
+from animstudio.core.schemas import Bible, CastMember, Hook, Project, ProjectSettings, Scene, Status, keep_script
 from animstudio.pipeline.story import adapt_scene_prompts, mentions, script_hash
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -109,6 +109,9 @@ def update_project(project_id: str, body: ProjectUpdate, c: AppContext = Depends
         hook = Hook.model_validate(changes["hook"])
         if hook.chosen and hook.chosen not in {v.id for v in hook.variants}:
             raise CatalogError("accroche choisie inconnue")
+    if "script" in changes:
+        keep_script(project, changes.pop("script") or "", "modifié à la main")
+        changes["script"], changes["script_history"] = project.script, [v.model_dump() for v in project.script_history]
     if "settings" in changes:
         changes["settings"] = project.settings.model_copy(update=changes["settings"]).model_dump()
     if "title" in changes:
