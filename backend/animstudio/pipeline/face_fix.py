@@ -101,6 +101,14 @@ def identify(storage, image, face: Face, characters: dict[str, list[str]]) -> st
     return slug_best
 
 
+def similarity(storage, image, face: Face, keys: list[str]) -> float:
+    """How close this face is to a character's references (best SFace cosine similarity, -1 without any)."""
+    _, rec = _models(str(storage.path(DETECTOR)), str(storage.path(RECOGNIZER)))
+    feat = _feature(storage, image, face)
+    scores = [float(rec.match(feat, ref, 0)) for k in keys[:4] for ref in [_ref_features(storage, k)] if ref is not None]
+    return max(scores, default=-1.0)
+
+
 def _crop_box(face: Face, w: int, h: int) -> tuple[int, int, int]:
     """Square crop (left, top, side) around the face and the hair, shifted to stay in the image."""
     side = int(min(w, h, max(64, CROP * face.h)))

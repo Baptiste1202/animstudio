@@ -39,3 +39,20 @@ def test_speaker_in_three_quarter_view_found_by_elimination(tmp_path, monkeypatc
     # a third, unknown face: no guess
     monkeypatch.setattr(face_fix, "detect", lambda storage, frame: [macron, lena, lena])
     assert lipsync.speaker_track(None, video, "lena", chars) is None
+
+
+def test_extra_not_taken_for_the_only_character(tmp_path, monkeypatch):
+    # 11 Dec 2026: Léna alone in the cast, an extra (bigger face) beside her got her lines
+    import cv2
+    from animstudio.pipeline import face_fix
+    video = tmp_path / "v.mp4"
+    w = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*"mp4v"), 24, (64, 128))
+    for _ in range(12):
+        w.write(np.zeros((128, 64, 3), np.uint8))
+    w.release()
+    lena = face_fix.Face(5, 10, 20, 20, 0.9, np.zeros(15))
+    extra = face_fix.Face(35, 10, 26, 26, 0.9, np.zeros(15))
+    monkeypatch.setattr(face_fix, "detect", lambda storage, frame: [lena, extra])
+    monkeypatch.setattr(face_fix, "similarity", lambda storage, frame, f, keys: 0.6 if f is lena else 0.2)
+    track = lipsync.speaker_track(None, video, "lena", {"lena": ["a"]})
+    assert track and all(t[1] == 15 for t in track)

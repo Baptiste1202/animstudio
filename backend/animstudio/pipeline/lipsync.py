@@ -45,6 +45,8 @@ def speaker_track(storage, video: Path, speaker: str, characters: dict[str, list
             mine = [f for f, w in zip(faces, who) if w == speaker]
             if not mine and who.count(None) == 1 and speaker not in who and len(faces) <= len(characters):
                 mine = [faces[who.index(None)]]   # three-quarter view: the one face left once the others are known
+            if len(mine) > 1:   # someone not in the cast (an extra) passes for the only character: the closest face
+                mine = [max(mine, key=lambda f: face_fix.similarity(storage, frame, f, characters[speaker]))]
             if mine:
                 f = max(mine, key=lambda f: f.w * f.h)
                 track.append([round(i / fps, 3), *(round(v, 1) for v in f.center), round(f.h, 1)])

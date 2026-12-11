@@ -129,6 +129,26 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
 VIDEO_LORAS: dict[str, tuple[str, float]] = {}
 
 
+# MMAudio's room tones carry a loud rumble (half their energy under 150 Hz, 11 Dec 2026): cut, it hums under the voices
+BG = "aresample=48000,aformat=channel_layouts=stereo,highpass=f=150:poles=2,loudnorm=I=-30:TP=-6:LRA=15"
+
+
+def mix_audio(voice: Path, sfx: Path, out: Path, spoken: bool = True) -> None:
+    """The voice over the ambience and sound effects, ducked under it. A shot without lines keeps the
+    ambience at the level it has under the voices (normalizing it to a voice's loudness made it roar)."""
+    if not spoken:
+        ffmpeg("-i", str(voice), "-i", str(sfx), "-filter_complex",      # the silent voice track gives the length
+               f"[1:a]{BG},apad[bg];[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0[v];"
+               "[v][bg]amix=inputs=2:duration=first:normalize=0[m]", "-map", "[m]", "-ar", "48000", str(out))
+        return
+    ffmpeg("-i", str(voice), "-i", str(sfx), "-filter_complex",
+           "[0:a]atrim=start=0.05,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][key];"
+           f"[1:a]{BG}[bg];"
+           "[bg][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[duck];"
+           "[v][duck]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[m]",
+           "-map", "[m]", "-ar", "48000", str(out))
+
+
 async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
     lora = VIDEO_LORAS.get(scene.characters[0]) if len(scene.characters) == 1 else None
@@ -197,13 +217,9 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
                         "--negative", NEGATIVE_SFX, "--text-only", "--variant", "large_44k_v2"], capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError("MMAudio : " + (p.stderr or p.stdout)[-600:])
+    shutil.copyfile(sfx, work / "tmp" / f"scene_{order:02d}_sfx.wav")     # kept for `remix` (tmp/mmaudio is shared)
     mix = work / "tmp" / f"scene_{order:02d}_mix.wav"
-    ffmpeg("-i", str(padded), "-i", str(sfx), "-filter_complex",
-           "[0:a]atrim=start=0.05,asetpts=PTS-STARTPTS,aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][key];"
-           "[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-30:TP=-6:LRA=15[bg];"
-           "[bg][key]sidechaincompress=threshold=0.02:ratio=6:attack=20:release=400[duck];"
-           "[v][duck]amix=inputs=2:duration=longest:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[m]",
-           "-map", "[m]", "-ar", "48000", str(mix))
+    mix_audio(padded, sfx, mix, bool(times))
     scene = c.repo.get_scene(scene.id)
     n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)
     key = f"projects/{project.id}/scenes/{scene.id}/video_v{n}.mp4"
@@ -242,6 +258,29 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
             await clip(c, client, project, scene, work, res, seed, full, sync)
         except Exception as e:                      # noqa: BLE001 - the other scenes go on
             print(f"ECHEC scene {order}: {e}", flush=True)
+
+
+def remix(c, pid: str, work: Path, only: set[int]) -> None:
+    """The scenes' sound mixed again (voice, ambience, effects) on their current video, without animating
+    anything: a new version of each clip."""
+    for scene in c.repo.get_project(pid).scenes:
+        order = scene.order + 1
+        voice, sfx = work / "tmp" / f"scene_{order:02d}_voix_pad.wav", work / "tmp" / f"scene_{order:02d}_sfx.wav"
+        if (only and order not in only) or not scene.video_path or not voice.is_file() or not sfx.is_file():
+            continue
+        info = json.loads((work / "tmp" / f"scene_{order:02d}.json").read_text())
+        mix = work / "tmp" / f"scene_{order:02d}_mix.wav"
+        mix_audio(voice, sfx, mix, bool(info["lines"]))
+        n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)
+        key = f"projects/{pid}/scenes/{scene.id}/video_v{n}.mp4"
+        # the video as animated (an earlier remix may have cut it to a shorter sound)
+        last = next(v for v in reversed(scene.versions) if v.kind == "video" and "son remixé" not in v.note)
+        ffmpeg("-i", str(c.storage.path(last.path)), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+               "-c:a", "aac", "-b:a", "192k", "-shortest", str(c.storage.path(key)))
+        scene.versions.append(last.model_copy(update={"n": n, "path": key, "note": last.note + " · son remixé"}))
+        scene.video_path = key
+        c.repo.save_scene(scene)
+        print(f"scene {order}: son remixé", flush=True)
 
 
 def ass_time(t: float) -> str:
@@ -299,7 +338,7 @@ def film(c, pid: str, work: Path, speed: float | None = None) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "film"])
+    ap.add_argument("project"), ap.add_argument("work", type=Path), ap.add_argument("what", choices=["clips", "remix", "film"])
     ap.add_argument("--scenes", default=""), ap.add_argument("--res", default="720p"), ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--full", action="store_true", help="LTX-2.5 dev model (slower, better)")
     ap.add_argument("--no-lipsync", action="store_true", help="keep the mouths as LTX drew them")
@@ -320,5 +359,7 @@ if __name__ == "__main__":
         VIDEO_LORAS[slug] = (file, float(strength or 1.0))
     if a.what == "clips":
         asyncio.run(clips(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x}, a.res, a.seed, a.full, not a.no_lipsync))
+    elif a.what == "remix":
+        remix(ctx, a.project, work, {int(x) for x in a.scenes.split(",") if x})
     else:
         film(ctx, a.project, work, a.speed)

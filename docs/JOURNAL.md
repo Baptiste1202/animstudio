@@ -255,6 +255,36 @@ le découpage et le metteur en scène :
   Whisper face au silence : il n'y a aucune voix fantôme dans le film.
 - **À revoir** : les menottes de la fiche de Marine Le Pen se voient sur presque tous ses plans.
 
+### Retour de l'auteur sur « Le Planning de la Cour » (11 déc.)
+
+Verdict : la LoRA de Léna est très bonne. Cinq défauts relevés, cinq causes trouvées :
+
+- **Bouches qui buggent en scène 11** : Léna y est avec le livreur, un figurant absent du casting. Pour la
+  synchronisation des lèvres, tout visage d'une scène à un seul personnage était ce personnage, et elle a pris
+  le plus grand, celui du livreur. Désormais, entre plusieurs candidats, elle prend le visage le plus proche
+  des photos du personnage (test ajouté).
+- **Le livreur change de tête entre les scènes 11, 12 et 13** : un figurant sans fiche est réinventé à chaque
+  image. Il a maintenant sa fiche (son gros plan de la scène 12 et sa silhouette de la scène 11) et il est au
+  casting de ces trois scènes.
+- **Marine Le Pen commence ses phrases par « Et »** : la voix de référence commençait au milieu d'une phrase
+  (« parce que… »), et Qwen prolongeait l'enchaînement. Le choix des prises écarte aussi une prise qui
+  commence par un mot absent du texte.
+- **Sa voix est monotone** : une seule référence, au ton d'interview. Il y en a maintenant cinq, tirées de
+  vraies vidéos : colère (Assemblée), ironie, amusée, posée, meeting. Chaque réplique prend celle de son
+  émotion. Mesure : la voix varie de 2,2 à 3,7 demi-tons au lieu de 1,1 à 1,8. Deux références enregistrées à
+  voix projetée (meeting, Assemblée) donnaient une voix trop aiguë (jusqu'à 340 Hz contre 170 Hz pour sa voix
+  posée) : elles sont écartées pour les répliques calmes.
+- **Un bourdonnement derrière les voix** : ce n'était pas la voix, mais l'ambiance de MMAudio, dont la
+  moitié de l'énergie était un grondement sous 150 Hz. Sur les plans sans réplique, le mixage la remontait au
+  niveau d'une voix (−19 dB). Le grave est coupé, et l'ambiance d'un plan muet reste au niveau qu'elle a sous
+  les voix (−35 dB). La commande `remix` remixe le son d'un épisode sans refaire les vidéos.
+- **Bouches floues de Marine Le Pen** : LatentSync redessine le bas du visage en basse résolution, et LTX ne
+  connaît pas son visage. Une LoRA vidéo, comme pour Léna, doit l'aider : le lot de clips est préparé dans
+  [GEMINI_MARINE_LEPEN.md](GEMINI_MARINE_LEPEN.md).
+- **Mon erreur du jour** : une commande ffmpeg sans durée a écrit 12,7 Go de silence dans `/tmp`, qui est en
+  mémoire vive. Les processus suivants, et ComfyUI, ont été tués faute de mémoire. Leçon : toujours borner
+  une source générée (`anullsrc`) par `-t` placé avant elle.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
