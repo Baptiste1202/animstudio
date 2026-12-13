@@ -573,7 +573,10 @@ def breakdown_task(ctx: StoryContext) -> str:
 - Pour le moment, le modèle vidéo ne sait pas faire ces plans : un personnage de dos (s'il se retourne,
   son visage est inventé ; une sortie se filme de face ou de trois quarts, ou par la réaction de celui
   qui reste) ; un personnage nommé dans le prompt d'image sans être dans `characters` (il est dessiné,
-  ou celui qui est là est dédoublé : écris « looking off-screen to the left »).
+  ou celui qui est là est dédoublé : écris « looking off-screen to the left ») ; des figurants (clients,
+  passants) en gros plan (leurs visages sont inventés, souvent effrayants : la réaction passe par un
+  personnage du casting) ; un même personnage en gros plan sur plusieurs plans enchaînés (son visage
+  dérive : une réplique coupée en deux se tourne en deux plans, chacun avec son image).
 - Un accessoire-symbole porte la satire (un objet avec une inscription, montré en insert) et un gag
   visuel revient deux ou trois fois dans le film, en s'aggravant. Si le pseudo-scénario en propose un,
   reprends celui-là, et montre-le à chaque retour du gag.
@@ -647,6 +650,10 @@ MODERN = re.compile(r"\b(?:smart ?phones?|(?:mobile |cell |tele)?phones?|tablets
 # object alone in an extreme close-up tells nothing (whose trumpet?).
 BACK = re.compile(r"\b(?:back to (?:the )?camera|(?:seen )?from behind|from the back|rear view|back turned|"
                   r"(?:his|her) back (?:to|toward|towards|turned))\b", re.I)
+# Extras have no reference images: in close-up their faces are invented (episode 7, scene 17: three customers
+# with bulging eyes). Only flagged in a shot without cast members (a reaction insert).
+EXTRAS = re.compile(r"\b(?:customers?|clients?|crowd|villagers?|passers?-by|onlookers?|bystanders?|townspeople|"
+                    r"(?:two|three|four|several|a group of) (?:\w+ )?(?:people|men|women|faces))\b", re.I)
 EXTREME = re.compile(r"\b(?:extreme|macro) close[- ]?up\b", re.I)
 CLOSE_UP = re.compile(r"\b(?:(?:extreme |medium )?close[- ]?up|gros plan|tight shot|fills? the frame|filling the frame)\b",
                       re.I)
@@ -679,6 +686,10 @@ def staging_problems(camera: str, animation: str, start: str, end: str, names: l
         problems.append(f"personnage de dos (« {m.group(0)} ») : s'il se retourne, le modèle vidéo invente son "
                         "visage ; filme-le de face ou de trois quarts (une sortie : il passe devant la caméra), ou "
                         "montre la réaction de celui qui reste")
+    if not names and (m := EXTRAS.search(start)):
+        problems.append(f"des figurants en gros plan (« {m.group(0)} ») : sans image de référence, leurs visages sont "
+                        "inventés, souvent effrayants ; montre la réaction d'un personnage du casting, ou les "
+                        "figurants de loin, à l'arrière-plan")
     if not names and start.strip() and EXTREME.search(start):
         problems.append("insert en très gros plan : on ne voit que l'objet sans savoir à qui il est ; cadre plus "
                         "large, la main et la manche du costume, ou supprime l'insert s'il ne raconte rien seul")

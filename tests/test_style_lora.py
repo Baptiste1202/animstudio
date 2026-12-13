@@ -92,3 +92,36 @@ def test_shots_ltx_cannot_play_yet_are_sent_back():
     fine = staging_problems("static", "he shouts", "Medium close-up of Jean-Luc Mélenchon looking off-screen to the "
                             "left, eyes wide", "", ["Jean-Luc Mélenchon"], ["Sébastien Lecornu", "Léna"])
     assert fine == []
+
+
+def test_extras_in_close_up_are_sent_back():
+    from animstudio.pipeline.story import staging_problems
+    shocked = staging_problems("static", "they gasp", "Close-up insert of three Parisian customers in 1789 attire, "
+                               "mouths open", "", [])
+    assert any("figurants" in p for p in shocked)
+    assert not any("figurants" in p for p in staging_problems("static", "she smiles", "Medium shot of Léna behind "
+                                                              "the counter, customers blurred far behind", "", ["Léna"]))
+
+
+def test_chained_shot_restarts_from_the_drawn_image_when_the_face_drifted(context, monkeypatch):
+    from types import SimpleNamespace
+    from animstudio.api import animations
+    from animstudio.pipeline import clip_check
+    import animstudio.api.scene_images as si
+    c = context
+    for k in ("drawn.png", "frame.png"):
+        c.storage.path(k).parent.mkdir(parents=True, exist_ok=True)
+        c.storage.path(k).write_bytes(b"x")
+    monkeypatch.setattr(si, "_assets", lambda c, p: SimpleNamespace(characters={"lena": (None, ["ref"])}))
+    monkeypatch.setattr("cv2.imread", lambda path: path)
+    scores = {}
+    monkeypatch.setattr(clip_check, "identity", lambda storage, img, keys: scores[img.rsplit("/", 1)[-1]])
+    prev = SimpleNamespace(end_image_path=None, image_path="drawn.png", use_last_image=False, order=22)
+    scene = SimpleNamespace(characters=["lena"], order=23)
+    scores.update({"drawn.png": 0.89, "frame.png": 0.70})            # episode 7, scenes 23 -> 24
+    assert animations._drifted(c, None, scene, prev, "frame.png") == "drawn.png"
+    scores.update({"frame.png": 0.84})                                # small drift: the chain stays
+    assert animations._drifted(c, None, scene, prev, "frame.png") is None
+    chained = SimpleNamespace(end_image_path=None, image_path="drawn.png", use_last_image=True, order=22)
+    scores.update({"frame.png": 0.70})                                # nothing drawn to go back to
+    assert animations._drifted(c, None, scene, chained, "frame.png") is None

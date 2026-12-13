@@ -565,6 +565,20 @@ objet qui se comprend seul, cadré avec la main et la manche du costume.
 L'agent qui regarde l'image dessinée signale un personnage dessiné deux fois au lieu de le faire jouer. Le
 vérificateur compte ce double comme une raison de refaire le plan.
 
+**Des visages effrayants (épisode 7, scènes 17 et 24).** La règle « réaction énorme » écrite la veille est
+allée trop loin. Le prompt de la scène 17 demandait « eyes widening further to the maximum ». Il s'agissait de
+trois clients, c'est-à-dire de figurants sans image de référence, dont le modèle invente le visage : on a eu des
+yeux exorbités et des bouches béantes. La règle devient :
+- une réaction est franche mais humaine : jamais de grimace, d'yeux exorbités ni de bouche béante ;
+- Léna garde toujours un beau visage ;
+- des figurants en gros plan sont renvoyés à l'écriture : la réaction passe par un personnage du casting.
+
+Dans la scène 24, Léna part de la dernière image de la 23. Son visage y avait dérivé : 0,89 de ressemblance
+sur l'image dessinée, contre 0,70 à la fin du clip. Le vérificateur ne signale rien au-dessus de 0,45. Un plan
+enchaîné repart désormais de l'image dessinée du plan précédent (son image de fin s'il en a une) quand un
+visage a perdu plus de 0,10 de ressemblance. Le découpage ne coupe plus une réplique en deux gros plans
+enchaînés : chaque moitié a sa propre image.
+
 Relancé sur les scènes 7, 11 et 20, le metteur en scène a proposé :
 - la trompette en gros plan dans une main à manche 1789, contre le comptoir ;
 - Mélenchon seul, le regard hors champ ;

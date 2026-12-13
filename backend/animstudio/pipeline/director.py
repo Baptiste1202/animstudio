@@ -31,9 +31,11 @@ class DirectionOut(BaseModel):
 SILENT_ACTING = ("Le jeu muet passe mal en vidéo : décris chaque expression concrètement et en grand, comme un acteur "
                  "de dessin animé (« she raises one eyebrow high and looks sideways at him, lips pursed, suspicious »), "
                  "jamais un état intérieur (irony in her eyes, sceptical) ni un mot qui l'éteint (slightly, subtle, "
-                 "a little, faint). Une réaction comique est franche et énorme, sur place : un sursaut, c'est les "
-                 "épaules qui remontent d'un coup, la tête qui part en arrière, les yeux écarquillés, la bouche grande "
-                 "ouverte ; le visage et les épaules jouent, sans sauter ni courir.")
+                 "a little, faint). Une réaction comique est franche, sur place : un sursaut, c'est les épaules qui "
+                 "remontent d'un coup, la tête qui part en arrière, les yeux qui s'ouvrent grand ; le visage et les "
+                 "épaules jouent, sans sauter ni courir. Elle reste humaine : jamais de grimace, d'yeux exorbités, de "
+                 "bouche béante ni de « to the maximum » (épisode 7 : des visages effrayants). Léna garde toujours un "
+                 "beau visage : sourire en coin, clin d'œil, sourcil levé.")
 
 
 DIRECTOR_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical (9:16) pour TikTok. On te donne une scène déjà

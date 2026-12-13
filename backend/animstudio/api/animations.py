@@ -206,6 +206,38 @@ def _restage_or_note(c: AppContext, project_id: str, scene_id: str) -> None:
         c.repo.save_scene(scene)
 
 
+# A chained shot carries the previous clip's last frame, and LTX's drift with it: in episode 7 (Arcane), Léna's
+# selfie close-ups went from 0.89 (drawn start image) to 0.70 at the end of the clip, and the next shot started
+# from that face (the author found it frightening). The verifier only flags under 0.45.
+CHAIN_DROP = 0.10
+
+
+def _drifted(c: AppContext, project: Project, scene: Scene, prev: Scene, frame_key: str) -> str | None:
+    """The drawn image to start from instead of the last frame, when a face of the scene drifted at the end of
+    the previous clip: the previous end image (where its motion lands), else its start image if it was drawn."""
+    drawn = prev.end_image_path or (prev.image_path if not prev.use_last_image else None)
+    if not drawn or not scene.characters:
+        return None
+    try:
+        import cv2
+        from animstudio.api.scene_images import _assets
+        from animstudio.pipeline import clip_check
+        assets = _assets(c, project)
+        frame, ref = cv2.imread(str(c.storage.path(frame_key))), cv2.imread(str(c.storage.path(drawn)))
+        for slug in scene.characters:
+            if slug not in assets.characters:
+                continue
+            keys = assets.characters[slug][1]
+            before, after = clip_check.identity(c.storage, ref, keys), clip_check.identity(c.storage, frame, keys)
+            if before > -1 and after > -1 and after < before - CHAIN_DROP:
+                log.info("scene %s: %s drifted %.2f -> %.2f, restarting from %s", scene.order + 1, slug, before,
+                         after, drawn)
+                return drawn
+    except Exception as e:                          # noqa: BLE001 - without the face models, the frame stays
+        log.warning("chained drift check skipped: %s", e)
+    return None
+
+
 def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
     """Chained scene: its start image becomes the last frame of the previous scene's current video."""
     project = c.repo.get_project(project_id)
@@ -215,8 +247,11 @@ def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
     n = 1 + max((v.n for v in scene.versions if v.kind == "image"), default=0)
     key = f"projects/{project_id}/scenes/{scene.id}/image_v{n}.png"
     media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
-    scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image",
-                                  note=f"fin de la vidéo de la scène {prev.order + 1}"))
+    note = f"fin de la vidéo de la scène {prev.order + 1}"
+    if drawn := _drifted(c, project, scene, prev, key):
+        c.storage.path(key).write_bytes(c.storage.path(drawn).read_bytes())
+        note = (f"le visage avait dérivé à la fin de la scène {prev.order + 1} : on repart de son image dessinée")
+    scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image", note=note))
     scene.image_path, scene.image_status, scene.image_error = key, Status.READY, ""
     c.repo.save_scene(scene)
     return scene
