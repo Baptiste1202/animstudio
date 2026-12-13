@@ -535,6 +535,41 @@ L'erreur est maintenant arrêtée à trois endroits :
   ne se bâtit pas dessus ;
 - **à la vérification :** hors selfie prévu, c'est un anachronisme, et le plan est à refaire.
 
+**La nuit du 11 au 12 décembre.** L'épisode 6 est fini (37,9 s).
+
+L'entraînement de la LoRA de style Arcane, lui, a été arrêté au bout d'une minute et demie. Le garde-fou de
+mémoire l'a tué : en chargeant le modèle vidéo, la mémoire vive libre est tombée à 328 Mo, et la swap était
+déjà pleine. L'épisode 7 est donc parti sans la LoRA, comme prévu dans ce cas. Ses clips ont été faits
+jusqu'à la scène 24.
+
+**Des plans trop difficiles pour le moment (épisode 7).** En regardant l'épisode 7, l'auteur a relevé trois
+défauts :
+- **Mélenchon dédoublé (scènes 11 et 12).** Le prompt d'image disait « turning toward Lecornu », alors que
+  Lecornu n'était pas dans la scène. Le modèle d'image a dessiné un second personnage, et c'était un
+  deuxième Mélenchon. L'agent qui adapte le mouvement à l'image lui a même donné un rôle (« l'homme derrière
+  lui serre la trompette »). La scène 12 démarre sur la dernière image de la 11 et hérite du double.
+- **La trompette seule (scène 7).** C'est un insert en très gros plan, sans repère : on ne sait ni à qui elle
+  est, ni ce qu'elle raconte.
+- **Le faux Lecornu (scène 20).** Lecornu sort de dos. LTX le fait se retourner et invente un visage.
+
+Le metteur en scène connaît maintenant les plans que le modèle vidéo ne sait pas encore faire. Le
+découpage et le metteur en scène renvoient :
+- un prompt d'image qui nomme un personnage absent de la scène (il faut écrire « looking off-screen to the
+  left ») ;
+- un personnage de dos (une sortie se filme de face ou de trois quarts) ;
+- un insert en très gros plan.
+
+Les inserts deviennent rares : un ou deux par film, au lieu d'un plan sur quatre. Ils sont réservés à un
+objet qui se comprend seul, cadré avec la main et la manche du costume.
+
+L'agent qui regarde l'image dessinée signale un personnage dessiné deux fois au lieu de le faire jouer. Le
+vérificateur compte ce double comme une raison de refaire le plan.
+
+Relancé sur les scènes 7, 11 et 20, le metteur en scène a proposé :
+- la trompette en gros plan dans une main à manche 1789, contre le comptoir ;
+- Mélenchon seul, le regard hors champ ;
+- Lecornu de trois quarts, qui marche vers la porte ouverte.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

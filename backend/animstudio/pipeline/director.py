@@ -103,7 +103,8 @@ def check_direction(ctx: StoryContext, scene: Scene):
         prev = max((s for s in ctx.project.scenes if s.order < scene.order), key=lambda s: s.order, default=None)
         start = prev.end_image_prompt if scene.use_last_image and prev else d.image_prompt
         problems = staging_problems(d.camera, d.animation_prompt, start, d.end_image_prompt,
-                                    [names.get(s, s) for s in scene.characters])
+                                    [names.get(s, s) for s in scene.characters],
+                                    [n for s, n in names.items() if s not in scene.characters])
         if scene.dialogues and (wide := wide_framing(d)):
             problems.append(f"plan large sur une réplique (« {wide} ») : plan moyen, rapproché ou gros plan")
         if bool(d.image_prompt.strip()) != bool(scene.image_prompt.strip()):
@@ -115,9 +116,6 @@ def check_direction(ctx: StoryContext, scene: Scene):
         if d.image_prompt.strip():
             problems += [f"image_prompt ne nomme pas {names[s]}" for s in scene.characters
                          if s in names and not mentions(names[s], d.image_prompt)]
-            problems += [f"image_prompt nomme {n}, qui n'est pas à l'image" for s, n in names.items()
-                         if s not in scene.characters and mentions(n, d.image_prompt)
-                         and not mentions(n, scene.image_prompt)]
         return problems
     return check
 
@@ -144,7 +142,8 @@ class ImageStagingOut(BaseModel):
                                   "distance des objets, ce que chacun tient, vers où il regarde")
     fits_story: bool = Field(description="false si l'image empêche de raconter la scène (personnage qui parle absent, "
                                          "mauvais lieu, action principale impossible même adaptée, objet d'aujourd'hui "
-                                         "que l'histoire ne prévoit pas : téléphone, écran) ou si elle ne se "
+                                         "que l'histoire ne prévoit pas : téléphone, écran ; personnage dessiné deux "
+                                         "fois ou personne qui n'est pas prévue) ou si elle ne se "
                                          "lit pas sur un téléphone (personnages minuscules, visage de celui qui parle "
                                          "caché ou perdu dans la foule, visage dans le bas de l'image ou au bord droit)")
     remarks: list[str] = Field(description="Ce qui a été changé dans l'animation et pourquoi, en français, phrases "
@@ -163,7 +162,8 @@ qui raconte la même chose (trop loin du comptoir pour le frapper avec la baguet
 foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
 Hors selfie, un objet d'aujourd'hui dessiné par erreur (téléphone, écran, ordinateur) est une image ratée, pas un
 accessoire : tu le dis (fits_story à false) et tu ne bâtis pas le jeu dessus (un geste prévu dans le vide reste
-dans le vide).
+dans le vide). De même pour un personnage dessiné deux fois ou une personne qui n'est pas prévue à l'image :
+l'image est ratée (fits_story à false), et tu ne leur donnes aucun rôle dans l'animation.
 Le film se regarde sur un téléphone, dans TikTok : vérifie aussi que les personnages de la scène sont grands
 dans l'image et que le visage de celui qui parle se voit ; sinon dis-le dans les remarques (image à refaire
 plus serrée). Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""

@@ -56,7 +56,7 @@ rhythms:
   nerveux:
     name: "Nerveux (réseaux)"
     scene_duration_s: [2, 3.5]
-    camera: "close-ups and medium close-ups alternating with inserts of objects and hands; static or slow camera, the cut gives the pace"
+    camera: "close-ups and medium close-ups, a rare insert when an object tells something on its own; static or slow camera, the cut gives the pace"
     motion: "one natural action per shot"
     dialogues: "one short line of 4 to 8 words per shot"
     transitions: "hard cut on each line or action"
@@ -109,7 +109,8 @@ staging:
     - "Une réaction comique est franche et énorme, sur place : un sursaut, c'est les épaules qui remontent d'un coup, la tête qui part en arrière, les yeux écarquillés, la bouche grande ouverte ; une double prise, c'est regarder, détourner les yeux, puis revenir d'un coup les yeux ronds. Sans sauter ni courir : le visage et les épaules jouent."
     - "Plans courts (2 à 3,5 s) : une réplique courte ou une action par plan, puis on coupe. Un plan court laisse moins de temps au visage pour dériver et à la caméra pour aller trop loin."
     - "Un ou deux personnages à l'image, rarement plus : chacun garde son visage, et un échange devient une suite de plans."
-    - "Environ un plan sur quatre est un insert sans visage (objet, mains, pieds, porte, miche posée sur le comptoir) : il raconte l'action et coupe le rythme."
+    - "Inserts rares (un ou deux par film), seulement quand l'objet se comprend seul : une inscription lisible (« 49.3 »), la miche qu'on pose sur le comptoir. Cadré assez large pour qu'on voie à qui il est (la main et la manche du costume). Jamais un objet seul en très gros plan, sans repère : le spectateur ne sait pas ce qu'il regarde."
+    - "Pour le moment, le modèle vidéo ne sait pas faire ces plans, on les évite : un personnage de dos (s'il se retourne, son visage est inventé ; une sortie se filme de face ou de trois quarts, ou par la réaction de celui qui reste) ; un personnage nommé dans l'image sans être dans la scène (« se tourne vers Lecornu » : le modèle d'image le dessine, ou dédouble celui qui est là ; écrire « looking off-screen to the left ») ; une foule ou plus de deux personnages qui bougent."
     - "Un accessoire-symbole porte la satire (un objet avec une inscription lisible, montré en insert) ; un gag visuel revient deux ou trois fois en s'aggravant. Jamais d'objet qui accuse une personnalité réelle d'un fait non rapporté (menottes, barreaux, liasses de billets)."
     - "La caricature passe par le jeu : visages filmés de près, expressions franches, contre-plongée pour les puissants."
     - "Le rythme vient des coupes entre plans, pas de la vitesse de la caméra. Pendant une réplique : caméra fixe ou mouvement lent (slow push-in). Sans réplique : travelling, recul lent ou panoramique à vitesse naturelle. Jamais de mouvement rapide (fast, quick, whip pan, crash zoom) : le modèle vidéo en fait un zoom saccadé. Les gestes restent naturels, sauf la réaction comique (sauts, courses et grands gestes de bras déforment les corps en vidéo)."

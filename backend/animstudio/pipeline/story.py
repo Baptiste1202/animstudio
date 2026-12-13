@@ -566,9 +566,14 @@ def breakdown_task(ctx: StoryContext) -> str:
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
 - Rythme des réseaux : un plan porte une réplique courte ou une action, puis on coupe. De préférence un
   seul personnage à l'image, deux au plus.
-- Plans d'insert : environ un plan sur quatre est un insert sans visage (un objet, des mains, des pieds,
-  une porte qui claque, la miche qu'on pose) qui fait avancer l'action ; `characters` reste vide, le
-  prompt d'image cadre l'objet en gros plan.
+- Plans d'insert : rares (un ou deux par film), seulement quand l'objet se comprend seul (une
+  inscription lisible, la miche qu'on pose) ; `characters` reste vide, le prompt d'image cadre l'objet
+  assez large pour qu'on voie à qui il est (la main et la manche du costume), jamais un objet seul en
+  très gros plan.
+- Pour le moment, le modèle vidéo ne sait pas faire ces plans : un personnage de dos (s'il se retourne,
+  son visage est inventé ; une sortie se filme de face ou de trois quarts, ou par la réaction de celui
+  qui reste) ; un personnage nommé dans le prompt d'image sans être dans `characters` (il est dessiné,
+  ou celui qui est là est dédoublé : écris « looking off-screen to the left »).
 - Un accessoire-symbole porte la satire (un objet avec une inscription, montré en insert) et un gag
   visuel revient deux ou trois fois dans le film, en s'aggravant. Si le pseudo-scénario en propose un,
   reprends celui-là, et montre-le à chaque retour du gag.
@@ -638,6 +643,11 @@ STILL = re.compile(r"\b(?:remains?|remaining|stays?|staying|stands?|standing|kee
 # swipe in empty air came out as a real phone). Léna's selfie is the one intended phone, kept out of frame.
 MODERN = re.compile(r"\b(?:smart ?phones?|(?:mobile |cell |tele)?phones?|tablets?|laptops?|computers?|"
                     r"touch ?screens?|keyboards?|headphones?|earbuds?)\b", re.I)
+# Shots LTX cannot play yet (episode 7): a character seen from behind turns round with an invented face; an
+# object alone in an extreme close-up tells nothing (whose trumpet?).
+BACK = re.compile(r"\b(?:back to (?:the )?camera|(?:seen )?from behind|from the back|rear view|back turned|"
+                  r"(?:his|her) back (?:to|toward|towards|turned))\b", re.I)
+EXTREME = re.compile(r"\b(?:extreme|macro) close[- ]?up\b", re.I)
 CLOSE_UP = re.compile(r"\b(?:(?:extreme |medium )?close[- ]?up|gros plan|tight shot|fills? the frame|filling the frame)\b",
                       re.I)
 
@@ -654,10 +664,24 @@ def soften(text: str) -> str:
     return text
 
 
-def staging_problems(camera: str, animation: str, start: str, end: str, names: list[str]) -> list[str]:
+def staging_problems(camera: str, animation: str, start: str, end: str, names: list[str],
+                     absent: list[str] = ()) -> list[str]:
     """Camera and acting that LTX turns into a jerky zoom, a statue or a jump. `start` is the framing the shot
-    starts on (the start image, or the previous end image of a chained shot), `names` the characters in it."""
+    starts on (the start image, or the previous end image of a chained shot), `names` the characters in it,
+    `absent` the cast members who are not."""
     problems = []
+    # The start image only: an end image may show someone arriving for the next, chained shot.
+    if named := [n for n in absent if mentions(n, start) or mentions(n.split()[-1], start)]:
+        problems.append(f"le prompt d'image nomme {', '.join(named)}, qui n'est pas dans la scène : le modèle "
+                        "d'image le dessine, ou dédouble celui qui est là ; écris « looking off-screen to the "
+                        "left » sans le nommer, ou ajoute-le aux personnages de la scène")
+    if names and (m := BACK.search(start)):
+        problems.append(f"personnage de dos (« {m.group(0)} ») : s'il se retourne, le modèle vidéo invente son "
+                        "visage ; filme-le de face ou de trois quarts (une sortie : il passe devant la caméra), ou "
+                        "montre la réaction de celui qui reste")
+    if not names and start.strip() and EXTREME.search(start):
+        problems.append("insert en très gros plan : on ne voit que l'objet sans savoir à qui il est ; cadre plus "
+                        "large, la main et la manche du costume, ou supprime l'insert s'il ne raconte rien seul")
     if m := FAST_CAMERA.search(f"{camera} . {animation}"):
         problems.append(f"mouvement de caméra rapide (« {m.group(0)} ») : le modèle vidéo en fait un zoom saccadé ; "
                         "caméra fixe ou mouvement lent (slow push-in, gentle pull back)")
@@ -739,7 +763,8 @@ def check_breakdown(ctx: StoryContext):
             prev = b.scenes[i - 2] if i > 1 else None
             start = prev.end_image_prompt if s.continues_previous and prev else s.image_prompt
             problems += [f"scène {i} : {p}" for p in staging_problems(
-                s.camera, s.animation_prompt, start, s.end_image_prompt, [names.get(c, c) for c in s.characters])]
+                s.camera, s.animation_prompt, start, s.end_image_prompt, [names.get(c, c) for c in s.characters],
+                [n for slug, n in names.items() if slug not in s.characters])]
             if s.dialogues and ctx.no_dialogue:
                 problems.append(f"scène {i} : pas de dialogue dans ce film")
             for d in s.dialogues:

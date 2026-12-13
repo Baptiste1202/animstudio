@@ -255,7 +255,7 @@ def test_staging_rules_reach_the_breakdown_and_the_director(root):
     check = director.check_direction(ctx, s)
     assert check(ok) == []
     assert any("ne nomme pas" in p for p in check(ok.model_copy(update={"image_prompt": "someone"})))
-    assert any("n'est pas à l'image" in p for p in check(ok.model_copy(update={"image_prompt": "Lena and Macron"})))
+    assert any("n'est pas dans la scène" in p for p in check(ok.model_copy(update={"image_prompt": "Lena and Macron"})))
     assert any("no background music" in p for p in check(ok.model_copy(update={"animation_prompt": "Lena nods"})))
 
 

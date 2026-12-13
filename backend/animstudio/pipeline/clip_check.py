@@ -158,7 +158,8 @@ def clip_identity(storage, video: Path, keys: list[str], n: int = 8) -> float:
 class LookOut(BaseModel):
     problems: list[str] = Field(description="Défauts visibles, en français, un par élément ; liste vide si rien")
     serious: bool = Field(description="true seulement si le plan est à refaire : personnage prévu absent, visage "
-                                      "devenu quelqu'un d'autre, élément moderne (voiture, rue, vêtement, "
+                                      "devenu quelqu'un d'autre, même personnage deux fois à l'image, élément "
+                                      "moderne (voiture, rue, vêtement, "
                                       "téléphone ou écran hors selfie prévu)")
 
 
@@ -178,7 +179,7 @@ def look_request(frames_jpg: list[bytes], description: str, characters: list[str
     text = (f"Le plan doit montrer : {description}\nPersonnages prévus : {', '.join(characters) or 'aucun'}.\n\n"
             "Relève : voitures, panneaux, rues ou vêtements modernes ; téléphone, écran ou autre objet d'aujourd'hui "
             "(sauf le téléphone d'un selfie prévu) ; visage ou mains déformés ; visage qui change "
-            "de personne d'une image à l'autre ; personnage qui apparaît sans être prévu ou qui disparaît ; texte "
+            "de personne d'une image à l'autre ; personnage qui apparaît sans être prévu ou qui disparaît ; même personnage deux fois à l'image ; texte "
             "illisible incrusté dans l'image. Puis dis si le plan est à refaire.")
     return blocks + [{"type": "text", "text": text}]
 

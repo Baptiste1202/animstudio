@@ -74,3 +74,21 @@ def test_modern_object_in_image_prompt_is_refused_except_selfie():
     assert any("smartphone" in p for p in phone)
     assert not staging_problems("static", "she winks", "Léna takes a selfie, arm outstretched, phone out of frame", "", ["Léna"])
     assert not staging_problems("static", "he walks", "He walks off-screen toward the oven", "", [])
+
+
+def test_shots_ltx_cannot_play_yet_are_sent_back():
+    from animstudio.pipeline.story import staging_problems
+    # episode 7, scene 11: Lecornu named while off the image -> a second Mélenchon was drawn
+    twin = staging_problems("static", "he shouts", "Medium close-up of Jean-Luc Mélenchon turning toward Lecornu",
+                            "", ["Jean-Luc Mélenchon"], ["Sébastien Lecornu", "Léna"])
+    assert any("Sébastien Lecornu" in p for p in twin)
+    # scene 20: leaving back to the camera -> the face is invented when he turns
+    back = staging_problems("static", "he walks out", "Medium shot of Sébastien Lecornu walking toward the exit, "
+                            "back to the camera", "", ["Sébastien Lecornu"])
+    assert any("de dos" in p for p in back)
+    # scene 7: the trumpet alone, whose is it?
+    insert = staging_problems("static", "it shakes", "Extreme close-up of the dented copper speaking trumpet", "", [])
+    assert any("insert" in p for p in insert)
+    fine = staging_problems("static", "he shouts", "Medium close-up of Jean-Luc Mélenchon looking off-screen to the "
+                            "left, eyes wide", "", ["Jean-Luc Mélenchon"], ["Sébastien Lecornu", "Léna"])
+    assert fine == []
