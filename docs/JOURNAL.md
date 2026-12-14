@@ -579,6 +579,25 @@ enchaîné repart désormais de l'image dessinée du plan précédent (son image
 visage a perdu plus de 0,10 de ressemblance. Le découpage ne coupe plus une réplique en deux gros plans
 enchaînés : chaque moitié a sa propre image.
 
+**La LoRA de style Arcane, enfin entraînée (nuit du 13 au 14 décembre).** Les deux premiers essais ont été
+tués faute de mémoire vive, au même endroit : avant de mettre en cache les vidéos du jeu de données, ai-toolkit
+déplace le transformeur de 14 Go de la carte graphique vers la mémoire vive. Sur une machine de 30 Go, ça ne
+passe pas.
+
+Un petit lanceur, `~/ai-toolkit/run_nomove.py`, laisse les modèles sur la carte pendant cette étape, où seul le
+VAE travaille. La mise en cache est alors passée en 38 secondes, sans descendre sous 4,4 Go de mémoire libre.
+L'entraînement a ensuite fait ses 2 000 pas en 3 h 53, à 6,9 s par pas.
+
+Pour juger la LoRA sans toucher à l'app, un script a refait 16 plans de l'épisode 7 deux fois, sans puis avec la
+LoRA (force 0,8). Les deux versions partent de la même image, du même prompt, de la même voix et de la même
+graine, sans retouche des lèvres. Les deux versions sont montées côte à côte dans
+`output/comparaisons/lora_arcane/`. Premières impressions :
+- sur Léna, les deux versions sont proches ; la LoRA donne une texture un peu plus peinte ;
+- sur Lecornu, la LoRA change surtout le cadrage et le jeu : la scène 19 garde le plan bras croisés au lieu de
+  zoomer sur un visage plus photographique.
+
+La LoRA n'est pas encore dans `styles.yaml` : l'auteur décide après avoir regardé.
+
 Relancé sur les scènes 7, 11 et 20, le metteur en scène a proposé :
 - la trompette en gros plan dans une main à manche 1789, contre le comptoir ;
 - Mélenchon seul, le regard hors champ ;
