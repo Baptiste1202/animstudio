@@ -253,6 +253,10 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
         lines += ["", "## Accroche choisie par l'auteur",
                   f"{chosen.title} — première image : {chosen.opening_image} ; action : {chosen.action}"
                   + (f" ; réplique de [{chosen.speaker}] : « {chosen.line} »" if chosen.line else "")]
+    elif with_hook:   # no variant chosen: the author's own opening (15 Dec 2026: the hook step was a duplicate)
+        lines += ["", "## Accroche : l'ouverture du pseudo-scénario",
+                  "L'auteur a écrit son accroche : la scène 1 reprend la première ligne du pseudo-scénario telle "
+                  "quelle (son image, son action, sa réplique mot pour mot)."]
     return "\n".join(lines)
 
 
@@ -549,7 +553,7 @@ def breakdown_task(ctx: StoryContext) -> str:
     cast = ", ".join(f"[{s}]" for s in ctx.slugs) or "(aucun)"
     return f"""## Ta tâche : découpage en scènes (étape 4)
 Écris le film complet, scène par scène, dans l'ordre.
-- La scène 1 est l'accroche choisie ({hlo:g} à {hhi:g} s). Les autres durent de {lo:g} à {hi:g} s.
+- La scène 1 est l'accroche (celle choisie, sinon la première ligne du pseudo-scénario) ({hlo:g} à {hhi:g} s). Les autres durent de {lo:g} à {hi:g} s.
 - Durée totale : au moins {target} s. Plus long si les dialogues le demandent : la qualité des répliques passe
   avant la durée. Ne raccourcis jamais une réplique pour tenir un temps : allonge la scène, ou coupe en deux plans.
 - Chaque personnage du casting ({cast}) apparaît dans au moins une scène, avec un rôle qui sert

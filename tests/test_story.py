@@ -162,11 +162,12 @@ def test_story_steps_end_to_end(client):
     p = client.patch(f"/api/projects/{pid}", json={"bible": {**p["bible"], "mood": "Aube froide"}}).json()
     assert p["bible"]["mood"] == "Aube froide"
 
-    assert client.post(f"/api/projects/{pid}/story/breakdown", json={}).status_code == 400    # no hook chosen
     p = client.post(f"/api/projects/{pid}/story/hooks", json={}).json()["project"]
     assert len(p["hook"]["variants"]) == 3
     assert client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": "zz"}).status_code == 400
-    client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": "h2"})
+    assert client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": "h2"}).json()["hook"]["chosen"] == "h2"
+    # back to the scenario's own opening (no variant): the breakdown no longer needs one
+    assert client.put(f"/api/projects/{pid}/story/hooks/chosen", json={"variant_id": ""}).json()["hook"]["chosen"] is None
 
     p = client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["project"]
     scenes = p["scenes"]

@@ -127,10 +127,11 @@ class Choose(BaseModel):
 
 @router.put("/hooks/chosen")
 def choose_hook(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
+    story_lock.refuse_if_busy(project_id, "l'accroche")
     project = c.repo.get_project(project_id, with_scenes=False)
-    if body.variant_id not in {v.id for v in project.hook.variants}:
+    if body.variant_id and body.variant_id not in {v.id for v in project.hook.variants}:
         raise CatalogError(f"variante inconnue : {body.variant_id}")
-    project.hook.chosen = body.variant_id
+    project.hook.chosen = body.variant_id or None      # empty: the scenario's own opening
     c.repo.save_project(project)
     return get_project(project_id, c)
 
@@ -143,8 +144,6 @@ class BreakdownRun(Run):
 def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx)):
     """Step 4b: the full list of scenes, starting with the chosen hook. Replaces the scenes."""
     def fn(project: Project, sc: story.StoryContext):
-        if story.chosen_hook(project) is None:
-            raise CatalogError("choisis d'abord une accroche")
         if project.scenes and not body.replace:
             raise HookSceneProtected("le projet a déjà des scènes : confirme leur remplacement")
         scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)

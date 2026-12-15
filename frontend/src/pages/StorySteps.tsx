@@ -302,9 +302,15 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
         <div className="row">
           <h3 style={{ margin: 0 }}>Accroche (0 à 4 s)</h3>
           <span className="spacer" />
-          <RunButton project={project} step="hooks" again={variants.length > 0} primary={variants.length === 0} />
+          <RunButton project={project} step="hooks" again={variants.length > 0} primary={false} />
         </div>
         {!project.bible.locations.length && <p className="badge badge-warn">Pas encore de bible : les lieux seront inventés au découpage.</p>}
+        <label className={`card row hook ${!project.hook.chosen ? "chosen" : ""}`} style={{ cursor: "pointer" }}>
+          <input type="radio" style={{ width: "auto" }} checked={!project.hook.chosen}
+                 onChange={() => choose.mutate("")} title="Garder l'ouverture écrite dans le scénario" />
+          <span><b>L'ouverture du scénario</b> <span className="muted">— la première ligne telle que tu l'as écrite
+            devient la scène 1 (par défaut). Les variantes de l'agent ci-dessous sont facultatives.</span></span>
+        </label>
         <div className="grid">
           {variants.map((v) => (
             <HookCard key={v.id} project={project} variant={v} chosen={project.hook.chosen === v.id}
@@ -323,9 +329,9 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
           {project.scenes.length > 0 && <span className="muted">{validated} / {project.scenes.length} scènes validées</span>}
           <span className="spacer" />
           <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
-                     disabled={!project.hook.chosen} primary={project.scenes.length === 0} />
+                     primary={project.scenes.length === 0} />
         </div>
-        {!project.hook.chosen && <p className="muted">Choisis d'abord une accroche.</p>}
+        <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>
         <p className="muted">Chaque personnage du casting a au moins une scène. Chaque scène se travaille ensuite dans
           l'atelier (étape Scènes) : plan, personnages, image, animation et voix au même endroit.</p>
       </div>
