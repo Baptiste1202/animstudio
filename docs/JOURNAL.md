@@ -672,6 +672,25 @@ banquets du Canon français, que des élus voudraient interdire. Le déroulé a 
 La cible est le double discours, pas une religion. Cette limite a été posée et acceptée avant l'écriture. Le
 texte est celui de l'auteur, mis au format du pseudo-scénario ; l'app fait le reste.
 
+**Le chroniqueur devient Louise Montangon.** L'auteur a voulu une vraie chroniqueuse de CNews, Louise
+Montangon, en jeune princesse du royaume, noble et hautaine. Elle est faite comme Lisnard :
+- quatre images tirées d'un entretien du Figaro donnent le visage ; robe de princesse, diadème, et ses
+  lunettes ;
+- quatre tons de voix (posé, indigné, hautain, amusé) pris dans quatre vidéos différentes, la voix isolée
+  de la musique ; chaque extrait porte ses mots exacts et l'émotion qu'il sert ;
+- sa fiche cite ses vraies phrases (« Le halal n'a rien à faire sur un marché de Noël »).
+
+**L'accroche devient facultative.** L'auteur écrit déjà son ouverture dans le scénario. Proposer d'autres
+accroches faisait doublon, et il fallait en choisir une pour pouvoir découper les scènes. Par défaut, la
+scène 1 est maintenant l'ouverture du scénario, mot pour mot. Une variante choisie peut aussi être retirée.
+
+**Les répliques de l'auteur restent mot pour mot.** Au premier découpage du « Candidat Miroir », le modèle a
+raccourci des répliques pour les faire tenir dans des plans de 3 secondes. Il a perdu « le seul candidat »,
+« par son camp » et « Dis-moi David ». La vérification portait sur le sens de tout l'épisode, et le sens
+restait à peu près juste. Elle vérifie désormais chaque mot de trois lettres ou plus, dans l'ordre. Une
+réplique trop longue pour un plan se coupe en deux plans au lieu d'être abrégée. Au second découpage, il ne
+manquait plus aucun mot.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
