@@ -86,6 +86,27 @@ def _plain_words(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", "".join(ch for ch in text if not unicodedata.combining(ch)).replace("'", " "))
 
 
+def lost_words(script: str, lines: list[str]) -> list[tuple[str, list[str]]]:
+    """Script lines (quoted) not kept word for word in the breakdown's lines, in order: (line, words missing).
+    Words of 3 letters or more must all be there, in the same order (a line may run over several shots).
+    15 Dec 2026: "le seul candidat capable de me convaincre" had become "je suis capable de me convaincre", "déçu
+    par son camp" had lost "par son camp": the meaning-only check, on the whole episode, let both through."""
+    stream = _plain_words(" ".join(lines))
+    out = []
+    for m in QUOTED.finditer(script):
+        said = next(g for g in m.groups() if g)
+        words = [w for w in _plain_words(said) if len(w) >= 3]
+        missing, pos = [], 0
+        for w in words:
+            try:
+                pos = stream.index(w, pos) + 1
+            except ValueError:
+                missing.append(w)
+        if missing:
+            out.append((said, missing))
+    return out
+
+
 def key_words(text: str) -> set[str]:
     """The words that carry a line's meaning: 5 letters or more, or a number, minus the filler."""
     return {w for w in _plain_words(text) if (len(w) >= 5 or (w.isdigit() and len(w) >= 2)) and w not in FILLER}
@@ -556,6 +577,9 @@ def breakdown_task(ctx: StoryContext) -> str:
 - La scène 1 est l'accroche (celle choisie, sinon la première ligne du pseudo-scénario) ({hlo:g} à {hhi:g} s). Les autres durent de {lo:g} à {hi:g} s.
 - Durée totale : au moins {target} s. Plus long si les dialogues le demandent : la qualité des répliques passe
   avant la durée. Ne raccourcis jamais une réplique pour tenir un temps : allonge la scène, ou coupe en deux plans.
+- Les répliques du pseudo-scénario sont celles de l'auteur : garde-les mot pour mot, dans l'ordre (sans rien
+  retirer, même un petit mot qui porte le sens ou une apostrophe au personnage). Une réplique trop longue
+  pour un plan se coupe sur plusieurs plans consécutifs du même personnage.
 - Chaque personnage du casting ({cast}) apparaît dans au moins une scène, avec un rôle qui sert
   l'histoire, même si le pseudo-scénario ne le nomme pas. Un personnage hors casting peut apparaître
   en figurant décrit dans le prompt, mais pas dans `characters`.
@@ -726,18 +750,18 @@ def check_breakdown(ctx: StoryContext):
     target = ctx.planned_s
     locations = {loc.name.strip().lower() for loc in ctx.project.bible.locations}
 
-    asked = []                             # fidelity is asked for once: never a reason to fail the breakdown
+    asked = []                             # fidelity is asked for twice at most: never a reason to fail the breakdown
 
     def check(b: BreakdownOut) -> list[str]:
         problems = []
         if len(b.scenes) < 2:
             return ["il faut au moins deux scènes (l'accroche puis la suite)"]
-        if not asked and not ctx.no_dialogue:
+        if len(asked) < 2 and not ctx.no_dialogue:
             asked.append(True)
-            for said, missing in lost_meaning(ctx.project.script, [d.line for s in b.scenes for d in s.dialogues]):
-                problems.append(f"la réplique du pseudo-scénario « {said} » a perdu ce qui la fait comprendre "
-                                f"({', '.join(missing)}) : coupe-la en plusieurs répliques courtes qui gardent ces mots, "
-                                "au lieu d'en retirer une idée ou de la remplacer par une réplique de remplissage")
+            for said, missing in lost_words(ctx.project.script, [d.line for s in b.scenes for d in s.dialogues]):
+                problems.append(f"la réplique de l'auteur « {said} » n'est pas gardée mot pour mot (manque : "
+                                f"{', '.join(missing)}) : garde chacun de ses mots dans l'ordre ; trop longue pour un "
+                                "plan, coupe-la en plusieurs plans consécutifs du même personnage, jamais raccourcie")
         total = sum(s.duration_s for s in b.scenes)
         if total < target:
             problems.append(f"durée totale {total:g} s, il faut au moins {target} s")
@@ -785,7 +809,7 @@ def check_breakdown(ctx: StoryContext):
             for d in s.dialogues:
                 if (n := word_count(d.line)) > MAX_LINE_WORDS:
                     problems.append(f"scène {i} : réplique de {n} mots (« {d.line[:40]}… »), {LINE_WORDS} au plus : "
-                                    "raccourcis-la ou coupe-la en deux répliques")
+                                    "coupe-la en deux répliques sur deux plans, sans retirer un mot")
             words = sum(word_count(d.line) for d in s.dialogues)
             if words > WORDS_PER_SECOND * s.duration_s + 1:
                 problems.append(f"scène {i} : {words} mots pour {s.duration_s:g} s, "

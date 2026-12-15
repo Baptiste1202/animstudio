@@ -14,3 +14,13 @@ def test_a_line_cut_down_to_nonsense_is_caught_and_a_faithful_split_is_not():
     split = ["Léna, c'est l'enfer !", "Le 4 mars 2027 !", "La Cour de cassation me cale ça le 4 mars !",
              "Et alors ?", "Pour diriger la France,", "pas besoin d'être exemplaire !"]
     assert lost_meaning(SCRIPT, split) == []
+
+
+def test_lost_words_keeps_the_author_word_for_word():
+    from animstudio.pipeline.story import lost_words
+    script = ('LISNARD : "Je suis le seul candidat capable de me convaincre."\n'
+              'LÉNA : "On ne risque jamais d\'être déçu par son camp."')
+    cut = ["Je suis capable de me convaincre.", "On ne risque jamais d'être déçu."]
+    assert [m for _, m in lost_words(script, cut)] == [["seul", "candidat"], ["par", "son", "camp"]]
+    split = ["Je suis le seul candidat", "capable de me convaincre.", "On ne risque jamais", "d'être déçu par son camp."]
+    assert lost_words(script, split) == []
