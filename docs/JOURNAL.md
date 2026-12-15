@@ -643,6 +643,35 @@ candidat des JT, ascension rapide, programme proche de celui de 2017, et le tic 
 règle du mode et les deux consignes du découpage l'interdisent maintenant : le décor et les costumes situent
 la scène, un carton ne sert plus qu'à une ellipse drôle.
 
+**Un scénario retouché perdu deux fois, et un verrou pour que ça n'arrive plus.**
+- **Le défaut** : une étape d'histoire (analyse, bible, accroches) lisait le projet, attendait le modèle de
+  langage plusieurs minutes, puis réenregistrait le projet entier. Une première passe, lancée sur l'ancien
+  scénario, a ainsi remis le « swipe » après la réécriture. Puis ma remise en place a écrasé la dernière
+  réplique retouchée par l'auteur.
+- **Le correctif** :
+  - chaque étape n'écrit plus que son propre résultat, sur une copie relue juste avant ;
+  - tant qu'un agent travaille, le projet est verrouillé : la page affiche le scénario en lecture seule avec le
+    nom de l'étape, le serveur refuse toute modification du scénario et tout second lancement ;
+  - « refaire l'histoire » tient le verrou d'un bout à l'autre.
+
+**Deux autres trous comblés dans la nuit.**
+- **Un personnage inventé sans aucune image** (le chroniqueur, Karim) a maintenant son portrait dessiné d'après
+  sa seule description. Ce portrait sert ensuite de référence aux autres vues.
+- **Deux voix inventées étaient tombées en panne de mémoire.** La carte était libérée au moment de la demande,
+  mais la voix attendait son tour derrière un découpage qui rechargeait le modèle de langage (22 Go). La carte
+  est désormais libérée quand la voix démarre vraiment.
+
+**Deuxième épisode de la nuit : « Le Marché de Noël ».** L'idée vient de l'auteur. Elle part de la polémique
+sur l'aligot et la tartiflette halal au marché de Noël des Champs-Élysées (reportage de CNews), et des
+banquets du Canon français, que des élus voudraient interdire. Le déroulé a été construit à deux :
+- un chroniqueur télé inventé s'indigne d'une tartiflette halal ;
+- Karim, un client fidèle, veut juste partager Noël, et on ne se moque jamais de lui ;
+- Léna rappelle que le Noël du chroniqueur sort surtout des magasins ;
+- le banquet « tout le monde est invité » ne propose que du cochon et du vin.
+
+La cible est le double discours, pas une religion. Cette limite a été posée et acceptée avant l'écriture. Le
+texte est celui de l'auteur, mis au format du pseudo-scénario ; l'app fait le reste.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
