@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from animstudio.api.deps import ctx
 from animstudio.api.projects import get_project
 from animstudio.context import AppContext
+from animstudio.core import story_lock
 from animstudio.core.series import load_series
 from animstudio.core.budget import guard
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
@@ -38,14 +39,19 @@ def _context(c: AppContext, project: Project) -> story.StoryContext:
                               series=load_series(c.cfg.root))
 
 
+STEP_NAMES = {"analyze": "analyse", "bible": "bible", "hooks": "accroches", "breakdown": "découpage"}
+
+
 def _run(c: AppContext, project_id: str, step: str, confirmed: bool, fn):
-    """Budget guard, call, cost of the call, updated project."""
-    project = c.repo.get_project(project_id)
-    if len(project.script.strip()) < MIN_SCRIPT_CHARS and not project.cast:
-        raise CatalogError("écris d'abord un pseudo-scénario (quelques phrases) ou choisis un casting")
-    guard(c.cfg, c.costs, project, story.estimate_usd(c.cfg, step), confirmed)
-    before = c.costs.total(project.id)
-    fn(project, _context(c, project))
+    """Budget guard, call, cost of the call, updated project. The project is held meanwhile (story_lock): its
+    scenario cannot change under the agent, and the agent writes its result on a fresh copy (_fresh)."""
+    with story_lock.working(project_id, STEP_NAMES.get(step, step)):
+        project = c.repo.get_project(project_id)
+        if len(project.script.strip()) < MIN_SCRIPT_CHARS and not project.cast:
+            raise CatalogError("écris d'abord un pseudo-scénario (quelques phrases) ou choisis un casting")
+        guard(c.cfg, c.costs, project, story.estimate_usd(c.cfg, step), confirmed)
+        before = c.costs.total(project.id)
+        fn(project, _context(c, project))
     return {"project": get_project(project_id, c), "cost_usd": round(c.costs.total(project.id) - before, 4),
             "mock": c.cfg.mock}
 
@@ -65,9 +71,10 @@ def estimates(project_id: str, c: AppContext = Depends(ctx)):
 def analyze(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     """Step 1: logline, characters found (matched to the cast), clarification questions."""
     def fn(project: Project, sc: story.StoryContext):
-        project.analysis = story.analyze(c.llm, sc)
-        project.current_step = max(project.current_step, 2)
-        c.repo.save_project(project)
+        analysis = story.analyze(c.llm, sc)
+        fresh = _fresh(c, project_id)
+        fresh.analysis, fresh.current_step = analysis, max(fresh.current_step, 2)
+        c.repo.save_project(fresh)
     return _run(c, project_id, "analyze", body.confirmed, fn)
 
 
@@ -75,9 +82,10 @@ def analyze(project_id: str, body: Run, c: AppContext = Depends(ctx)):
 def bible(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     """Step 3: locations, palette, mood (replaces the current bible)."""
     def fn(project: Project, sc: story.StoryContext):
-        project.bible = story.propose_bible(c.llm, sc)
-        project.current_step = max(project.current_step, 3)
-        c.repo.save_project(project)
+        bible = story.propose_bible(c.llm, sc)
+        fresh = _fresh(c, project_id)
+        fresh.bible, fresh.current_step = bible, max(fresh.current_step, 3)
+        c.repo.save_project(fresh)
     return _run(c, project_id, "bible", body.confirmed, fn)
 
 
@@ -85,19 +93,32 @@ def bible(project_id: str, body: Run, c: AppContext = Depends(ctx)):
 def hooks(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     """Step 4a: hook variants (replaces the previous ones and the choice)."""
     def fn(project: Project, sc: story.StoryContext):
-        project.hook = Hook(variants=story.propose_hooks(c.llm, sc))
-        project.current_step = max(project.current_step, 4)
-        c.repo.save_project(project)
+        variants = story.propose_hooks(c.llm, sc)
+        fresh = _fresh(c, project_id)
+        fresh.hook, fresh.current_step = Hook(variants=variants), max(fresh.current_step, 4)
+        c.repo.save_project(fresh)
     return _run(c, project_id, "hooks", body.confirmed, fn)
 
 
 @router.post("/redo")
 def redo(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     """The story again from the current pseudo-script, which is kept as is: analysis, bible and hook variants.
-    The author then picks a hook and cuts into scenes (step 4)."""
-    analyze(project_id, body, c)
-    bible(project_id, body, c)
-    return hooks(project_id, body, c)
+    The author then picks a hook and cuts into scenes (step 4). Held as one run: nothing slips in between."""
+    with story_lock.working(project_id, "analyse, bible et accroches"):
+        analyze(project_id, body, c)
+        bible(project_id, body, c)
+        return hooks(project_id, body, c)
+
+
+@router.get("/busy")
+def busy(project_id: str):
+    """The story step an agent is running on this project, if any (the page locks the scenario meanwhile)."""
+    return {"step": story_lock.busy(project_id)}
+
+
+def _fresh(c: AppContext, project_id: str) -> Project:
+    """The project as it is now (not as it was minutes ago when the agent started), to write a result on."""
+    return c.repo.get_project(project_id, with_scenes=False)
 
 
 class Choose(BaseModel):

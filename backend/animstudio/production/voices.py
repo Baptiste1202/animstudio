@@ -46,12 +46,16 @@ def write_lines(work: Path, project: Project) -> list[dict]:
     return lines
 
 
-def run_worker(job: dict, job_file: Path) -> None:
-    """Qwen3-TTS in its own venv, its output in ours (and so in the production log)."""
+def run_worker(job: dict, job_file: Path, before=None) -> None:
+    """Qwen3-TTS in its own venv, its output in ours (and so in the production log). before: called once the GPU
+    is ours (to free it), not when the job is queued: an agent may load the LLM back while the voice waits its turn
+    (15 Dec 2026: two invented voices out of memory behind a breakdown)."""
     if not QWEN.is_file():
         raise RuntimeError(f"Qwen3-TTS n'est pas installé ({QWEN})")
     job_file.write_text(json.dumps(job, ensure_ascii=False, indent=1), encoding="utf-8")
     with nullcontext() if job.get("device") == "cpu" else gpu_job("Voix (Qwen3-TTS)"):
+        if before is not None and job.get("device") != "cpu":
+            before()
         _run(job_file)
 
 

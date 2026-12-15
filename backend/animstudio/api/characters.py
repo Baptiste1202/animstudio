@@ -191,8 +191,11 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
         raise CatalogError(f"style inconnu : {body.style_id}")
     keys = {n: c.library.image_key(slug, n) for n in [*char.reference_images, *char.source_images]}
     subject, style_refs = pick_references(char, keys, c.boards.keys(style.id))
-    if not subject:
-        raise CatalogError("ajoute d'abord au moins une image (de référence ou finale) à ce personnage")
+    if not subject and body.view != "portrait":       # no image yet: the portrait first, from the description
+        raise CatalogError("ce personnage n'a pas encore d'image : commence par le portrait (dessiné d'après sa "
+                           "description), il servira ensuite de référence aux autres vues")
+    if not subject and not char.description.strip():
+        raise CatalogError("ajoute une image ou décris le personnage (champ description) avant de le dessiner")
 
     if body.quality not in QUALITIES:
         raise CatalogError(f"qualité inconnue : {body.quality}")
@@ -394,11 +397,12 @@ async def _run_voices(c: AppContext, job: dict, job_file) -> None:
     """Qwen3-TTS on the GPU, or on the processor while an episode production holds it (a few times slower)."""
     if production_running(c.cfg.output_dir):
         job["device"] = "cpu"
-    else:
+
+    def free_gpu() -> None:                     # in the worker thread, once the GPU queue gives us the card
         free_comfyui(c.cfg.comfyui.url, need_gb=8, wait_s=60)
-        await unload_ollama(c.cfg.llm.ollama_url)
+        asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
     try:
-        await asyncio.to_thread(run_worker, job, job_file)
+        await asyncio.to_thread(run_worker, job, job_file, free_gpu)
     except RuntimeError as e:
         raise CatalogError(str(e)) from None
     finally:

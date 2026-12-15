@@ -286,7 +286,9 @@ function StylizePanel({ character: c, onDone }: { character: Character; onDone: 
   });
   if (!styles.data || !views.data || !style) return null;
   if (!model) return <p className="muted">Aucun modèle d'image disponible : ComfyUI tourne-t-il sur la tour ?</p>;
-  const from = c.source_images.length ? "ses images de référence" : "ses images finales";
+  const from = c.source_images.length ? "ses images de référence"
+    : c.reference_images.length ? "ses images finales"
+    : "sa description seulement (pas encore d'image : commence par le portrait, il servira ensuite de référence)";
 
   return (
     <div className="stack panel">

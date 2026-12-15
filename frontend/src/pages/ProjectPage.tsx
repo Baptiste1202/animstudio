@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import ProjectGallery from "../components/ProjectGallery";
@@ -110,6 +110,17 @@ function StepScript({ project, onChange, saving, goTo }: {
     mutationFn: () => api.storyRun(project.id, "redo"),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["project", project.id] }); goTo(4); },
   });
+  // an agent working on this project (from this page or elsewhere): the scenario is read-only until it is done,
+  // so that its result never overwrites an edit made meanwhile (lost twice on 15 Dec 2026)
+  const busy = useQuery({ queryKey: ["storyBusy", project.id], queryFn: () => api.storyBusy(project.id),
+                          refetchInterval: 3000 });
+  const working = busy.data?.step ?? null;
+  const wasWorking = useRef<string | null>(null);
+  useEffect(() => {
+    if (wasWorking.current && !working) qc.invalidateQueries({ queryKey: ["project", project.id] });
+    wasWorking.current = working;
+  }, [working, project.id, qc]);
+  const locked = !!working || redo.isPending || rewrite.isPending;
   const history = [...(project.script_history ?? [])].reverse();
   const setSetting = (key: string, value: unknown) => onChange({ settings: { [key]: value } });
 
@@ -120,17 +131,17 @@ function StepScript({ project, onChange, saving, goTo }: {
           <h3 style={{ margin: 0 }}>Pseudo-scénario</h3>
           <span className="spacer" />
           <span className="muted">{saving ? "Enregistrement…" : dirty ? "Modifications non enregistrées" : "Enregistré"}</span>
-          <button className="primary" disabled={!dirty || saving} onClick={() => onChange({ script })}>Enregistrer</button>
+          <button className="primary" disabled={!dirty || saving || locked} onClick={() => onChange({ script })}>Enregistrer</button>
         </div>
         <div className="row" style={{ flexWrap: "wrap" }}>
-          <button className="primary" disabled={dirty || redo.isPending} title="Le scénario n'est pas modifié"
+          <button className="primary" disabled={dirty || locked} title="Le scénario n'est pas modifié"
                   onClick={() => {
                     if (confirm("Refaire l'analyse, la bible et les accroches à partir de ce scénario (il n'est pas modifié). "
                       + "Ensuite, à l'étape Découpage : choisis l'accroche et découpe en scènes. Continuer ?")) redo.mutate();
                   }}>
             {redo.isPending ? "Analyse, bible et accroches… (quelques minutes)" : "Refaire l'histoire avec ce scénario"}</button>
           {origin.data && (
-            <button disabled={rewrite.isPending} title={`Idée « ${origin.data.title} » de la revue du ${origin.data.day}`}
+            <button disabled={locked || dirty} title={`Idée « ${origin.data.title} » de la revue du ${origin.data.day}`}
                     onClick={() => {
                       if (confirm("L'agent d'actualité écrit un NOUVEAU scénario, qui remplace celui-ci. "
                         + "Celui-ci reste dans les versions précédentes, juste en dessous. Continuer ?"))
@@ -144,7 +155,10 @@ function StepScript({ project, onChange, saving, goTo }: {
                     placeholder="Consignes pour le nouveau scénario (facultatif) : un détail à ajouter, un angle, un tic de langage…" />
         )}
         {(rewrite.error || redo.error) && <p className="error">{(rewrite.error ?? redo.error)!.message}</p>}
-        <textarea value={script} onChange={(e) => setScript(e.target.value)} onBlur={() => dirty && onChange({ script })}
+        {working && <p className="muted">Un agent travaille sur ce projet ({working}) : le scénario est verrouillé
+          jusqu'à la fin, pour que son résultat n'écrase pas une modification.</p>}
+        <textarea value={script} readOnly={locked} onChange={(e) => setScript(e.target.value)}
+                  onBlur={() => dirty && !locked && onChange({ script })}
                   placeholder="Raconte l'histoire à ta façon : personnages, situation, rebondissements, chute…" />
         {history.length > 0 && (
           <details>
@@ -155,7 +169,7 @@ function StepScript({ project, onChange, saving, goTo }: {
                   <span className="muted">{new Date(v.at).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}
                     {v.note && ` · ${v.note}`}</span>
                   <span className="spacer" />
-                  <button onClick={() => {
+                  <button disabled={locked} onClick={() => {
                     if (confirm("Revenir à cette version ? Le scénario actuel est gardé dans les versions précédentes."))
                       onChange({ script: v.text });
                   }}>Revenir à cette version</button>

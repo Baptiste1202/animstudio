@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
+from animstudio.core import story_lock
 from animstudio.api.deps import ctx
 from animstudio.context import AppContext
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
@@ -96,8 +97,10 @@ class ProjectUpdate(BaseModel):
 
 @router.patch("/{project_id}")
 def update_project(project_id: str, body: ProjectUpdate, c: AppContext = Depends(ctx)):
-    project = c.repo.get_project(project_id, with_scenes=False)
     changes = body.model_dump(exclude_unset=True)
+    if "script" in changes:
+        story_lock.refuse_if_busy(project_id)
+    project = c.repo.get_project(project_id, with_scenes=False)
     answers = changes.pop("answers", None)
     if answers is not None:
         if project.analysis is None:

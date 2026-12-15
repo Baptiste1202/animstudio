@@ -125,6 +125,7 @@ export const api = {
     request<{ project_id: string; created_characters: { slug: string; name: string; role: string }[] }>(
       "POST", `/api/news/${day}/ideas/${index}/project`, { new_characters: newCharacters }),
 
+  storyBusy: (id: string) => request<{ step: string | null }>("GET", `/api/projects/${id}/story/busy`),
   storyEstimates: (id: string) => request<StoryEstimates>("GET", `/api/projects/${id}/story/estimates`),
   storyRun: (id: string, step: StoryStep, body: { confirmed?: boolean; replace?: boolean } = {}) =>
     request<StoryResult>("POST", `/api/projects/${id}/story/${step}`, body),

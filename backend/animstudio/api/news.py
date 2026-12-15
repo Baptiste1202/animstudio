@@ -16,6 +16,7 @@ from animstudio.api.projects import CastAdd, ProjectCreate, add_cast, create_pro
 from animstudio.context import AppContext
 from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_mode
+from animstudio.core import story_lock
 from animstudio.core.schemas import Voice, keep_script
 from animstudio.pipeline import news
 
@@ -164,9 +165,10 @@ def rewrite_for_project(project_id: str, body: Run, c: AppContext = Depends(ctx)
     if found is None:
         raise CatalogError("ce projet ne vient pas d'une idée de la page Actualité")
     run, index = found
-    scenario(run["day"], index, body, c)
-    sc = _load(c, run["day"])["scenarios"][str(index)]
-    project = c.repo.get_project(project_id, with_scenes=False)
-    keep_script(project, sc["script"], "avant la réécriture par l'agent d'actualité")
-    c.repo.save_project(project)
+    with story_lock.working(project_id, "nouveau scénario"):
+        scenario(run["day"], index, body, c)
+        sc = _load(c, run["day"])["scenarios"][str(index)]
+        project = c.repo.get_project(project_id, with_scenes=False)
+        keep_script(project, sc["script"], "avant la réécriture par l'agent d'actualité")
+        c.repo.save_project(project)
     return {"script": sc["script"], "title": sc["title"], "logline": sc["logline"]}
