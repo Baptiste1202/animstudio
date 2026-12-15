@@ -525,8 +525,8 @@ class SceneOut(BaseModel):
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
     card: str = Field("", description="Petite étiquette incrustée au montage, en français, quelques mots en minuscules "
-                                      "(lieu et date : « Paris, 1789 » ; ellipse drôle : « 49,3 minutes plus tard… ») ; "
-                                      "jamais le titre de la vidéo ; chaîne vide le plus souvent")
+                                      "(ellipse drôle : « 49,3 minutes plus tard… ») ; jamais le lieu ni la date "
+                                      "(« Boulangerie de Léna, 1789 » : lourd), jamais le titre ; chaîne vide le plus souvent")
 
 
 class BreakdownOut(BaseModel):
@@ -582,8 +582,8 @@ def breakdown_task(ctx: StoryContext) -> str:
   reprends celui-là, et montre-le à chaque retour du gag.
 - Un insert ne montre jamais un fait qu'on ne peut pas vérifier sur une personnalité réelle (menottes,
   barreaux, liasses de billets, fiole de poison) : l'objet vient de l'histoire, pas d'une accusation.
-- `card` : un carton de texte incrusté au montage (jamais dessiné dans l'image). L'accroche ou la
-  scène 2 situe le lieu et la date en une seconde ; ailleurs, seulement pour une ellipse drôle.
+- `card` : un carton de texte incrusté au montage (jamais dessiné dans l'image), seulement pour une
+  ellipse drôle. Jamais de carton de lieu ou de date : le décor et les costumes situent la scène.
 - Caméra : varie les valeurs de plan d'une scène à l'autre (moyen, rapproché, gros plan, plongée,
   contre-plongée) : le rythme vient des coupes entre plans, pas de la vitesse de la caméra.
   - Quand quelqu'un parle : caméra fixe ou mouvement lent (slow push-in, gentle handheld), visage de

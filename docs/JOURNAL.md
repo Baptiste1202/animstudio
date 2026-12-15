@@ -603,6 +603,46 @@ Relancé sur les scènes 7, 11 et 20, le metteur en scène a proposé :
 - Mélenchon seul, le regard hors champ ;
 - Lecornu de trois quarts, qui marche vers la porte ouverte.
 
+### Un épisode d'actualité de bout en bout, personnage réel compris (15 déc., soir)
+
+Après le redémarrage de la tour, l'auteur avait peu de temps : lancer l'app, chercher l'actu, valider une idée,
+et laisser l'épisode se faire dans la nuit. Il a choisi « Le Match Parfait » : David Lisnard, Grand prix de
+l'humour politique pour « Ne perdez plus de temps à essayer de me convaincre ; je vais voter pour moi ».
+
+**Créer un personnage réel en autonomie, avec des sources libres.**
+- **Photos** : deux portraits de 2026 sur Wikimedia Commons, sous licences CC BY-SA 4.0 et CC BY 4.0, crédits notés.
+  Ils deviennent des images « source » de la fiche, puis l'app dessine un portrait et une fiche complète dans le
+  style de la série. Le visage est ressemblant du premier coup.
+- **Voix, quatre tons** : posé (franceinfo), provocateur et combatif (débat face à Zemmour), amusé (entretien du
+  Figaro). Pour chaque interview, Whisper découpe en phrases. L'empreinte vocale (Resemblyzer), comparée à un
+  passage où c'est forcément lui qui parle, écarte le journaliste. Chaque extrait est vérifié par moitié, isolé
+  par Demucs et normalisé.
+  - Un passage ironique de RTL a été rejeté : le journaliste finissait la phrase.
+  - La description générée par l'agent le vieillissait (« mid-60s » alors qu'il a 57 ans) : corrigée d'après
+    les photos.
+
+**La cliente, de l'Arcane au réaliste.** Son seul dessin était en style Arcane. Le portrait redessiné à partir
+de ce dessin est sorti photoréaliste, mais la fiche complète gardait un air de dessin sur les quatre faces.
+Solution : retirer l'image Arcane et repartir du portrait réaliste. Sa description lui figeait aussi une
+expression affolée (« yeux grands ouverts, bouche entrouverte »), ce qui explique les visages effrayants de
+l'épisode 7. Elle a été remplacée par un visage neutre et vivant. Sa voix a été inventée par Qwen3-TTS
+d'après une description.
+
+**L'auteur oriente l'agent sans réécrire à sa place.** L'auteur voulait relier Lisnard à Macron : « Macron bis »,
+candidat des JT, ascension rapide, programme proche de celui de 2017, et le tic « for sure ».
+- La réécriture du scénario depuis le projet prend désormais des **consignes de l'auteur** : un champ sous le
+  bouton, prioritaire sur l'angle de l'idée.
+- L'agent lit maintenant la personnalité **entière** des personnages de l'idée (elle était coupée à 220 caractères).
+- Deux réécritures :
+  - la première a gardé le « swipe » d'application de rencontre ;
+  - l'auteur l'a refusé : l'anachronisme amuse, mais le modèle vidéo ne le comprend pas, il faut rester terre à
+    terre. La seconde passe par des tracts, avec un sceau « Approuvé par Jupiter » à l'effigie de Macron et
+    « rupture stable, en même temps… for sure ! ».
+
+**Plus de carton « Boulangerie de Léna, 1789 ».** L'auteur le trouvait lourd en ouverture de chaque épisode. La
+règle du mode et les deux consignes du découpage l'interdisent maintenant : le décor et les costumes situent
+la scène, un carton ne sert plus qu'à une ellipse drôle.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

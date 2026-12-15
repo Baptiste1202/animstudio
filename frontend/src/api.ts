@@ -118,8 +118,9 @@ export const api = {
     request<NewsRun>("POST", `/api/news/${day}/ideas/${index}/scenario`, { confirmed }),
   newsOrigin: (projectId: string) =>
     request<{ day: string; index: number; title: string } | null>("GET", `/api/news/origin/${projectId}`),
-  newsRewriteForProject: (projectId: string, confirmed = false) =>
-    request<{ script: string; title: string; logline: string }>("POST", `/api/news/origin/${projectId}/scenario`, { confirmed }),
+  newsRewriteForProject: (projectId: string, notes = "", confirmed = false) =>
+    request<{ script: string; title: string; logline: string }>("POST", `/api/news/origin/${projectId}/scenario`,
+      { confirmed, notes }),
   newsProject: (day: string, index: number, newCharacters: string[]) =>
     request<{ project_id: string; created_characters: { slug: string; name: string; role: string }[] }>(
       "POST", `/api/news/${day}/ideas/${index}/project`, { new_characters: newCharacters }),

@@ -155,11 +155,13 @@ def sample_headlines(today: date) -> list[Headline]:
 
 # --- LLM ------------------------------------------------------------------------------
 
-def _library(chars: list[Character]) -> str:
+def _library(chars: list[Character], featured: set[str] = frozenset()) -> str:
+    """The characters already made; those of the idea (featured slugs) keep their whole personality, which can carry
+    what the satire needs (David Lisnard's 'Macron bis' persona, 15 Dec 2026), the others a short line."""
     lines = ["## Personnages déjà créés (identifiants entre crochets, à reprendre tels quels)"]
     for c in chars:
         who = c.personality.strip() or c.description.strip()
-        lines.append(f"- [{c.slug}] {c.name} : {who[:220]}")
+        lines.append(f"- [{c.slug}] {c.name} : {who if c.slug in featured else who[:220]}")
     return "\n".join(lines)
 
 
@@ -303,13 +305,16 @@ class ScenarioOut(BaseModel):
 
 
 def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], chars: list[Character],
-                     duration_s: int) -> str:
+                     duration_s: int, notes: str = "") -> str:
     used = [h for h in headlines if h.id in idea.headline_ids]
     words = int(duration_s * 2.5)
     s = _series(cfg)
+    # a character "to create" may have been made since the idea (the project creates it): it is featured too
+    wanted = {n.strip().lower() for n in idea.new_characters}
+    featured = set(idea.characters) | {c.slug for c in chars if c.name.strip().lower() in wanted}
     return "\n\n".join([
         "## La série", s.universe.strip(),
-        _library(chars), _headlines(used),
+        _library(chars, featured), _headlines(used),
         "## Règles de la satire", rules(s.satire),
         "## Comment on parle", rules(s.language),
         "## Ouverture (les 3 premières secondes)", rules(s.opening),
@@ -328,6 +333,7 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         f"déjà créés ({', '.join(c.slug for c in chars)}) ; tout autre personnage va dans new_characters, avec sa "
         "description. Un nouveau personnage réel est décrit fidèlement (traits reconnaissables, sans caricature "
         "blessante) et habillé en 1789.",
+        *([f"## Consignes de l'auteur pour cette version (prioritaires sur l'angle)\n{notes.strip()}"] if notes.strip() else []),
     ])
 
 
@@ -375,7 +381,7 @@ def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
 
 
 def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: list[Headline],
-                   chars: list[Character], duration_s: int = 60) -> ScenarioOut:
+                   chars: list[Character], duration_s: int = 60, notes: str = "") -> ScenarioOut:
     def mock() -> ScenarioOut:
         cast = [CastOut(slug=s, role="(simulation) témoin") for s in idea.characters if s in {c.slug for c in chars}]
         new = [NewCharacterOut(name=n, public_figure=False, role="(simulation) témoin", description="young woman",
@@ -385,7 +391,7 @@ def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: lis
         script = "\n".join(f"0–5 s | Boulangerie | {n} au comptoir. | {n.upper()} : « {idea.news} »" for n in names)
         return ScenarioOut(title=idea.title, logline=idea.angle, script=script, cast=cast, new_characters=new)
     return llm.structured(output_model=ScenarioOut, system=NEWS_SYSTEM,
-                          user=scenario_request(cfg, idea, headlines, chars, duration_s), purpose="news_scenario",
+                          user=scenario_request(cfg, idea, headlines, chars, duration_s, notes), purpose="news_scenario",
                           check=check_scenario(idea, chars, duration_s), mock_answer=mock)
 
 

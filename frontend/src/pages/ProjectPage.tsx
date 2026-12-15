@@ -98,8 +98,9 @@ function StepScript({ project, onChange, saving, goTo }: {
   const m = mode.data;
   const qc = useQueryClient();
   const origin = useQuery({ queryKey: ["newsOrigin", project.id], queryFn: () => api.newsOrigin(project.id) });
+  const [notes, setNotes] = useState("");   // the author's directions for the news agent's next version
   const rewrite = useMutation({
-    mutationFn: () => api.newsRewriteForProject(project.id),   // a paid LLM answers 428: shown as the error
+    mutationFn: () => api.newsRewriteForProject(project.id, notes),   // a paid LLM answers 428: shown as the error
     onSuccess: (r) => {
       setScript(r.script);
       qc.invalidateQueries({ queryKey: ["project", project.id] });
@@ -138,6 +139,10 @@ function StepScript({ project, onChange, saving, goTo }: {
               {rewrite.isPending ? "Écriture… (une à deux minutes)" : "Demander un nouveau scénario à l'agent"}</button>
           )}
         </div>
+        {origin.data && (
+          <textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows={3}
+                    placeholder="Consignes pour le nouveau scénario (facultatif) : un détail à ajouter, un angle, un tic de langage…" />
+        )}
         {(rewrite.error || redo.error) && <p className="error">{(rewrite.error ?? redo.error)!.message}</p>}
         <textarea value={script} onChange={(e) => setScript(e.target.value)} onBlur={() => dirty && onChange({ script })}
                   placeholder="Raconte l'histoire à ta façon : personnages, situation, rebondissements, chute…" />

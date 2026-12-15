@@ -61,6 +61,7 @@ def _duration(c: AppContext) -> int:
 
 class Run(BaseModel):
     confirmed: bool = False
+    notes: str = ""         # the author's directions for this version of the scenario (rewrite from the project)
 
 
 @router.get("/latest")
@@ -97,7 +98,7 @@ def scenario(day: str, index: int, body: Run, c: AppContext = Depends(ctx)):
     idea = _idea(run, index)
     _confirm(c, "news_scenario", body.confirmed)
     headlines = [news.Headline.model_validate(h) for h in run["headlines"]]
-    out = news.write_scenario(c.llm, c.cfg, idea, headlines, c.library.list(), _duration(c))
+    out = news.write_scenario(c.llm, c.cfg, idea, headlines, c.library.list(), _duration(c), body.notes)
     run["scenarios"][str(index)] = out.model_dump()
     return _save(c, run)
 
