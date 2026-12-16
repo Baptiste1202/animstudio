@@ -366,6 +366,15 @@ def better_take(work: Path, line: dict, current: str) -> str | None:
     return None
 
 
+def heard_lines(work: Path, lines: list[dict]) -> dict[str, str]:
+    """What Whisper hears of each line: its trimmed take, or the whole take when that is heard better (16 Dec 2026:
+    "For sure !" trimmed to 0.6 s was heard as nothing, the whole take as "for sure")."""
+    pick = json.loads((work / "voix" / "choix.json").read_text())
+    trimmed = clip_check.transcribe([work / "tmp" / f"{x['id']}.wav" for x in lines])
+    whole = clip_check.transcribe([work / "voix" / pick[x["id"]] for x in lines])
+    return {x["id"]: max((a, b), key=lambda h: clip_check.said_ratio(x, h)) for x, a, b in zip(lines, trimmed, whole)}
+
+
 SCENE_FILES = ("{}.json", "{}_voix_pad.wav", "{}_voix.wav", "{}_sfx.wav", "{}_mix.wav")
 
 
@@ -379,7 +388,7 @@ async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str
     scenes = [s for s in project.scenes if s.video_path and (not only or s.order + 1 in only)
               and (work / "tmp" / f"scene_{s.order + 1:02d}.json").is_file()]
     lines = [x for s in scenes for x in json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())["lines"]]
-    heard = dict(zip([x["id"] for x in lines], clip_check.transcribe([work / "tmp" / f"{x['id']}.wav" for x in lines])))
+    heard = heard_lines(work, lines)
     if look:
         free_comfyui(client.url, need_gb=22, wait_s=120)
     report = []
