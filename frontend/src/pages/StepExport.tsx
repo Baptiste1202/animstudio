@@ -5,6 +5,7 @@ import { api } from "../api";
 import type { Project } from "../types";
 import { CaptionCard } from "./StorySteps";
 import ProductionPanel from "../components/ProductionPanel";
+import MontagePanel from "../components/MontagePanel";
 
 export function StepExport({ project }: { project: Project }) {
   const [all, setAll] = useState(false);
@@ -20,6 +21,7 @@ export function StepExport({ project }: { project: Project }) {
   return (
     <div className="stack">
       <ProductionPanel projectId={project.id} />
+      <MontagePanel project={project} />
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Télécharger le film</h3>
         {film.length > 0 ? (

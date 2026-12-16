@@ -39,3 +39,22 @@ def test_the_agents_write_a_looping_ending(root):
     last = ctx.project.scenes[-1]
     assert "Macron shot 1" in director.director_request(ctx, last)
     assert "tourne en boucle" not in director.director_request(ctx, ctx.project.scenes[1])
+
+
+def test_the_edit_takes_the_timings_of_the_chosen_version(tmp_path):
+    # Montage panel (16 Dec 2026): the author may put an older version in the film
+    import json
+    from animstudio.core.schemas import Version
+    from animstudio.production.episode import version_info
+    (tmp_path / "tmp").mkdir()
+    s = Scene(project_id="p", order=2, video_path="v/2.mp4",
+              versions=[Version(n=1, kind="video", path="v/1.mp4"), Version(n=2, kind="video", path="v/2.mp4")])
+    latest = {"clip_s": 4.0, "lines": [{"id": "l1", "start": 0.3, "end": 2.0, "text": "a"}]}
+    (tmp_path / "tmp" / "scene_03.json").write_text(json.dumps(latest))
+    assert version_info(tmp_path, s, 4.0) == (latest, True)           # made before the timings per version
+    s.video_path = "v/1.mp4"
+    assert version_info(tmp_path, s, 5.2) == (latest, False)          # another length: kept whole, lines for subtitles
+    own = {**latest, "clip_s": 5.2}
+    (tmp_path / "tmp" / "scene_03_v1.json").write_text(json.dumps(own))
+    assert version_info(tmp_path, s, 5.2) == (own, True)
+    assert Scene(project_id="p", order=0).in_edit is True

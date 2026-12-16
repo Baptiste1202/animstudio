@@ -349,6 +349,9 @@ class Scene(BaseModel):
     video_path: str | None = None
     video_error: str = ""
     video_validated: bool = False
+    # In the film: False when the author leaves this shot out of the edit (Montage panel); production then spends
+    # no GPU on it, and the film skips it. The version in the film is video_path.
+    in_edit: bool = True
     versions: list[Version] = Field(default_factory=list)
 
     @property

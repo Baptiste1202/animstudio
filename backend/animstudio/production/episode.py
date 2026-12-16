@@ -291,8 +291,33 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
                                        + (f" · {lips_note}" if lips_note else "")))
     scene.video_path, scene.video_status, scene.video_error, scene.video_validated = key, Status.READY, "", False
     c.repo.save_scene(scene)
-    (work / "tmp" / f"scene_{order:02d}.json").write_text(json.dumps({"clip_s": clip_s, "lines": times}, ensure_ascii=False))
+    info = json.dumps({"clip_s": clip_s, "lines": times, "takes": {x["id"]: pick_of(work).get(x["id"]) for x in times}},
+                      ensure_ascii=False)
+    (work / "tmp" / f"scene_{order:02d}.json").write_text(info)
+    (work / "tmp" / f"scene_{order:02d}_v{n}.json").write_text(info)      # the timings of this version, for the edit
     print(f"ok scene {order} {clip_s:.1f} s v{n}", flush=True)
+
+
+def pick_of(work: Path) -> dict:
+    f = work / "voix" / "choix.json"
+    return json.loads(f.read_text()) if f.is_file() else {}
+
+
+def version_info(work: Path, scene, clip_s: float) -> tuple[dict, bool]:
+    """The timings of the scene's chosen video (the author may pick an older version in the Montage panel), and
+    whether they are exact: its own, or the latest ones when they fit its length. Otherwise the latest ones serve
+    the subtitles only (the voice starts at the same point in every version): the clip is kept whole, nothing
+    muted."""
+    order = scene.order + 1
+    n = next((v.n for v in scene.versions if v.kind == "video" and v.path == scene.video_path), None)
+    own = work / "tmp" / f"scene_{order:02d}_v{n}.json"
+    if n is not None and own.is_file():
+        return json.loads(own.read_text()), True
+    latest = work / "tmp" / f"scene_{order:02d}.json"
+    if latest.is_file():
+        info = json.loads(latest.read_text())
+        return info, abs(info.get("clip_s", 0) - clip_s) < 0.1
+    return {"clip_s": clip_s, "lines": []}, False
 
 
 def take_seed(scene, seed: int) -> int:
@@ -309,7 +334,7 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
     chosen = work / "mise_en_scene_choisie.json"
     staged = set(json.loads(chosen.read_text())) if chosen.is_file() else set()
     todo = [s for s in c.repo.get_project(pid).scenes
-            if (not only or s.order + 1 in only) and str(s.order + 1) not in staged and needs_restaging(s)]
+            if (not only or s.order + 1 in only) and s.in_edit and str(s.order + 1) not in staged and needs_restaging(s)]
     if todo:
         async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(c.repo.get_project(pid))} · mouvements adaptés aux images", pid):
             for s in todo:
@@ -319,7 +344,7 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
                     print(f"scene {order} : mouvement adapté à l'image : {s.staging_note or 'inchangé'}", flush=True)
                 except Exception as e:              # noqa: BLE001 - animated with the motion as written
                     print(f"scene {order} : mouvement non adapté ({e})", flush=True)
-    for order in [s.order + 1 for s in c.repo.get_project(pid).scenes]:
+    for order in [s.order + 1 for s in c.repo.get_project(pid).scenes if s.in_edit]:   # left out of the edit: no GPU
         if only and order not in only:
             continue
         project = c.repo.get_project(pid)
@@ -407,7 +432,9 @@ async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str
     client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
     pick_file = work / "voix" / "choix.json"
     project = c.repo.get_project(pid)
-    scenes = [s for s in project.scenes if s.video_path and (not only or s.order + 1 in only)
+    # a clip the author validated (or chose in the Montage panel) is theirs: never checked and redone
+    scenes = [s for s in project.scenes if s.video_path and s.in_edit and not s.video_validated
+              and (not only or s.order + 1 in only)
               and (work / "tmp" / f"scene_{s.order + 1:02d}.json").is_file()]
     lines = [x for s in scenes for x in json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())["lines"]]
     heard = heard_lines(work, lines)
@@ -532,21 +559,29 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
         c.repo.save_project(bare)
     speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
     parts, events, cards, t = [], [], [], 0.0
-    shown = [s.order for s in project.scenes if s.video_path]
+    shown = [s.order for s in project.scenes if s.video_path and s.in_edit]
+    picks = pick_of(work)
     for s in project.scenes:
+        if not s.in_edit:
+            print("hors montage :", s.order + 1)
+            continue
         if not s.video_path:
             print("absente :", s.order + 1)
             continue
         src = c.storage.path(s.video_path)
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
-        info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
-        a, b = cut_window(info, seconds(src), tight and not s.whole_in_edit)
-        if project.settings.loop:           # a looping film starts on its first image and ends on it
+        info, exact = version_info(work, s, seconds(src))
+        if not exact:
+            print(f"scène {s.order + 1} : version sans son propre minutage, gardée entière", flush=True)
+        a, b = cut_window(info, seconds(src), tight and not s.whole_in_edit and exact)
+        if project.settings.loop and shown:  # a looping film starts on its first image and ends on it
             a = 0.0 if s.order == shown[0] else a
             b = seconds(src) if s.order == shown[-1] else b
         mute, heard = "", None              # the noise a take makes before its first word, silenced
         for x in info["lines"]:
             take = work / "tmp" / f"{x['id']}.wav"
+            if not exact or info.get("takes", {}).get(x["id"], picks.get(x["id"])) != picks.get(x["id"]):
+                continue                    # an older version said with another take: its noise is not measured
             w = clip_check.lead_noise(take, x["text"]) if take.is_file() else 0.0
             if w > 0:
                 heard = clip_check.samples(src) if heard is None else heard

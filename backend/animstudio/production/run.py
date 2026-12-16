@@ -72,7 +72,7 @@ class Status:
 async def images(c: AppContext, pid: str, only: set[int]) -> None:
     for s in c.repo.get_project(pid).scenes:
         order = s.order + 1
-        if only and order not in only:
+        if (only and order not in only) or not s.in_edit:     # left out of the edit by the author
             continue
         if not s.image_path and not (s.use_last_image and s.order > 0):
             await _generate_one(c, pid, s.id, FINAL_MODEL, "hd")
