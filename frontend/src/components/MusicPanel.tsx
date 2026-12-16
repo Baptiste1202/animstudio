@@ -118,7 +118,8 @@ export default function MusicPanel({ project }: { project: Project }) {
             l'application ; coupées comme les versions. Écoute-les pour comparer le son et la diction.</span>
           {m!.trials!.map((t) => (
             <div key={t.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}</span>
+              <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}
+                {t.cfg != null && t.model === "xl_sft" && <span className="muted"> · CFG {t.cfg}{t.shift != null && t.shift !== 3 ? ` · shift ${t.shift}` : ""}</span>}</span>
               {t.lyrics_set && <span className="badge">paroles {t.lyrics_set}</span>}
               <audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(t.seconds)} s · {Math.round(t.compute_s)} s de calcul</span>

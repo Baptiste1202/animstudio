@@ -68,7 +68,7 @@ def norm(word: str) -> str:
 
 # --- compose: the same lyrics by each ACE-Step model ------------------------------------------------------
 
-def compose(c, pid: str, models: list[str], seed: int) -> None:
+def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None) -> None:
     out = song_run.folder(c, pid) / "essais"
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
@@ -81,17 +81,24 @@ def compose(c, pid: str, models: list[str], seed: int) -> None:
             t = time.time()
             graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S, seed=seed,
                                     prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
-            raw = music.compose(c.cfg.comfyui.url, graph, out / f"{model}_s{seed}_brut", timeout_s=1800)
+            # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
+            name = f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}" if shift else "")
+            if cfg:
+                graph["3"]["inputs"]["cfg"] = cfg
+            if shift:
+                graph["78"]["inputs"]["shift"] = shift
+            raw = music.compose(c.cfg.comfyui.url, graph, out / f"{name}_brut", timeout_s=1800)
             took = time.time() - t
         heard = clip_check.transcribe_timed([raw])[0]
         a, b = music.start_cut(heard["first"], song.bpm), music.end_cut(heard["last"], song, song_run.audio_seconds(raw))
-        dst = out / f"{model}_s{seed}.flac"
+        dst = out / f"{name}.flac"
         song_run.trim(raw, dst, a, b)
         share, missing = music.lyrics_heard(song, heard["text"])
-        info = {"model": model, "seed": seed, "compute_s": round(took), "heard_share": share, "missing": missing,
+        info = {"model": model, "seed": seed, "cfg": graph["3"]["inputs"]["cfg"], "shift": graph["78"]["inputs"]["shift"],
+                "compute_s": round(took), "heard_share": share, "missing": missing,
                 "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
                 "seconds": round(b - a, 1), "heard": heard["text"], "lyrics": lyrics}
-        (out / f"{model}_s{seed}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
+        (out / f"{name}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
         print(f"{model} : {took:.0f} s de calcul, paroles comprises {share:.0%}, voix à {info['first_word_s']} s, "
               f"{info['seconds']} s, manquent {len(missing)}", flush=True)
 
@@ -216,6 +223,8 @@ def main() -> None:
     a.add_argument("project")
     a.add_argument("--models", default="turbo,xl_turbo,xl_sft")
     a.add_argument("--seed", type=int, default=1)
+    a.add_argument("--cfg", type=float, help="classifier-free guidance (default: the model's)")
+    a.add_argument("--shift", type=float, help="sampling shift (default 3)")
     v = sub.add_parser("voices")
     v.add_argument("project")
     v.add_argument("song")
@@ -224,7 +233,7 @@ def main() -> None:
     args = ap.parse_args()
     c = build_context(load_config())
     if args.cmd == "compose":
-        compose(c, args.project, args.models.split(","), args.seed)
+        compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift)
     else:
         sing(c, args.project, Path(args.song), args.converters.split(","), args.song_json)
 

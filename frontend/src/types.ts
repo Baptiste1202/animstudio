@@ -494,7 +494,8 @@ export interface SongVersion { n: number; name: string; key: string; seed: numbe
   first_word_s?: number | null; tries?: number[]; model?: string; test?: string; lyrics_set?: string;
   voices?: { converter: string; key: string }[] }
 /** A composition of the same lyrics by another ACE-Step model (test bench, scripts/music_bench.py). */
-export interface SongTrial { name: string; key: string; model: string; seed: number; compute_s: number; seconds: number;
+export interface SongTrial { name: string; key: string; model: string; seed: number; cfg?: number; shift?: number;
+  compute_s: number; seconds: number;
   heard_share: number; missing: string[]; first_word_s: number | null; lyrics_set?: string }
 export interface ProjectMusic {
   reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; trials?: SongTrial[];
