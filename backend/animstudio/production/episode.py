@@ -320,7 +320,7 @@ def check_clip(c, project, scene, work: Path, heard: dict[str, str], look: bool 
         if out["lips"] < clip_check.LIPS_MIN:
             out["problems"].append(f"lèvres qui ne suivent pas la voix ({out['lips']:.2f})")
     for x in info["lines"]:
-        ratio = clip_check.heard_ratio(x["text"], heard.get(x["id"], ""))
+        ratio = clip_check.said_ratio(x, heard.get(x["id"], ""))
         if heard.get(x["id"]) is not None and ratio < clip_check.VOICE_MIN:
             out["bad_lines"].append(x["id"])
             out["problems"].append(f"voix {x['id']} : « {heard[x['id']]} » au lieu de « {x['text']} »")
@@ -349,11 +349,11 @@ def check_clip(c, project, scene, work: Path, heard: dict[str, str], look: bool 
     return out
 
 
-def better_take(work: Path, line_id: str, text: str, current: str) -> str | None:
+def better_take(work: Path, line: dict, current: str) -> str | None:
     """The take of this line that says its text best, when it is better than the current one."""
-    takes = _takes(work, line_id)
+    takes = _takes(work, line["id"])
     texts = clip_check.transcribe(takes)
-    scored = sorted(((clip_check.heard_ratio(text, h), t.name) for t, h in zip(takes, texts)), reverse=True)
+    scored = sorted(((clip_check.said_ratio(line, h), t.name) for t, h in zip(takes, texts)), reverse=True)
     if scored and scored[0][1] != current and scored[0][0] >= clip_check.VOICE_MIN:
         return scored[0][1]
     return None
@@ -390,8 +390,8 @@ async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str
                 pick = json.loads(pick_file.read_text())
                 changed = {}
                 for line_id in result["bad_lines"]:
-                    text = next(x["text"] for x in lines if x["id"] == line_id)
-                    take = better_take(work, line_id, text, pick[line_id])
+                    line = next(x for x in lines if x["id"] == line_id)
+                    take = better_take(work, line, pick[line_id])
                     if take:
                         changed[line_id] = take
                 if result["bad_lines"] and not changed and len(result["problems"]) == len(result["bad_lines"]):

@@ -25,6 +25,9 @@ export default function DialogueLines({ project, lines, visible, duration, name,
           </select>
           {!visible.includes(l.character) && <span className="badge badge-muted" title="Pas coché parmi les personnages visibles : on entend sa voix, il n'est pas dessiné">hors champ</span>}
           <input style={{ flex: 1 }} value={l.line} onChange={(e) => set(i, { line: e.target.value })} />
+          <input style={{ width: 130 }} value={l.say ?? ""} placeholder="prononciation"
+            title="Facultatif : ce que la voix dit si l'écriture serait mal lue (« For sure » → « Fore shour »). Les sous-titres gardent la réplique."
+            onChange={(e) => set(i, { say: e.target.value })} />
           <input style={{ width: 110 }} value={l.emotion} title="émotion, en anglais" onChange={(e) => set(i, { emotion: e.target.value })} />
           <button disabled={i === 0} title="Dire plus tôt" onClick={() => move(i, -1)}>↑</button>
           <button disabled={i === lines.length - 1} title="Dire plus tard" onClick={() => move(i, 1)}>↓</button>

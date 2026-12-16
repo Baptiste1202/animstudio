@@ -23,3 +23,11 @@ def test_heard_ratio_catches_a_wrong_name_and_an_added_first_word():
         < clip_check.VOICE_MIN
     assert clip_check.heard_ratio("C'est juste avant le premier tour !", "C'est juste avant le premier tour") == 1.0
     assert clip_check.heard_ratio("Bonjour", "") == 0.0
+
+
+def test_said_ratio_accepts_the_pronunciation_or_the_words():
+    line = {"id": "s11_0", "text": "For sure !", "say": "Fore shour !"}
+    assert clip_check.said_ratio(line, "for sure.") == 1.0
+    assert clip_check.said_ratio(line, "Fore shour.") == 1.0
+    assert clip_check.said_ratio(line, "force.") < clip_check.VOICE_MIN
+    assert clip_check.said_ratio({"id": "x", "text": "Bonjour"}, "Bonjour") == 1.0

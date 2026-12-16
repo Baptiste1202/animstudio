@@ -122,6 +122,12 @@ def heard_ratio(expected: str, heard: str) -> float:
     return max(0.0, matched / len(e) - (0.25 if h[0] != e[0] else 0.0))
 
 
+def said_ratio(line: dict, heard: str) -> float:
+    """heard_ratio of a line (lignes.json) against its words, or against its pronunciation when it has one
+    (Whisper may write "Fore shour" as it was said, or as "for sure")."""
+    return max(heard_ratio(x, heard) for x in (line["text"], line.get("say") or line["text"]))
+
+
 def transcribe(wavs: list[Path]) -> list[str]:
     """Whisper (medium, CPU) on each file, in its own venv; empty texts when it is not installed."""
     if not WHISPER.is_file() or not wavs:

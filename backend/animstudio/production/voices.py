@@ -20,7 +20,7 @@ SEEDS = (1, 2, 3)
 
 def lines_of(project: Project) -> list[dict]:
     return [{"id": f"s{s.order + 1:02d}_{i}", "scene": s.order + 1, "char": d.character, "text": d.line.strip(),
-             "emotion": d.emotion} for s in project.scenes for i, d in enumerate(s.dialogues) if d.line.strip()]
+             "emotion": d.emotion, **({"say": d.say.strip()} if d.say.strip() else {})} for s in project.scenes for i, d in enumerate(s.dialogues) if d.line.strip()]
 
 
 def _takes(voix: Path, line_id: str) -> list[Path]:
@@ -36,7 +36,7 @@ def write_lines(work: Path, project: Project) -> list[dict]:
     pick = json.loads((voix / "choix.json").read_text()) if (voix / "choix.json").is_file() else {}
     for x in lines:
         before = old.get(x["id"])
-        if before and (before["text"], before["char"]) != (x["text"], x["char"]):
+        if before and (before["text"], before["char"], before.get("say")) != (x["text"], x["char"], x.get("say")):
             for f in _takes(voix, x["id"]):
                 f.unlink()
             pick.pop(x["id"], None)
@@ -82,7 +82,7 @@ def make_takes(c, work: Path, lines: list[dict]) -> None:
         if sample is None:
             missing.add(x["char"])
             continue
-        takes += [{"text": x["text"], "sample": str(c.storage.path(sample.audio)), "sample_text": sample.text,
+        takes += [{"text": x.get("say") or x["text"], "sample": str(c.storage.path(sample.audio)), "sample_text": sample.text,
                    "seed": seed, "out": str(voix / f"{x['id']}_{seed}_qwen.wav")} for seed in SEEDS]
     if missing:
         raise RuntimeError(f"pas de voix de référence pour : {', '.join(sorted(missing))} (fiche du personnage, "
@@ -100,7 +100,7 @@ def pick_takes(work: Path, lines: list[dict]) -> dict[str, str]:
     files = [(x, f) for x in todo for f in _takes(voix, x["id"])]
     heard = clip_check.transcribe([f for _, f in files])
     for x in todo:
-        scored = [(clip_check.heard_ratio(x["text"], h), f.name, h) for (y, f), h in zip(files, heard) if y is x]
+        scored = [(clip_check.said_ratio(x, h), f.name, h) for (y, f), h in zip(files, heard) if y is x]
         if not scored:
             continue
         score, name, h = max(scored)

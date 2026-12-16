@@ -144,6 +144,7 @@ export interface DialogueLine {
   character: string;
   line: string;
   emotion: string;
+  say?: string;      // what the voice says when the spelling would be misread; subtitles keep `line`
 }
 
 export interface Scene {

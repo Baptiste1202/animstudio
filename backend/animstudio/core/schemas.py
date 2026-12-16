@@ -239,6 +239,9 @@ class DialogueLine(BaseModel):
     character: str                 # character slug
     line: str
     emotion: str = "neutral"
+    # What the voice says when the line's spelling would be misread (16 Dec 2026: Lisnard's "For sure !", read the
+    # French way, came out "force"; "Fore shour !" is said right). The subtitles and the checks keep `line`.
+    say: str = ""
 
 
 VoiceMethod = Literal["tts", "native", "native_vc"]
