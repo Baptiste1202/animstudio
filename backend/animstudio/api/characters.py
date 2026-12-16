@@ -19,6 +19,7 @@ from animstudio.core import gpu_queue
 from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.schemas import Voice, VoiceSample, voice_sample
+from animstudio.pipeline import clip_check
 from animstudio.pipeline.character_sheet import VIEWS, build_prompt, pick_references
 from animstudio.production.voices import production_running, run_worker
 from animstudio.providers import specs
@@ -251,6 +252,13 @@ async def add_voice_sample(slug: str, file: UploadFile = File(...), text: str = 
         raise CatalogError(f"fichier audio illisible : {e.stderr.decode()[-200:]}") from None
     finally:
         raw.unlink(missing_ok=True)
+    heard = (await asyncio.to_thread(clip_check.transcribe, [c.storage.path(key)]))[0]
+    extra = clip_check.extra_lead(text, heard)
+    if extra:
+        c.storage.path(key).unlink(missing_ok=True)
+        raise CatalogError(f"l'extrait commence par « {extra} », absent de son texte : le clone le prendrait pour "
+                           "sa façon de commencer et le dirait avant chaque réplique. Coupe-le dans le son, ou "
+                           "ajoute-le au texte.")
     sample = VoiceSample(audio=key, text=text.strip(), source=source.strip(),
                          emotions=[x.strip() for x in emotions.split(",") if x.strip()])
     voice = char.voice.model_copy(update={"samples": [*char.voice.samples, sample]})

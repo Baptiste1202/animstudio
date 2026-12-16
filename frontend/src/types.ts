@@ -176,6 +176,7 @@ export interface Scene {
   sfx: string;
   ambience: string;
   card: string;
+  whole_in_edit?: boolean;
   use_last_image: boolean;
   end_image_prompt: string;
   end_location: string;

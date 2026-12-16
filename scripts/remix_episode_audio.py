@@ -13,17 +13,21 @@ over one continuous ambience, and optionally a music bed ducked under the voices
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 from animstudio.context import build_context
 from animstudio.core import gpu_queue
 from animstudio.core.config import load_config
-from animstudio.core.modes import load_mode
+from animstudio.core.catalog import load_mode
 from animstudio.production.episode import NEGATIVE_SFX, cut_window, seconds
 from animstudio.production.run import work_dir
+from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 
 
 def ff(*args: str) -> None:
@@ -39,6 +43,8 @@ def make_ambience(c, prompt: str, out: Path, length: float = 10.0) -> None:
        "-shortest", str(black))
     cache = c.storage.path("cache/mmaudio")
     with gpu_queue.gpu_job("Essai son : ambiance continue"):
+        free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)      # ComfyUI keeps its last models on the card
+        asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
         subprocess.run(["docker", "run", "--rm", "--gpus", "all", "-v", f"{cache}:/cache", "-v", f"{mm}:/data",
                         "animstudio-mmaudio:dev", f"/data/{black.name}", "/data/ambiance.wav", "--prompt", prompt,
                         "--negative", NEGATIVE_SFX + ", music, speech, voices", "--text-only", "--variant",
@@ -46,29 +52,55 @@ def make_ambience(c, prompt: str, out: Path, length: float = 10.0) -> None:
     shutil.copyfile(mm / "ambiance.wav", out)
 
 
+def pcm(path: Path, rate: int, channels: int):
+    """The audio of a file as float32 samples (channels interleaved)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", str(channels), "-ar", str(rate),
+                          "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32)
+
+
+def place(seg, film, guess: int, reach: int) -> int:
+    """Where the voice `seg` sits in the film's own audio, within `reach` samples of `guess` (both 8 kHz mono):
+    the film joins its shots by container length and its AAC adds a delay at each join, so adding up the
+    shots' lengths drifts; matching the sound itself keeps the lips the film was checked with."""
+    lo = max(0, guess - reach)
+    hi = min(len(film), guess + reach + len(seg))
+    if hi - lo <= len(seg) or not seg.any():
+        return guess
+    win = np.abs(film[lo:hi])
+    s = np.abs(seg)
+    score = np.correlate(win - win.mean(), s - s.mean(), "valid")
+    return lo + int(np.argmax(score))
+
+
 def voices_track(c, pid: str, work: Path, out: Path) -> float:
-    """Each scene's voice, cut and sped up as the film cuts its clip, end to end: the film's own timeline."""
+    """Each scene's clean voice, cut and sped up as the film cuts its clip, laid where the film plays it."""
     project = c.repo.get_project(pid)
     speed = float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
-    parts = []
+    film = pcm(work / "episode.mp4", 8000, 1)
+    track = np.zeros(len(film) * 12 + 96000 * 2, np.float32)      # 48 kHz stereo, interleaved
+    t = 0.0
     for s in project.scenes:
         if not s.video_path:
             continue
         n = s.order + 1
         info = json.loads((work / "tmp" / f"scene_{n:02d}.json").read_text())
         a, b = cut_window(info, seconds(c.storage.path(s.video_path)), True)
-        d = seconds(work / "tmp" / f"film_{n:02d}.mp4")
         voice = work / "tmp" / f"scene_{n:02d}_voix_pad.wav"
-        seg = work / "tmp" / f"remix_{n:02d}.wav"
         if info["lines"] and voice.is_file():
-            ff("-i", str(voice), "-af", f"atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,atempo={speed},"
-               f"aresample=48000,aformat=channel_layouts=stereo,apad,atrim=end={d:.3f}", str(seg))
-        else:
-            ff("-f", "lavfi", "-i", f"anullsrc=r=48000:cl=stereo:d={d:.3f}", str(seg))
-        parts.append(seg)
-    lst = work / "tmp" / "remix.txt"
-    lst.write_text("".join(f"file '{p}'\n" for p in parts))
-    ff("-f", "concat", "-safe", "0", "-i", str(lst), "-af", "loudnorm=I=-16:TP=-1.5:LRA=7", "-ar", "48000", str(out))
+            seg = work / "tmp" / f"remix_{n:02d}.wav"
+            ff("-i", str(voice), "-af", f"atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,atempo={speed}",
+               str(seg))
+            at = place(pcm(seg, 8000, 1), film, int(t * 8000), 2400) * 12    # 8 kHz mono -> 48 kHz stereo, interleaved
+            x = pcm(seg, 48000, 2)[: len(track) - at]
+            track[at: at + len(x)] += x
+            print(f"scène {n:2d} : prévue {t:6.2f} s, posée {at / 96000:6.2f} s")
+        t += seconds(work / "tmp" / f"film_{n:02d}.mp4")
+    raw = work / "tmp" / "remix_voix.f32"
+    track[: len(film) * 12].tofile(raw)
+    ff("-f", "f32le", "-ar", "48000", "-ac", "2", "-i", str(raw), "-af", "loudnorm=I=-16:TP=-1.5:LRA=7",
+       "-ar", "48000", str(out))
+    raw.unlink()
     return seconds(out)
 
 
@@ -95,7 +127,7 @@ def main() -> None:
     if a.ambience:
         inputs += ["-stream_loop", "-1", "-i", a.ambience]
         i = len(inputs) // 2 - 1 if False else sum(1 for x in inputs if x == "-i") - 1
-        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,loudnorm=I=-34:TP=-10:LRA=15,"
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,loudnorm=I=-34:TP=-9:LRA=15,"
                       f"atrim=end={length:.3f},afade=t=in:d=0.5,afade=t=out:st={length - 1:.3f}:d=1[amb]")
         mix.append("[amb]")
     if a.music:

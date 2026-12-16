@@ -69,6 +69,9 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
       {follow.error && <p className="error">{follow.error.message}</p>}
       <SceneDirector project={project} scene={s} disabled={dirty} />
       <div className="row">
+        <label className="check" title="Sinon le montage coupe le plan sur ses premiers et derniers mots (1,8 s pour un plan muet)">
+          <input type="checkbox" checked={!!s.whole_in_edit} disabled={dirty}
+            onChange={(e) => save.mutate({ whole_in_edit: e.target.checked })} />Plan entier au montage</label>
         <label className="check"><input type="checkbox" checked={s.validated} disabled={dirty}
           onChange={(e) => save.mutate({ validated: e.target.checked })} />Plan validé</label>
         <span className="spacer" />

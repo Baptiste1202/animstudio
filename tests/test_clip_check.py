@@ -40,3 +40,29 @@ def test_a_scene_made_again_gets_a_new_take():
     again = NS(versions=[NS(kind="image"), NS(kind="video")])
     assert take_seed(first, 1234) == 1234
     assert take_seed(again, 1234) != 1234
+
+
+def test_a_recording_that_starts_with_words_its_text_lacks_is_caught():
+    from animstudio.pipeline.clip_check import extra_lead
+    text = "je vais vous provoquer un petit peu"
+    assert extra_lead(text, "et je vais vous provoquer un petit peu") == "et"
+    assert extra_lead(text, "Je vais vous provoquer un petit peu") == ""
+    assert extra_lead("Quand je suis, je n'ai pas besoin", "quand j'ai pas besoin") == ""   # misheard, not extra
+    assert extra_lead(text, "") == ""
+
+
+def test_the_noise_before_the_first_word_is_measured(tmp_path):
+    import subprocess
+    rate = 16000
+    t = np.arange(int(0.5 * rate)) / rate
+    rng = np.random.default_rng(1)
+    hiss = 0.05 * rng.standard_normal(int(0.08 * rate))                 # a weak "ts"
+    gap = np.zeros(int(0.05 * rate))
+    vowel = 0.8 * np.sin(2 * np.pi * 150 * t)                           # "Alors": voiced at once
+    wav = tmp_path / "take.wav"
+    raw = tmp_path / "take.f32"
+    np.concatenate([hiss, gap, vowel]).astype(np.float32).tofile(raw)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", str(raw), str(wav)],
+                   check=True)
+    assert 0.11 <= clip_check.lead_noise(wav, "Alors, convaincue ?") <= 0.13
+    assert clip_check.lead_noise(wav, "For sure !") < 0.02              # room left for the F

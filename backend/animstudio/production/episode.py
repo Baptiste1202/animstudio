@@ -55,6 +55,18 @@ def seconds(path: Path) -> float:
                                 capture_output=True, text=True).stdout)
 
 
+def picture_seconds(path: Path) -> float:
+    """Length of a clip's picture alone (a whole number of frames), not of its longest stream."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout.strip()
+    return float(out) if out else seconds(path)
+
+
+def has_audio(path: Path) -> bool:
+    return bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout.strip())
+
+
 def voice_track(work: Path, order: int, planned_s: float = 0, ids: list[str] | None = None,
                 name: str = "", tail: float | None = None) -> tuple[Path, float, list[dict]]:
     """The scene's lines (or only `ids`) one after the other; returns the track, its length and each
@@ -504,6 +516,10 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
     kept; default: the mode's video.speed), then the same with burnt-in subtitles. `tight`: each clip cut on
     its words (see cut_window)."""
     project = c.repo.get_project(pid)
+    if project.episode is None:             # a film makes it an episode of the series: the next number
+        bare = c.repo.get_project(pid, with_scenes=False)
+        bare.episode = max((p.episode or 0 for p in c.repo.list_projects()), default=0) + 1
+        c.repo.save_project(bare)
     speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
     parts, events, cards, t = [], [], [], 0.0
     for s in project.scenes:
@@ -513,20 +529,46 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
         src = c.storage.path(s.video_path)
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
         info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
-        a, b = cut_window(info, seconds(src), tight)
+        a, b = cut_window(info, seconds(src), tight and not s.whole_in_edit)
+        mute, heard = "", None              # the noise a take makes before its first word, silenced
+        for x in info["lines"]:
+            take = work / "tmp" / f"{x['id']}.wav"
+            w = clip_check.lead_noise(take, x["text"]) if take.is_file() else 0.0
+            if w > 0:
+                heard = clip_check.samples(src) if heard is None else heard
+                at = clip_check.locate(clip_check.samples(take), heard, x["start"])
+                # in the clip's own seconds: the cut (-ss after the input) keeps them, before atempo
+                mute += f"volume=enable='between(t,{at:.3f},{at + w:.3f})':volume=0,"
         ffmpeg("-i", str(src), "-ss", f"{a:.3f}", "-t", f"{b - a:.3f}", "-vf", f"setpts=PTS/{speed},scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,"
-               "crop=1080:1920,fps=24,format=yuv420p", "-af", f"atempo={speed},afade=t=in:d=0.02,afade=t=out:st={max(0.0, (b - a) / speed - 0.03):.3f}:d=0.03",
+               "crop=1080:1920,fps=24,format=yuv420p", "-af", f"{mute}atempo={speed},afade=t=in:d=0.02,afade=t=out:st={max(0.0, (b - a) / speed - 0.03):.3f}:d=0.03",
                "-c:v", "libx264", "-crf", "16", "-preset", "slow", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2", str(norm))
+        d = picture_seconds(norm)
         if s.card.strip():
-            cards.append((t, t + seconds(norm), s.card.strip()))
+            cards.append((t, t + d, s.card.strip()))
         for x in info["lines"]:
             events.append((t + (x["start"] - a) / speed, t + min(x["end"] + 0.15 - a, b - a) / speed, x["text"]))
-        parts.append(norm)
-        t += seconds(norm)
+        parts.append((norm, d))
+        t += d
+    # Picture and sound joined apart: the concat demuxer laid each clip at the end of its longest stream and
+    # every AAC clip brought its encoder delay, the sound ran 0.25 s behind the lips by the end of a 45 s
+    # episode (Lisnard, 16 Dec 2026). The picture is copied, each clip exactly its frames; the sound is
+    # decoded, cut to the same length and joined as PCM.
     lst = work / "tmp" / "film.txt"
-    lst.write_text("".join(f"file '{p}'\n" for p in parts))
+    lst.write_text("".join(f"file '{p}'\nduration {d:.6f}\n" for p, d in parts))
+    picture = work / "tmp" / "film_image.mp4"
+    ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-map", "0:v", "-c:v", "copy", str(picture))
+    sounds = []
+    for p, d in parts:
+        wav = p.with_name(p.stem + "_son.wav")
+        src = ["-i", str(p), "-map", "0:a"] if has_audio(p) else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+        ffmpeg(*src, "-af", f"apad,atrim=end_sample={round(d * 48000)}", "-ar", "48000", "-ac", "2",
+               "-c:a", "pcm_s16le", str(wav))
+        sounds.append(wav)
+    sound_list = work / "tmp" / "film_son.txt"
+    sound_list.write_text("".join(f"file '{w}'\n" for w in sounds))
     out = work / "episode.mp4"
-    ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out))
+    ffmpeg("-i", str(picture), "-f", "concat", "-safe", "0", "-i", str(sound_list), "-map", "0:v", "-map", "1:a",
+           "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", str(out))
     head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n[V4+ Styles]\n"
             "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
             "Style: S,DejaVu Sans,58,&H00FFFFFF,&H00000000,&H00000000,1,1,5,1,2,90,90,420,1\n"

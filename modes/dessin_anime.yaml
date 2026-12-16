@@ -96,6 +96,7 @@ dialogue:
     - "Plan parlant : plan rapproché taille, caméra fixe."
     - "Une réplique doit tenir dans la durée de la scène (environ 2,5 mots par seconde) : 4 à 8 mots dans un plan de 2 à 3,5 s."
     - "Le spectateur comprend l'histoire par les répliques, le jeu muet passe mal en vidéo : un plan sans réplique ne porte jamais seul ce qu'il faut comprendre (surprise, doute, moquerie, décision). Si une réaction compte, donne-lui quelques mots (« Hein ?! », « Sérieux ? », « Pardon ?! ») ou fais-la dire par celui qui parle au plan suivant."
+    - "Aucun plan sans réplique dans les 10 premières secondes : un plan muet au début perd le spectateur. Ailleurs, un plan muet (réaction, insert) n'existe que s'il montre un gag ; sinon, pas de plan."
 
 # Règles du metteur en scène. Souples : on peut s'en écarter si l'histoire ou le gag y gagne.
 staging:

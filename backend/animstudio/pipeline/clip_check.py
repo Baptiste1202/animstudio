@@ -132,6 +132,66 @@ def said_ratio(line: dict, heard: str) -> float:
     return max(heard_ratio(x, heard) for x in (line["text"], line.get("say") or line["text"]))
 
 
+def samples(path: Path, rate: int = 8000) -> np.ndarray:
+    """A file's sound, mono float32."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
+                         capture_output=True).stdout
+    return np.frombuffer(raw, np.float32)
+
+
+def locate(sound: np.ndarray, within: np.ndarray, guess_s: float, reach_s: float = 0.2, rate: int = 8000) -> float:
+    """Where `sound` plays in `within` (seconds), near `guess_s`: a clip's voice sits 50 ms before the time its
+    scene file gives it (Lisnard, 16 Dec 2026), and a mute placed by the planned time misses a 0.1 s noise."""
+    lo = max(0, int((guess_s - reach_s) * rate))
+    hi = min(len(within), int((guess_s + reach_s) * rate) + len(sound))
+    if hi - lo <= len(sound) or not sound.any():
+        return guess_s
+    window, s = np.abs(within[lo:hi]), np.abs(sound)
+    score = np.correlate(window - window.mean(), s - s.mean(), "valid")
+    return (lo + int(np.argmax(score))) / rate
+
+
+def lead_noise(wav: Path, text: str) -> float:
+    """Seconds of noise a take makes before its first word (a "ts" David Lisnard's samples taught the clone,
+    Dec 2026): everything before its first voiced frame, less room for the first consonant. A clean take
+    gives 0 or a few hundredths, which are silence."""
+    rate = 16000
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(wav), "-ac", "1", "-ar", str(rate), "-f", "f32le", "-"],
+                         capture_output=True).stdout
+    x = np.frombuffer(raw, np.float32)
+    n = len(x) // 160                       # 10 ms frames
+    if not n:
+        return 0.0
+    frames = x[: n * 160].reshape(n, 160)
+    loud = np.sqrt((frames ** 2).mean(axis=1))
+    spectrum = np.abs(np.fft.rfft(frames * np.hanning(160), axis=1))
+    high = spectrum[:, 40:].sum(axis=1) / np.maximum(spectrum.sum(axis=1), 1e-9)      # share above 4 kHz
+    voiced = np.flatnonzero((loud >= 0.3 * loud.max()) & (high < 0.3))
+    if not len(voiced):
+        return 0.0
+    first = "".join(ch for ch in unicodedata.normalize("NFKD", text.lower()) if ch.isalpha())
+    if not first or first[0] in "aeiouyh":
+        room = 0.0
+    elif first[0] in "fsjvz" or first[:2] == "ch" or (first[0] == "c" and first[1:2] in "ei"):
+        room = 0.12                         # a fricative is long and unvoiced
+    else:
+        room = 0.03                         # a plosive's burst, l, m, n, r
+    return max(0.0, round(voiced[0] / 100 - room - 0.01, 2))
+
+
+def extra_lead(text: str, heard: str) -> str:
+    """The words heard before the text's first word (at most two), when a recording starts with words its text
+    lacks: Qwen takes them for the way the character begins, and says them (or a "tseu") before every line
+    (Marine Le Pen's "Et", David Lisnard's "et", Dec 2026). Empty when it starts as written or cannot tell."""
+    expected, words = _words(text), _words(heard)
+    if not expected or not words:
+        return ""
+    for i in (1, 2):
+        if words[i:i + 2] == expected[:2] and words[0] not in expected[:2]:
+            return " ".join(words[:i])
+    return ""
+
+
 def transcribe(wavs: list[Path]) -> list[str]:
     """Whisper (medium, CPU) on each file, in its own venv; empty texts when it is not installed."""
     if not WHISPER.is_file() or not wavs:

@@ -317,6 +317,7 @@ class Scene(BaseModel):
     sfx: str = ""
     ambience: str = ""                 # continuous background sound (room tone), in English
     card: str = ""                     # on-screen text card burnt in at the edit (place and date, time skip...)
+    whole_in_edit: bool = False        # the edit keeps the whole clip, not only its words (or 1.8 s when silent)
     duration_s: float = 5.0
     # Chained shot: the start image is the last frame of the previous scene's current video
     # (taken at step 6, free): one continuous camera move across a cut, no image to generate.
