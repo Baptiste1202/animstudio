@@ -75,13 +75,19 @@ def make_takes(c, work: Path, lines: list[dict]) -> None:
     """Three takes of every line that has none yet, each in the voice of the character's sample."""
     voix = work / "voix"
     takes, missing = [], set()
+    used = _samples_used(voix)
     for x in lines:
-        if _takes(voix, x["id"]):
-            continue
         sample = voice_sample(c.library.get(x["char"]).voice, x["emotion"])
+        if sample is not None and used.get(x["id"], sample.audio) != sample.audio:
+            for f in _takes(voix, x["id"]):         # the character's voice changed: its lines are said again
+                f.unlink()
+        if _takes(voix, x["id"]):
+            used.setdefault(x["id"], sample.audio if sample else "")
+            continue
         if sample is None:
             missing.add(x["char"])
             continue
+        used[x["id"]] = sample.audio
         takes += [{"text": x.get("say") or x["text"], "sample": str(c.storage.path(sample.audio)), "sample_text": sample.text,
                    "seed": seed, "out": str(voix / f"{x['id']}_{seed}_qwen.wav")} for seed in SEEDS]
     if missing:
@@ -90,6 +96,17 @@ def make_takes(c, work: Path, lines: list[dict]) -> None:
     if takes:
         print(f"voix : {len(takes)} prises à dire", flush=True)
         run_worker({"takes": takes}, work / "tmp" / "voix_job.json")
+    (voix / SAMPLES_USED).write_text(json.dumps(used, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+SAMPLES_USED = "echantillons.json"
+
+
+def _samples_used(voix: Path) -> dict[str, str]:
+    """Line id -> the voice sample its takes were said with (16 Dec 2026: La Cliente's voice was replaced, and the
+    takes said with the old one would have stayed, since only a line's words and speaker were compared)."""
+    f = voix / SAMPLES_USED
+    return json.loads(f.read_text()) if f.is_file() else {}
 
 
 def pick_takes(work: Path, lines: list[dict]) -> dict[str, str]:
