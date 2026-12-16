@@ -120,7 +120,9 @@ async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], ret
                     await unload_ollama(c.cfg.llm.ollama_url)
                     lines = voices.write_lines(work, c.repo.get_project(pid))
                     voices.make_takes(c, work, lines)
-                    voices.pick_takes(work, lines)
+                    if only:                    # a scene whose voice is asked again: its takes are chosen again
+                        voices.forget_picks(work, [x["id"] for x in lines if x["scene"] in only])
+                    voices.pick_takes(work, lines, voices.default_recordings(c, lines))
             elif step == "clips":
                 await episode.clips(c, pid, work, only, RES, SEED, FULL)
             elif step == "verifier":

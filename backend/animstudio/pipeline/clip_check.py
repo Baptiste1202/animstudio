@@ -35,6 +35,8 @@ FACE_DROP = 0.2             # the clip's face this far below the start image's: 
 FACE_MIN = 0.45             # ... and under this: 0.53 and 0.56 (scenes 14, 15 of episode 5) looked fine to the author
 WHISPER = Path.home() / ".local/share/whisper-venv/bin/python"
 TRANSCRIBE = Path(__file__).resolve().parents[3] / "scripts" / "transcribe.py"
+SPEAKER = Path.home() / ".local/share/voice-tools-venv/bin/python"       # Resemblyzer
+SPEAKER_SCRIPT = Path(__file__).resolve().parents[3] / "scripts" / "speaker_similarity.py"
 
 
 # --- lips ------------------------------------------------------------------------------------
@@ -136,6 +138,19 @@ def transcribe(wavs: list[Path]) -> list[str]:
     if p.returncode != 0:
         raise RuntimeError("Whisper : " + p.stderr[-400:])
     return json.loads(p.stdout)
+
+
+def same_speaker(reference: Path, wavs: list[Path]) -> list[float]:
+    """How much each file sounds like the reference recording (about 0.6: drifted, 0.8: the same person);
+    None-like zeros when the tool is not installed. 16 Dec 2026: of Louise Montangon's three takes of a line, the
+    one picked on the words alone was the least like her (0.59, against 0.81)."""
+    if not SPEAKER.is_file() or not wavs or not reference.is_file():
+        return [0.0 for _ in wavs]
+    p = subprocess.run([str(SPEAKER), "-I", str(SPEAKER_SCRIPT), str(reference), *map(str, wavs)],
+                       capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("Resemblyzer : " + p.stderr[-400:])
+    return json.loads(p.stdout.strip().splitlines()[-1])
 
 
 # --- face ------------------------------------------------------------------------------------

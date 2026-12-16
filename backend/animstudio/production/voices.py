@@ -109,20 +109,46 @@ def _samples_used(voix: Path) -> dict[str, str]:
     return json.loads(f.read_text()) if f.is_file() else {}
 
 
-def pick_takes(work: Path, lines: list[dict]) -> dict[str, str]:
-    """For each line without a chosen take, the take Whisper hears saying it best."""
+def forget_picks(work: Path, line_ids: list[str]) -> None:
+    """These lines' takes are chosen again at pick_takes (the takes stay)."""
+    f = work / "voix" / "choix.json"
+    if f.is_file():
+        pick = json.loads(f.read_text())
+        f.write_text(json.dumps({k: v for k, v in pick.items() if k not in line_ids}, indent=1, ensure_ascii=False),
+                     encoding="utf-8")
+
+
+def default_recordings(c, lines: list[dict]) -> dict[str, Path]:
+    """slug -> the character's default voice recording: who each take must sound like."""
+    out = {}
+    for char in {x["char"] for x in lines}:
+        sample = voice_sample(c.library.get(char).voice, None)
+        if sample is not None:
+            out[char] = c.storage.path(sample.audio)
+    return out
+
+
+def pick_takes(work: Path, lines: list[dict], refs: dict[str, Path] | None = None) -> dict[str, str]:
+    """For each line without a chosen take: among the takes Whisper hears saying it, the one that sounds most like
+    the character (refs: slug -> its default recording); the one heard best when none says it."""
     voix = work / "voix"
     pick = json.loads((voix / "choix.json").read_text()) if (voix / "choix.json").is_file() else {}
     todo = [x for x in lines if not (pick.get(x["id"]) and (voix / pick[x["id"]]).is_file())]
     files = [(x, f) for x in todo for f in _takes(voix, x["id"])]
     heard = clip_check.transcribe([f for _, f in files])
+    like: dict[Path, float] = {}
+    for char in {x["char"] for x in todo}:
+        mine = [f for y, f in files if y["char"] == char]
+        if refs and char in refs:
+            like.update(zip(mine, clip_check.same_speaker(refs[char], mine)))
     for x in todo:
-        scored = [(clip_check.said_ratio(x, h), f.name, h) for (y, f), h in zip(files, heard) if y is x]
+        scored = [(clip_check.said_ratio(x, h), like.get(f, 0.0), f.name, h) for (y, f), h in zip(files, heard) if y is x]
         if not scored:
             continue
-        score, name, h = max(scored)
+        said = [s for s in scored if s[0] >= clip_check.VOICE_MIN]
+        score, sim, name, h = max(said, key=lambda s: s[1]) if said else max(scored)
         pick[x["id"]] = name
-        print(f"{x['id']} : {name} ({score:.2f}) « {h} »", flush=True)
+        print(f"{x['id']} : {name} ({score:.2f}, voix {sim:.2f}) « {h} »", flush=True)
     (voix / "choix.json").write_text(json.dumps(pick, indent=1, ensure_ascii=False), encoding="utf-8")
     return pick
 
