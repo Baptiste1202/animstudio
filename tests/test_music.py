@@ -5,7 +5,7 @@ LINES = [{"char": "marine-lepen", "text": "Le sacrifice est le prix de la victoi
 
 
 def _song(*sections):
-    return Song(title="t", tags="metal", bpm=129, sections=list(sections))
+    return Song(title="t", tags="metal, female vocals", bpm=129, sections=list(sections))
 
 
 def test_a_song_sings_every_line_word_for_word_and_in_order():

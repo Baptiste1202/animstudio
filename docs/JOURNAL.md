@@ -761,6 +761,46 @@ La suite, plus tard : générer un long son des dialogues d'abord, puis couper l
 **Une voix moins « IA » pour La Cliente.** Trois voix de dames âgées décrites à Qwen (VoiceDesign) et trois
 vraies voix de Common Voice (CC0) attendent parmi les essais de la fiche, pour les prochains plans.
 
+### Pourquoi tant de reprises, et le mode musique (16 déc., soir)
+
+**Le bilan du « Candidat Miroir ».** 52 vidéos pour 26 plans, soit 26 reprises, environ trois heures de carte
+graphique. Par cause :
+
+| Cause | Reprises | Qui l'a vue | Réponse |
+|---|---|---|---|
+| Lèvres qui ne bougent pas assez | ~8 | surtout l'auteur | vérificateur à 0,30, images bouche entrouverte, son recalé sur l'image |
+| Voix de La Cliente refusée après coup | 7 | l'auteur | à faire : écouter une nouvelle voix avant les clips |
+| Gag du masque (transformation) | 7 | l'auteur et le vérificateur | règle du mode : une transformation = deux plans ; costume par plan |
+| « For sure » lu « force » | 1 (+ une main) | le vérificateur | prononciation, puis réécriture automatique |
+| Image (anachronisme, visage qui change) | ~4 | le vérificateur | le vérificateur fait son travail seul |
+
+Deux causes étaient cachées :
+- Le décalage du son au montage (jusqu'à 0,25 s en fin de film) faisait paraître désynchronisés les plans de
+  la fin. Le plan de la 35e seconde a été repris deux fois pour cela.
+- Un modèle de langage chargé sur le processeur au lieu de la carte rendait chaque appel d'agent très lent.
+
+**Ce qui rend le système plus autonome :**
+- Une réplique qu'aucune prise ne dit (Whisper entend « force ») reçoit une écriture phonétique proposée par
+  l'agent local. Elle est redite et gardée seulement si elle est mieux entendue. Avant, c'était « à refaire
+  à la main ».
+- Un plan enchaîné (il part de la dernière image du plan d'avant) qui se retrouve derrière le plan d'un autre
+  personnage, après une suppression, retrouve sa propre image. L'agent écrit son prompt. Dans « Le Marché de
+  Noël », Léna disait l'annonce de Louise.
+- Avant chaque appel d'agent, le modèle de langage resté sur le processeur est rechargé sur la carte. On le
+  repère avec nvidia-smi, car Ollama annonçait 1 à 2 Go pour un modèle de 20 Go.
+
+**Le mode musique.** L'idée de l'auteur : chanter l'épisode sur un morceau rock / métal, puis animer sur la
+musique. Les répliques ne seraient plus hachées, et un vrai rythme visuel deviendrait possible. Première
+brique :
+- **Les morceaux de référence** sont rangés dans la bibliothèque, à commencer par « La Puissance du Pouvoir »
+  d'Ultra Vomit. Une analyse donne le tempo (129 BPM), les sections et la part chantée (deux tiers). Seul le
+  style est repris : jamais les paroles, la mélodie ou la voix. L'enregistrement reste sur la tour.
+- **Le parolier (agent local)** transforme le scénario en chanson :
+  - chaque réplique est chantée mot pour mot et dans l'ordre (contrôlé mot à mot) ;
+  - le refrain reprend une réplique forte ;
+  - chaque passage instrumental montre un gag du scénario, jamais un plan vide.
+- **ACE-Step 1.5** compose et chante la chanson sur la tour, en une minute environ.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

@@ -84,10 +84,12 @@ Règles :
 - Durée totale : 55 à 75 secondes. Compte 2 mesures pour une ligne chantée, 4 mesures par section instrumentale.
 - picture des sections chantées : qui chante et ce qu'il fait, en une phrase.
 - tags : le style musical en anglais pour le compositeur (genre, instruments, voix, énergie), inspiré de la
-  référence ; précise la voix qui chante (par exemple powerful raspy female rock vocals) ; sans nom d'artiste."""
+  référence ; précise la voix qui chante, femme ou homme comme les personnages qui chantent (par exemple
+  powerful raspy female rock vocals) ; sans nom d'artiste."""
 
 
-def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict) -> str:
+def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict,
+                 looks: dict[str, str] | None = None) -> str:
     a = ref.get("analysis", {})
     parts = [f"Épisode : {title}", "",
              f"Morceau de référence : « {ref['title']} » ({ref['artist']}), {ref.get('bpm', a.get('bpm', 120))} BPM.",
@@ -95,6 +97,9 @@ def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict
              "Répliques du scénario, dans l'ordre (identifiant du personnage : texte) :"]
     parts += [f"- {x['char']} ({names.get(x['char'], x['char'])}) : {x['text']}" + (f"   [à l'image : {x['action']}]"
               if x.get("action") else "") for x in lines]
+    if looks:
+        parts += ["", "Qui chante (la voix doit leur ressembler) :"]
+        parts += [f"- {names.get(s, s)} : {looks[s]}" for s in dict.fromkeys(x["char"] for x in lines) if s in looks]
     parts += ["", f"Tempo de la chanson : {ref.get('bpm', 120)} BPM (garde-le)."]
     return "\n".join(parts)
 
@@ -122,6 +127,8 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
             problems.append(f"section inconnue : {s.kind}")
         if not s.lines and not s.picture.strip():
             problems.append(f"section instrumentale ({s.kind}) sans gag à l'image")
+    if not re.search(r"\b(female|male|woman|man|women|men)\b.*\bvocals?\b|\bvocals?\b.*\b(female|male)\b", song.tags.lower()):
+        problems.append("tags : précise la voix (female vocals ou male vocals, comme les personnages qui chantent)")
     length = seconds(song)
     if not 45 <= length <= 90:
         problems.append(f"durée de {length:.0f} s : vise 55 à 75 s (ajuste les mesures)")
@@ -129,17 +136,17 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
 
 
 def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: dict,
-               project_id: str | None = None) -> Song:
+               project_id: str | None = None, looks: dict[str, str] | None = None) -> Song:
     def check(song: Song) -> list[str]:
         song.bpm = int(ref.get("bpm", song.bpm) or song.bpm)
         return song_problems(song, lines)
 
     def mock() -> Song:
-        return Song(title=title, tags=ref["style_tags"], bpm=int(ref.get("bpm", 120)), sections=[
+        return Song(title=title, tags=ref["style_tags"] + ", female vocals", bpm=int(ref.get("bpm", 120)), sections=[
             SongSection(kind="intro", bars=2, picture="(simulation) le décor"),
             *[SongSection(kind="couplet", bars=2, lines=[SongLine(singer=x["char"], text=x["text"])],
                           picture=f"{x['char']} chante") for x in lines]])
-    return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref),
+    return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref, looks),
                           purpose="song", project_id=project_id, check=check, mock_answer=mock)
 
 

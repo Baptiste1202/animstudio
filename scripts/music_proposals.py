@@ -15,6 +15,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 from animstudio.context import build_context
@@ -42,13 +43,15 @@ def main() -> None:
     keys = {w: slug for slug, name in names.items() for w in [name, *name.split()]}
     lines = music.scenario_lines(sc["script"], keys)
     ref = music.reference(c.storage.root, ref_slug)
-    out = Path("output/musique") / re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+    plain = unicodedata.normalize("NFKD", title.lower()).encode("ascii", "ignore").decode()
+    out = Path("output/musique") / re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
     out.mkdir(parents=True, exist_ok=True)
     song_file = out / "chanson.json"
     if song_file.is_file():
         song = music.Song.model_validate_json(song_file.read_text())
     else:
-        song = music.write_song(c.llm, title, lines, names, ref)
+        looks = {s: c.library.get(s).description.split(".")[0][:160] for s in names}
+        song = music.write_song(c.llm, title, lines, names, ref, looks=looks)
         song_file.write_text(song.model_dump_json(indent=1), encoding="utf-8")
     lyrics = music.ace_lyrics(song, names)
     (out / "paroles.txt").write_text(lyrics + "\n", encoding="utf-8")
