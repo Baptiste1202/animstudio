@@ -233,7 +233,19 @@ def insert_scene(project_id: str, body: SceneInsert, c: AppContext = Depends(ctx
             c.repo.save_scene(sc)
     c.repo.save_scene(Scene(project_id=project_id, order=after + 1, summary="Nouvelle scène"))
     c.repo.renumber(project_id)
+    _files_follow(c, project_id, [sc.id for sc in scenes])
     return get_project(project_id, c)
+
+
+def _files_follow(c: AppContext, project_id: str, before: list[str]) -> None:
+    """The production's files (voices, line times, staging) follow the scenes' new numbers."""
+    from animstudio.api.production import _found
+    from animstudio.production import renumber
+    work = _found(c, project_id)
+    if work is None:
+        return
+    after = {sc.id: sc.order + 1 for sc in c.repo.list_scenes(project_id)}
+    renumber.follow(work, {i + 1: after.get(sid) for i, sid in enumerate(before)})
 
 
 PROMPT_FIELDS = ("image_prompt", "end_image_prompt", "animation_prompt")
@@ -303,5 +315,7 @@ def update_scene(project_id: str, scene_id: str, changes: dict, c: AppContext = 
 def delete_scene(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
     from animstudio.api.production import check_not_producing
     check_not_producing(c, project_id)
+    before = [sc.id for sc in c.repo.list_scenes(project_id)]
     c.repo.delete_scene(scene_id)        # 409 for the hook scene
+    _files_follow(c, project_id, before)
     return get_project(project_id, c)
