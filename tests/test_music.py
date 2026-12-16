@@ -99,3 +99,15 @@ def test_the_lyrics_follow_the_pseudo_script(tmp_path):
     (out / "chanson_source.json").write_text(json.dumps({"lines_key": song_run.lines_key(lines)}))
     assert not song_run.lyrics_stale(c, "p", lines)
     assert song_run.lyrics_stale(c, "p", [{**lines[0], "text": "On dirait plutôt que t'as le seum."}])
+
+
+def test_a_sung_section_gets_two_bars_per_line_and_a_long_song_is_fine():
+    # 16 Dec 2026: 7 lines in 7 bars, ACE-Step swallowed a third of them; dialogue before duration
+    from animstudio.pipeline.music import fit_bars
+    lines = [SongLine(singer="lena", text=f"Ligne numéro {i} du couplet") for i in range(7)]
+    song = _song(SongSection(kind="couplet", bars=7, lines=lines), *[
+        SongSection(kind="couplet", bars=2, lines=[SongLine(singer="lena", text="Encore une ligne")]) for _ in range(30)])
+    problems = song_problems(song, [])
+    assert song.sections[0].bars == 7          # the check does not change the song it reads
+    assert not any("durée" in p for p in problems)
+    assert fit_bars(song).sections[0].bars == 14 and seconds(song) > 90

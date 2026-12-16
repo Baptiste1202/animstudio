@@ -68,6 +68,17 @@ def references(storage_root: Path) -> list[dict]:
 FIRST_WORD_S = 3.0      # the first sung word within the first seconds: it holds the viewer (author, 16 Dec 2026)
 
 
+BARS_PER_LINE = 2       # a sung line of up to 12 syllables in 2 bars: in one bar ACE-Step swallows or merges lines
+
+
+def fit_bars(song: Song) -> Song:
+    """Each sung section given 2 bars per line at least, whatever the lyricist counted: the time ACE-Step is given
+    follows (16 Dec 2026: 24 lines in 35 bars, a third of them never sung, the chorus merged into nonsense)."""
+    for s in song.sections:
+        s.bars = max(s.bars, BARS_PER_LINE * len(s.lines))
+    return song
+
+
 def seconds(song: Song) -> float:
     return sum(s.bars for s in song.sections) * 4 * 60 / song.bpm
 
@@ -79,15 +90,19 @@ humour, refrain hymne repris en chœur), sans jamais reprendre ses paroles ni sa
 Règles :
 - Toutes les répliques du scénario sont chantées mot pour mot, dans l'ordre, par le personnage qui les dit. Tu peux
   couper une longue réplique en deux lignes chantées, jamais changer un mot, ni en ajouter, ni en enlever.
-- Le refrain reprend mot pour mot une ou deux répliques fortes du scénario (la plus drôle, la plus absurde) ; il
-  revient deux fois. Tu n'inventes aucune parole.
+- Le refrain est UNE seule réplique forte et courte du scénario (10 syllabes au plus, la plus drôle ou la plus
+  absurde), reprise mot pour mot, chantée une ou deux fois de suite ; il revient deux fois dans la chanson. Jamais deux
+  répliques différentes dans un refrain (le compositeur les fond en une phrase qui ne veut rien dire). Tu n'inventes
+  aucune parole.
 - Une ligne chantée fait au plus 12 syllabes ; une réplique plus longue se coupe en deux lignes.
 - Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Une section instrumentale (solo, break,
   outro sans voix) dure 2 à 4 mesures, une intro une mesure au plus ; chacune montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
   exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
 - La chanson commence par la voix : la première réplique est chantée dans les 2 à 3 premières secondes (pas
   d'intro, ou une intro d'une seule mesure). Le gag qu'aurait montré l'intro va dans un break plus loin.
-- Durée totale : 55 à 75 secondes. Compte 2 mesures pour une ligne chantée, 4 mesures par section instrumentale.
+- Durée : celle qu'il faut pour chanter toutes les répliques sans les presser. Une section chantée compte 2 mesures
+  par ligne chantée (bars = 2 × nombre de lignes), une section instrumentale 2 à 4 mesures. Ne raccourcis jamais une
+  section chantée pour tenir une durée : pressées, les lignes sont avalées ou fondues par le compositeur.
 - picture des sections chantées : qui chante et ce qu'il fait, en une phrase.
 - tags : le style musical en anglais pour le compositeur (genre, instruments, voix, énergie), inspiré de la
   référence ; précise la voix qui chante, femme ou homme comme les personnages qui chantent (par exemple
@@ -143,9 +158,9 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
     if lead * 4 * 60 / song.bpm > FIRST_WORD_S:
         problems.append(f"{lead} mesures avant la première réplique ({lead * 240 / song.bpm:.1f} s) : la voix arrive "
                         f"dans les {FIRST_WORD_S:g} premières secondes (une mesure d'intro au plus)")
-    length = seconds(song)
-    if not 45 <= length <= 90:
-        problems.append(f"durée de {length:.0f} s : vise 55 à 75 s (ajuste les mesures)")
+    length = seconds(fit_bars(song.model_copy(deep=True)))
+    if length < 20:
+        problems.append(f"durée de {length:.0f} s : chante toutes les répliques du scénario")
     return problems
 
 
@@ -153,6 +168,7 @@ def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: d
                project_id: str | None = None, looks: dict[str, str] | None = None) -> Song:
     def check(song: Song) -> list[str]:
         song.bpm = int(ref.get("bpm", song.bpm) or song.bpm)
+        fit_bars(song)
         return song_problems(song, lines)
 
     def mock() -> Song:
@@ -230,7 +246,7 @@ def ace_graph(tags: str, lyrics: str, bpm: int, seconds_: float, seed: int, pref
     return graph
 
 
-INTRO_SLACK_S = 12.0    # ACE-Step adds an intro of its own (8 to 18 s on 16 Dec 2026): extra time, cut afterwards
+INTRO_SLACK_S = 20.0    # ACE-Step adds an intro of its own (8 to 18 s on 16 Dec 2026): extra time, cut afterwards
 
 
 def start_cut(first_word_s: float | None, bpm: int) -> float:

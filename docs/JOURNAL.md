@@ -862,6 +862,53 @@ Deux limites restent :
 - **un léger grésillement** sur certaines versions : ce n'est pas de l'écrêtage, le pic reste sous 0 dB.
   C'est le modèle « turbo » en 8 étapes.
 
+### Choisir ses prises, retrouver un plan perdu, des paroles qui tiennent (16 déc., nuit)
+
+**L'auteur choisit les prises du film.** Chaque plan peut avoir plusieurs versions animées (v1, v2…). Le
+nouveau panneau « Montage » les montre côte à côte. Pour chaque plan, l'auteur garde celle qu'il préfère ou
+retire le plan du film. Un plan retiré ne coûte plus de calcul : la vérification et la fabrication le
+sautent. Le film est ensuite monté avec ces choix. Chaque version garde ses propres temps de parole, pour
+qu'une version plus ancienne soit coupée sur ses mots à elle.
+
+**Un clip vide ne revient plus.** Au montage du Marché de Noël, le plan 8 pointait vers un fichier de 0 octet :
+l'écriture du clip avait été interrompue à 13 h 39, et le vérificateur était revenu dessus. Désormais :
+- un clip vide n'est jamais enregistré comme version ;
+- le vérificateur ne revient jamais à une version vide ;
+- le montage nomme le plan fautif.
+
+L'auteur préférait justement cette version perdue. Elle n'était pas perdue pour de bon : ComfyUI garde chaque
+vidéo brute qu'il produit. Il a suffi de retrouver celle dont la première image est l'image de départ du plan.
+Elle portait un autre numéro, le plan ayant été renuméroté depuis. On a ensuite refait son ambiance sonore et
+remonté le film.
+
+**Les paroles suivent le pseudo-scénario.** L'auteur avait retouché des répliques, mais la chanson 4 a été
+composée sur les anciennes. Les paroles sont maintenant réécrites dès que les répliques du scénario ont changé
+depuis, et le panneau le signale.
+
+**Des paroles qu'on comprend.** La version 5 sonnait bien, mais ses paroles étaient ratées :
+- la première phrase n'était pas chantée ;
+- le refrain devenait « je suis prête à tout pour sauver taleum » ;
+- Whisper ne retrouvait que 67 % des lignes.
+
+La cause tenait dans un compte. Le parolier avait placé 24 lignes dans 35 mesures, soit 1,9 s pour chanter
+jusqu'à 12 syllabes. Il visait la durée demandée, 55 à 75 s. Pressé, le compositeur avale des lignes et fond
+les deux répliques du refrain, chantées par deux personnages, en une phrase qui ne veut rien dire. La version
+4, avec 18 lignes en 88 s, était comprise à 99 %. Quatre corrections :
+- chaque ligne chantée reçoit 2 mesures, imposées par le code plutôt que demandées au parolier ;
+- la limite de durée disparaît : comme pour les dialogues, on ne presse pas les répliques pour tenir un temps ;
+- le refrain est une seule réplique courte, reprise mot pour mot ;
+- ACE-Step reçoit 20 s pour son intro, qu'on coupe ensuite.
+
+Une composition ne prend qu'une quinzaine de secondes. Chaque version en essaie donc jusqu'à trois et garde
+celle que Whisper comprend le mieux, première ligne comprise. L'auteur n'écoute que des versions déjà
+vérifiées.
+
+**Une voix par personnage (en test).** ACE-Step chante tout d'une seule voix. Le banc d'essai
+`scripts/music_bench.py` sépare le chant de l'orchestre, puis retrouve où chaque réplique est chantée. Il
+convertit ensuite chaque passage avec la voix de son personnage (Seed-VC, YingMusic-SVC, Vevo2) et remixe.
+Premier essai, avec Seed-VC sur la version 4 : les voix changent bien de personnage. Mais une ligne de
+Marine peut encore partir avec la voix de Léna quand le compositeur l'a chantée au mauvais endroit.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

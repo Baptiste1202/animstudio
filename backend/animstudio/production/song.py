@@ -83,12 +83,16 @@ def lyrics_stale(c: AppContext, pid: str, lines: list[dict] | None = None) -> bo
     return not src.is_file() or json.loads(src.read_text()).get("lines_key") != lines_key(lines)
 
 
-def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict) -> dict:
+TRIES = 3           # compositions at most for one version: the one that sings the lyrics best is kept
+GOOD_SHARE = 0.9    # lyrics heard (with the first line) from which a composition is kept without another try
+
+
+def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict, heard: dict | None = None) -> dict:
     """Version k as the episode plays it, from its raw composition: the voice one bar after the start (the first
     line of the lyrics, found word by word: a shout in the band's intro is not it), the tail after the last line
     trimmed. Its json: the lyrics heard, where each line is sung (seconds of the cut version), the cut."""
     out = folder(c, pid)
-    heard = clip_check.transcribe_words([raw])[0]
+    heard = heard or clip_check.transcribe_words([raw])[0]
     first, last, placed = music.sung_span(song, heard["words"])
     a = music.start_cut(first, song.bpm)
     b = music.end_cut(last, song, audio_seconds(raw))
@@ -138,27 +142,50 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
         song_file.write_text(song.model_dump_json(indent=1), encoding="utf-8")
         (out / "chanson_source.json").write_text(json.dumps({"lines_key": lines_key(lines), "lines": lines},
                                                             ensure_ascii=False, indent=1), encoding="utf-8")
-    song = music.Song.model_validate_json(song_file.read_text())
+    song = music.fit_bars(music.Song.model_validate_json(song_file.read_text()))
     lyrics = music.ace_lyrics(song, {})
     (out / "paroles.txt").write_text(lyrics + "\n", encoding="utf-8")
     length = music.seconds(song)
     first = 1 + max((int(p.stem.split("_")[1]) for p in out.glob("proposition_*.json")), default=0)
     for k in range(first, first + n):
-        save_status(c, pid, step=f"composition {k - first + 1}/{n}")
-        with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · chanson, version {k}", pid):
-            free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
-            asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
-            t = time.time()
-            # extra time for the intro ACE-Step adds of its own, so the last lines are still sung
-            graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=k,
-                                    prefix=f"animstudio/musique/{pid}_{k}")
-            raw = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}_brut")
-        info = cut(c, pid, k, raw, song, {"n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm,
-                                   "lyrics": lyrics, "made_at": datetime.now().isoformat(timespec="seconds"),
-                                   "compute_s": round(time.time() - t)})
+        tries = []
+        for a in range(TRIES):
+            save_status(c, pid, step=f"composition {k - first + 1}/{n}" + (f", essai {a + 1}" if a else ""))
+            seed = k + 1000 * a
+            with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · chanson, version {k}", pid):
+                free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
+                asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
+                t = time.time()
+                # extra time for the intro ACE-Step adds of its own, so the last lines are still sung
+                graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=seed,
+                                        prefix=f"animstudio/musique/{pid}_{k}")
+                raw = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}_essai_{a + 1}_brut")
+                compute = round(time.time() - t)
+            heard = clip_check.transcribe_words([raw])[0]
+            share, missing = music.lyrics_heard(song, heard["text"])
+            tries.append({"raw": raw, "seed": seed, "heard": heard, "share": share, "compute_s": compute,
+                          "first_line": first_line(song) not in missing})
+            print(f"version {k}, essai {a + 1} : paroles comprises {share:.0%}"
+                  + ("" if tries[-1]["first_line"] else ", première ligne pas entendue"), flush=True)
+            if share >= GOOD_SHARE and tries[-1]["first_line"]:
+                break
+        best = max(tries, key=lambda x: (x["first_line"] and x["share"] >= GOOD_SHARE, x["share"]))
+        for x in tries:
+            if x is not best:
+                x["raw"].unlink(missing_ok=True)
+        raw = best["raw"].rename(out / f"proposition_{k}_brut{best['raw'].suffix}")
+        info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "reference": ref_slug, "tags": song.tags,
+                                          "bpm": song.bpm, "lyrics": lyrics,
+                                          "made_at": datetime.now().isoformat(timespec="seconds"),
+                                          "compute_s": sum(x["compute_s"] for x in tries),
+                                          "tries": [x["share"] for x in tries]}, best["heard"])
         print(f"version {k} : paroles comprises {info['heard_share']:.0%}, voix à {info['first_word_s']} s, "
-              f"{info['seconds']} s", flush=True)
+              f"{info['seconds']} s" + (f", meilleure de {len(tries)} compositions" if len(tries) > 1 else ""),
+              flush=True)
 
+
+def first_line(song: music.Song) -> str:
+    return next((l.text for s in song.sections for l in s.lines), "")
 
 def main() -> None:
     ap = argparse.ArgumentParser()
