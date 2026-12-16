@@ -1,0 +1,91 @@
+"""Music mode in the app: the song references, and each project's song (lyrics, versions, the one chosen)."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel
+
+from animstudio.api.deps import ctx
+from animstudio.context import AppContext
+from animstudio.core.catalog import CatalogError
+from animstudio.pipeline import music
+from animstudio.production import song
+from animstudio.production.voices import _alive
+
+router = APIRouter(tags=["music"])
+
+
+@router.get("/api/music/references")
+def references(c: AppContext = Depends(ctx)):
+    return [{k: r.get(k) for k in ("slug", "title", "artist", "bpm", "style_tags", "usage")}
+            for r in music.references(c.storage.root)]
+
+
+def _status(c: AppContext, pid: str) -> dict:
+    path = song.folder(c, pid) / "statut.json"
+    status = json.loads(path.read_text()) if path.is_file() else {}
+    if status.get("state") == "running" and not _alive(int(status.get("pid") or 0)):
+        status["state"], status["error"] = "failed", status.get("error") or "le calcul s'est arrêté"
+    return status
+
+
+@router.get("/api/projects/{project_id}/music")
+def project_music(project_id: str, c: AppContext = Depends(ctx)):
+    project = c.repo.get_project(project_id, with_scenes=False)
+    f = song.folder(c, project_id) / "chanson.json"
+    return {"reference": project.music_reference, "chosen": project.music_chosen,
+            "song": json.loads(f.read_text()) if f.is_file() else None,
+            "lyrics": (f.parent / "paroles.txt").read_text() if (f.parent / "paroles.txt").is_file() else "",
+            "proposals": song.proposals(c, project_id), "status": _status(c, project_id)}
+
+
+class Compose(BaseModel):
+    reference: str
+    n: int = 3
+    rewrite: bool = False          # the lyricist writes the song again (else the versions use the same lyrics)
+
+
+@router.post("/api/projects/{project_id}/music")
+def compose(project_id: str, body: Compose, c: AppContext = Depends(ctx)):
+    if c.cfg.mock:
+        raise CatalogError("mode simulation : la musique utilise les vrais modèles de la tour, désactive-le")
+    if not (c.storage.root / music.SONGS / body.reference / "musique.json").is_file():
+        raise CatalogError(f"morceau de référence inconnu : {body.reference}")
+    if not 1 <= body.n <= 6:
+        raise CatalogError("de 1 à 6 versions à la fois")
+    if _status(c, project_id).get("state") == "running":
+        raise CatalogError("une chanson est déjà en cours pour ce projet")
+    project = c.repo.get_project(project_id, with_scenes=False)
+    if project.music_reference != body.reference:
+        project.music_reference = body.reference
+        c.repo.save_project(project)
+    out = song.folder(c, project_id)
+    out.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "animstudio.production.song", project_id, "--reference", body.reference,
+           "--n", str(body.n)] + (["--rewrite"] if body.rewrite else [])
+    with open(out / "musique.log", "a", encoding="utf-8") as log:
+        log.write(f"\n### {' '.join(cmd[1:])}\n")
+        log.flush()
+        p = subprocess.Popen(cmd, cwd=c.cfg.root, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+    song.save_status(c, project_id, state="running", pid=p.pid, error="")
+    return project_music(project_id, c)
+
+
+class Choose(BaseModel):
+    name: str                      # a version's file name, "" to choose none
+
+
+@router.put("/api/projects/{project_id}/music/chosen")
+def choose(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
+    if body.name and body.name not in {p["name"] for p in song.proposals(c, project_id)}:
+        raise CatalogError("version inconnue")
+    project = c.repo.get_project(project_id, with_scenes=False)
+    project.music_chosen = body.name
+    c.repo.save_project(project)
+    return project_music(project_id, c)

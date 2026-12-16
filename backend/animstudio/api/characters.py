@@ -450,13 +450,23 @@ def _adopt(c: AppContext, slug: str, stem: str):
     char = c.library.get(slug)
     sample = VoiceSample(audio=key, text=adopt["text"], source=adopt.get("source", info.get("label", "")))
     others = [s for s in char.voice.samples if s.emotions]
-    voice = char.voice.model_copy(update={"samples": [sample, *others]})
+    voice = char.voice.model_copy(update={"samples": [sample, *others], "heard": key})   # chosen by ear
     for t in _tries(c, slug):                          # the app shows which candidate is the voice now
         if t.get("adopt"):
             stem_t = PurePosixPath(t["audio"]).stem
             t["kept"] = stem_t == stem
             (_tries_dir(c, slug) / f"{stem_t}.json").write_text(json.dumps(t, ensure_ascii=False), "utf-8")
     return c.library.update(slug, {"voice": voice.model_dump()})
+
+
+@router.post("/{slug}/voice-heard")
+def voice_heard(slug: str, c: AppContext = Depends(ctx)):
+    """The author listened to the character's default voice and keeps it: productions may make clips with it."""
+    char = c.library.get(slug)
+    default = voice_sample(char.voice, None)
+    if default is None:
+        raise CatalogError("ce personnage n'a pas encore de voix")
+    return _out(c, c.library.update(slug, {"voice": {**char.voice.model_dump(), "heard": default.audio}}))
 
 
 @router.post("/{slug}/voice-tries/{stem}/adopt")

@@ -28,6 +28,8 @@ export default function VoiceSamples({ character: c }: { character: Character })
   const drop = useMutation({ mutationFn: (audio: string) => api.removeVoiceTry(c.slug, stemOf(audio)),
                              onSuccess: (r) => qc.setQueryData(["voice-tries", c.slug], r) });
   const samples = c.voice.samples ?? [];
+  const heard = useMutation({ mutationFn: () => api.voiceHeard(c.slug), onSuccess: done });
+  const byDefault = samples.find((s) => !s.emotions.length) ?? samples[0];
   // trying the voice: a sentence said with the clone, the last tries kept to listen again
   const tries = useQuery({ queryKey: ["voice-tries", c.slug], queryFn: () => api.voiceTries(c.slug) });
   const candidates = (tries.data ?? []).filter((t) => t.adopt || t.label);
@@ -44,6 +46,13 @@ export default function VoiceSamples({ character: c }: { character: Character })
         une seule voix, sans musique, avec leurs mots exacts). Un extrait par ton si besoin ; celui sans émotion sert
         par défaut.</span>
       {samples.length === 0 && <p className="error">Aucune voix : ce personnage ne peut pas parler dans un épisode.</p>}
+      {byDefault && byDefault.audio !== c.voice.heard && (
+        <div className="notice row">
+          <span>Voix pas encore écoutée : une fabrication s'arrête avant les clips tant que tu ne l'as pas gardée (une
+            voix refusée après coup oblige à refaire tous ses plans).</span>
+          <button disabled={heard.isPending} onClick={() => heard.mutate()}>Voix écoutée, je la garde</button>
+        </div>
+      )}
       {samples.map((s, i) => (
         <div key={s.audio} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
           <audio controls src={`/media/${s.audio}`} style={{ height: 32 }} />

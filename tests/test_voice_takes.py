@@ -59,3 +59,14 @@ def test_a_line_no_take_says_gets_a_spelling_to_read_it_with(tmp_path):
             assert "For sure" in user and "force" in user
             return output_model(lines=[{"id": "s11_0", "say": "Fore shour !"}, {"id": "s99_0", "say": "x"}])
     assert voices.respell(LLM(), bad) == {"s11_0": "Fore shour !"}
+
+
+def test_a_voice_the_author_has_not_heard_stops_before_the_clips():
+    from types import SimpleNamespace
+    from animstudio.core.schemas import Character, Voice, VoiceSample
+    from animstudio.production import voices
+    heard = Character(slug="lena", name="Léna", voice=Voice(samples=[VoiceSample(audio="a.wav", text="x")], heard="a.wav"))
+    new = Character(slug="cliente", name="La Cliente", voice=Voice(samples=[VoiceSample(audio="b.wav", text="x")], heard="old.wav"))
+    c = SimpleNamespace(library=SimpleNamespace(get={"lena": heard, "cliente": new}.get))
+    lines = [{"char": "lena"}, {"char": "cliente"}, {"char": "cliente"}]
+    assert voices.unheard(c, lines) == ["La Cliente"]

@@ -78,6 +78,10 @@ class Voice(BaseModel):
     reference_note: str = ""       # where the reference comes from ("Episode 2, scène 3")
     notes: str = ""
     samples: list[VoiceSample] = Field(default_factory=list)   # the episode voices are cloned from these
+    # Storage key of the default sample the author listened to and kept: a production stops before the clips
+    # while a speaking character's default sample is another one (La Cliente's voice, refused once 7 clips
+    # were made with it, 16 Dec 2026)
+    heard: str = ""
 
 
 def is_hero(c: "Character") -> bool:
@@ -375,6 +379,10 @@ class Project(BaseModel):
     title: str
     episode: int | None = None      # number in the series (projects list: "Épisode 6 · Le Bug de Gaspard")
     mode: str = "dessin_anime"
+    # Music mode: the reference song (storage/library/musiques/<slug>) and the version of the episode's song
+    # chosen by the author (a file of projects/<id>/musique/); empty: an episode with spoken lines
+    music_reference: str = ""
+    music_chosen: str = ""
     style: str = "illustratif_2d"
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
     target_duration_s: int = 60

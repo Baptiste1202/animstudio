@@ -1,4 +1,6 @@
 import type {
+  MusicReference,
+  ProjectMusic,
   Character,
   CostsResponse,
   Direction,
@@ -73,6 +75,11 @@ export interface GpuStatus {
 
 export const api = {
   gpuStatus: () => request<GpuStatus>("GET", "/api/gpu"),
+  musicReferences: () => request<MusicReference[]>("GET", "/api/music/references"),
+  projectMusic: (pid: string) => request<ProjectMusic>("GET", `/api/projects/${pid}/music`),
+  composeMusic: (pid: string, reference: string, n: number, rewrite: boolean) =>
+    request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite }),
+  chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
   gpuStop: () => request<GpuStatus>("POST", "/api/gpu/stop"),
   settings: () => request<Settings>("GET", "/api/settings"),
@@ -203,6 +210,7 @@ export const api = {
     request<Character>("DELETE", `/api/characters/${slug}/voice-samples/${index}`),
   designVoice: (slug: string, instruct: string, text: string) =>
     request<VoiceTry[]>("POST", `/api/characters/${slug}/voice-design`, { instruct, text }),
+  voiceHeard: (slug: string) => request<Character>("POST", `/api/characters/${slug}/voice-heard`),
   adoptVoice: (slug: string, stem: string) =>
     request<Character>("POST", `/api/characters/${slug}/voice-tries/${stem}/adopt`),
   removeVoiceTry: (slug: string, stem: string) =>

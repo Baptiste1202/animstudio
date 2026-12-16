@@ -13,6 +13,7 @@ export interface Voice {
   reference_note: string;
   notes: string;
   samples?: VoiceSample[];
+  heard?: string;
 }
 
 export interface VoiceSample {
@@ -199,6 +200,8 @@ export interface Project {
   slug: string;
   title: string;
   episode: number | null;
+  music_reference?: string;
+  music_chosen?: string;
   script_history?: { text: string; at: string; note: string }[];
   mode: string;
   style: string;
@@ -478,3 +481,15 @@ export interface GpuJob {
 }
 
 export interface LibraryStyle { style: string; with_images: Record<string, number>; characters: number }
+
+// Music mode (api/music.py)
+export interface MusicReference { slug: string; title: string; artist: string; bpm: number; style_tags: string; usage: string }
+export interface SongLine { singer: string; text: string }
+export interface SongSection { kind: string; bars: number; lines: SongLine[]; picture: string }
+export interface Song { title: string; tags: string; bpm: number; sections: SongSection[]; remarks: string[] }
+export interface SongVersion { n: number; name: string; key: string; seed: number; seconds: number; tags: string;
+  lyrics: string; made_at: string; reference: string }
+export interface ProjectMusic {
+  reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[];
+  status: { state?: string; step?: string; error?: string };
+}

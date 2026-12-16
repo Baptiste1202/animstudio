@@ -166,6 +166,10 @@ async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], ret
                         voices.forget_picks(work, [x["id"] for x in lines if x["scene"] in only])
                     voices.pick_takes(work, lines, voices.default_recordings(c, lines))
                     await say_better(c, pid, work, voices.unsaid(work, lines))
+                new = voices.unheard(c, lines)
+                if new and "clips" in steps:
+                    raise RuntimeError(f"voix à écouter avant les clips : {', '.join(new)}. Page Personnages, "
+                                       "voix : « Voix écoutée » ou « Garder cette voix », puis relance la fabrication.")
             elif step == "clips":
                 await episode.clips(c, pid, work, only, RES, SEED, FULL)
             elif step == "verifier":

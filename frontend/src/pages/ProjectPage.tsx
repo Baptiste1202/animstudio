@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import MusicPanel from "../components/MusicPanel";
 import ProjectGallery from "../components/ProjectGallery";
 import { episodeName } from "../types";
 import type { ModeDefinition, Project, Style } from "../types";
@@ -77,6 +78,7 @@ export default function ProjectPage() {
       {current === 5 && <StepScenes project={p} sceneId={params.get("scene")} onSelect={openScene} />}
       {current === 7 && <StepExport project={p} />}
       {current === 7 && <ProjectGallery projectId={p.id} />}
+      {current === 1 && <MusicPanel project={p} />}
       {current === 1 && <DangerZone project={p} />}
     </div>
   );

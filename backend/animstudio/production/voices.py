@@ -130,6 +130,17 @@ def default_recordings(c, lines: list[dict]) -> dict[str, Path]:
     return out
 
 
+def unheard(c, lines: list[dict]) -> list[str]:
+    """Names of the speaking characters whose default voice the author has not listened to and kept."""
+    out = []
+    for slug in dict.fromkeys(x["char"] for x in lines):
+        char = c.library.get(slug)
+        default = voice_sample(char.voice, None)
+        if default is not None and default.audio != char.voice.heard:
+            out.append(char.name)
+    return out
+
+
 def pick_takes(work: Path, lines: list[dict], refs: dict[str, Path] | None = None) -> dict[str, str]:
     """For each line without a chosen take: among the takes Whisper hears saying it, the one that sounds most like
     the character (refs: slug -> its default recording); the one heard best when none says it."""
