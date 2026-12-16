@@ -59,6 +59,12 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
     lines.append(f"Ce qui se passe : {scene.summary}")
     if after:
         lines.append(f"Scène d'après : {after}")
+    first = scenes[0] if scenes else None
+    if ctx.project.settings.loop and nxt is None and first is not None and first is not scene:
+        lines.append("C'est la dernière scène et l'épisode tourne en boucle : le plan finit exactement sur l'image de "
+                     f"départ de la scène 1 ({first.image_prompt.strip() or 'son image'}), donnée au modèle vidéo comme "
+                     "image de fin. L'image de départ de cette scène en est proche (même lieu, même axe, même "
+                     "personnage), l'animation y ramène (même place, même attitude) ; laisse end_image_prompt vide.")
     if nxt and nxt.use_last_image:
         arriving = [names.get(x, x) for x in nxt.characters if x not in scene.characters]
         lines.append("La scène d'après démarre sur la dernière image de celle-ci (plan enchaîné)"

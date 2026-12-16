@@ -31,3 +31,16 @@ def test_every_agent_reads_the_bible(root, cfg):
     ctx.series = load_series(root)
     brief = story.brief(ctx)
     assert all(w in brief for w in ("Univers témoin", "Satire témoin", "Langue témoin", "Ouverture témoin", "Fin témoin"))
+
+
+def test_saving_keeps_the_hand_written_file(root, tmp_path):
+    # the app's save writes the file as it is written by hand: comments, the universe as a block, one rule per line
+    text = (root / "serie.yaml").read_text(encoding="utf-8")
+    tmp_path = tmp_path / "copie"
+    tmp_path.mkdir()
+    save_series(tmp_path, load_series(root))
+    assert (tmp_path / "serie.yaml").read_text(encoding="utf-8") == text
+    odd = Series(name="Nom : avec # dièse", universe="Ligne « une » : x\n\nLigne 2 'quote'  ",
+                 satire=['Des "guillemets" et une # dans une règle'], ending=["- tiret: deux points"])
+    saved = save_series(tmp_path, odd)
+    assert load_series(tmp_path) == saved and saved.universe == "Ligne « une » : x\n\nLigne 2 'quote'\n"

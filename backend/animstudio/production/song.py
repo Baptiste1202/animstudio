@@ -21,7 +21,7 @@ from pathlib import Path
 from animstudio.context import AppContext, build_context
 from animstudio.core import gpu_queue
 from animstudio.core.config import load_config
-from animstudio.pipeline import music
+from animstudio.pipeline import clip_check, music
 from animstudio.production import voices
 from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 
@@ -85,7 +85,10 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
             t = time.time()
             graph = music.ace_graph(song.tags, lyrics, song.bpm, length, seed=k, prefix=f"animstudio/musique/{pid}_{k}")
             dst = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}")
+        heard = clip_check.transcribe([dst])[0]
+        share, missing = music.lyrics_heard(song, heard)
         (out / f"proposition_{k}.json").write_text(json.dumps({
+            "heard_share": share, "missing": missing, "heard": heard,
             "n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm, "seconds": round(length, 1),
             "lyrics": lyrics, "made_at": datetime.now().isoformat(timespec="seconds"),
             "compute_s": round(time.time() - t)}, ensure_ascii=False, indent=1), encoding="utf-8")

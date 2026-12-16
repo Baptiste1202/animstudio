@@ -305,6 +305,13 @@ class AnalysisOut(BaseModel):
     questions: list[QuestionOut]
 
 
+# TikTok replays a short film: an ending that concludes lets the viewer go, one that leads back to the start keeps
+# them for another round (16 Dec 2026: episode 1, which looped, held its audience better)
+LOOP_RULE = ("- L'épisode tourne en boucle : la dernière scène revient sur le personnage de la scène 1, au même "
+             "endroit et dans le même cadre, et sa dernière réplique relance la première (la réplique d'ouverture "
+             "lui répond ou la continue). Pas de conclusion, de morale ni d'au revoir : le gag arrive juste avant.")
+
+
 ANALYZE_TASK = f"""## Ta tâche : analyse (étape 1)
 1. Résume en une ou deux phrases le film que tu en tirerais (logline).
 2. Liste les personnages nommés ou clairement présents dans le pseudo-scénario. Si l'un d'eux
@@ -648,7 +655,7 @@ def breakdown_task(ctx: StoryContext) -> str:
   Un échange devient une suite de plans (champ / contrechamp). Chaque personnage parle la langue indiquée au casting.
 {"- Aucun dialogue dans ce film (narration visuelle)." if ctx.no_dialogue else ""}
 {SOUND_RULE if ctx.project.settings.sfx else "- Pas de son d'ambiance : laisse sfx et ambience vides."}
-- Termine sur une chute. Donne aussi la légende TikTok et les hashtags."""
+{LOOP_RULE if ctx.project.settings.loop else "- Termine sur une chute."} Donne aussi la légende TikTok et les hashtags."""
 
 
 # A wide framing makes the faces tiny on a phone (and the image model and LTX then deform them): never on a line.

@@ -41,3 +41,15 @@ def test_the_lines_of_a_news_scenario_are_read_with_their_speaker():
     lines = scenario_lines(script, {"Marine": "marine-lepen", "Léna": "lena"})
     assert [(x["char"], x["text"]) for x in lines] == [(x["char"], x["text"]) for x in LINES]
     assert lines[0]["action"] == "Un boulet s'écrase."
+
+
+def test_a_version_is_scored_on_the_lines_whisper_hears():
+    from animstudio.pipeline.music import lyrics_heard
+    song = _song(SongSection(kind="couplet", bars=8, lines=[
+        SongLine(singer="marine-lepen", text="Le système croit m'enchaîner,"),
+        SongLine(singer="marine-lepen", text="mais ce n'est qu'un détail administratif."),
+        SongLine(singer="lena", text="Ouais, combat contre la gravité, surtout.")]))
+    heard = "Le système promenchené Mais ce n'est qu'un détail administratif C'est un boulet aux pieds"
+    share, missing = lyrics_heard(song, heard)
+    assert missing == ["Le système croit m'enchaîner,", "Ouais, combat contre la gravité, surtout."]
+    assert 0.3 < share < 0.6

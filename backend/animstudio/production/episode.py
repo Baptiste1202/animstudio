@@ -188,6 +188,14 @@ def mix_audio(voice: Path, sfx: Path, out: Path, spoken: bool = True) -> None:
            "-map", "[m]", "-ar", "48000", str(out))
 
 
+def loop_end(project, scene) -> str | None:
+    """The last frame of the episode's last shot when the episode loops: the first shot's start image."""
+    scenes = sorted(project.scenes, key=lambda s: s.order)
+    if not project.settings.loop or not scenes or scene.order != scenes[-1].order or scene.order == scenes[0].order:
+        return None
+    return scenes[0].image_path or None
+
+
 async def clip(c, client, project, scene, work: Path, res: str, seed: int, full: bool, sync: bool = True) -> None:
     order = scene.order + 1
     loras = video_loras(c, project, scene)
@@ -214,6 +222,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
                                          s.get("tail", TAIL))
         image = c.storage.path(s.get("image") or scene.image_path)
         end_key = s.get("end_image") or (scene.end_image_path if len(shots) == 1 else None)
+        if end_key is None and i == len(shots) - 1:
+            end_key = loop_end(project, scene)
         raw, padded, clip_s = await shot(c, client, image, s["prompt"], voice, total, res, seed, full,
                                          f"scene_{order:02d}{name}", work, c.storage.path(end_key) if end_key else None,
                                          loras)
@@ -522,6 +532,7 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
         c.repo.save_project(bare)
     speed = speed or float(load_mode(c.root, project.mode).video.get("speed", 1.0) or 1.0)
     parts, events, cards, t = [], [], [], 0.0
+    shown = [s.order for s in project.scenes if s.video_path]
     for s in project.scenes:
         if not s.video_path:
             print("absente :", s.order + 1)
@@ -530,6 +541,9 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
         info = json.loads((work / "tmp" / f"scene_{s.order + 1:02d}.json").read_text())
         a, b = cut_window(info, seconds(src), tight and not s.whole_in_edit)
+        if project.settings.loop:           # a looping film starts on its first image and ends on it
+            a = 0.0 if s.order == shown[0] else a
+            b = seconds(src) if s.order == shown[-1] else b
         mute, heard = "", None              # the noise a take makes before its first word, silenced
         for x in info["lines"]:
             take = work / "tmp" / f"{x['id']}.wav"

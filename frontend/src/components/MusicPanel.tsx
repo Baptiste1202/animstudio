@@ -71,6 +71,10 @@ export default function MusicPanel({ project }: { project: Project }) {
               <span style={{ minWidth: 90 }}>Version {v.n}</span>
               <audio controls preload="none" src={`/media/${v.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(v.seconds)} s</span>
+              {v.heard_share != null && (
+                <span className={`badge ${v.heard_share >= 0.85 ? "badge-ok" : ""}`}
+                      title={v.missing?.length ? "Lignes mal comprises par Whisper :\n" + v.missing.join("\n") : "Toutes les lignes sont comprises"}>
+                  paroles comprises {Math.round(v.heard_share * 100)} %{v.missing?.length ? ` · ${v.missing.length} ligne(s) à revoir` : ""}</span>)}
               {m!.chosen === v.name
                 ? <><span className="badge badge-ok">✓ chanson de l'épisode</span>
                     <button className="link" onClick={() => choose.mutate("")}>retirer</button></>

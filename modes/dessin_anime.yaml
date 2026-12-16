@@ -14,6 +14,7 @@ defaults:
   subtitles: true
   ai_label: true
   sfx: true
+  loop: true                     # the episode loops: its last image is its first (TikTok replays it)
   target_duration_s: 60
   language: fr
 
@@ -71,8 +72,8 @@ rhythms:
     music_bpm: [120, 150]
 
 # Règle n°1 : l'accroche (0–4 s), vive quel que soit le rythme.
-# Règles de cinéma valables pour tout dessin animé. Celles de la série (ouverture sur un politique, dernier mot à
-# Léna, langue d'aujourd'hui, satire) sont dans serie.yaml, page « Série » de l'application.
+# Règles de cinéma valables pour tout dessin animé. Celles de la série (ouverture sur un politique, fin en boucle
+# sur lui, langue d'aujourd'hui, satire) sont dans serie.yaml, page « Série » de l'application.
 hook:
   duration_s: [3, 4]
   variants: 3
@@ -86,7 +87,7 @@ hook:
 
 ending:
   rules:
-    - "Terminer sur une chute, un gag ou un retournement."
+    - "Le film tourne en boucle : la dernière image reprend la première (même personnage, même cadre, même attitude) et la dernière réplique relance la première. Le gag ou le retournement arrive juste avant ; jamais de conclusion."
     - "Pas de fondu au noir interminable."
 
 dialogue:
@@ -137,7 +138,8 @@ system_prompt: |
   Principes :
   - Les 3 à 4 premières secondes décident si le spectateur reste : la scène d'ouverture est une
     accroche dédiée, vive, avec du mouvement dès la première seconde.
-  - Le film se termine sur une chute, un gag ou un retournement.
+  - Le film tourne en boucle : la dernière scène ramène à l'image et au personnage de la première, sa dernière
+    réplique relance la première ; le gag arrive juste avant, jamais une conclusion.
   - Tu respectes le rythme demandé (durée des scènes, caméra, mouvements, dialogues, transitions).
   - Tu respectes le ton et le public demandés.
   - Les personnages restent cohérents d'une scène à l'autre (apparence, tenue, couleurs, voix).

@@ -801,6 +801,39 @@ brique :
   - chaque passage instrumental montre un gag du scénario, jamais un plan vide.
 - **ACE-Step 1.5** compose et chante la chanson sur la tour, en une minute environ.
 
+### Écouter avant de tourner, choisir sa chanson, finir en boucle (16 déc., nuit)
+
+**Une voix s'écoute avant les clips.** Les 7 reprises de La Cliente venaient d'une voix refusée une fois les
+vidéos faites. Désormais, une production s'arrête avant les clips tant qu'un personnage qui parle a une voix
+que personne n'a écoutée. Sur la page Personnages, l'auteur l'écoute puis clique « Voix écoutée » ou « Garder
+cette voix ». Une minute d'écoute évite une heure de vidéos.
+
+**La chanson se choisit dans l'application.** Le panneau « Musique » du projet fait tout :
+- l'auteur choisit le morceau de référence ;
+- le parolier écrit la chanson ;
+- ACE-Step en compose plusieurs versions, dans un processus à part qui attend son tour sur la carte ;
+- l'auteur écoute et garde la sienne.
+
+Chaque version reçoit une note « paroles comprises » : Whisper la réécoute et compte les répliques qu'il
+retrouve. Une version où le chanteur bredouille se repère sans tout écouter.
+
+**Nouvelle règle d'écriture : l'épisode tourne en boucle.** L'auteur a remarqué que la conclusion de fin fait
+partir le public. Quand on conclut, le spectateur sait que c'est fini. L'épisode 1, qui revenait sur sa
+première scène, gardait mieux son audience. Sur TikTok, une vidéo qui recommence sans coupure se regarde deux
+fois. La règle de la série devient :
+- la fin ne conclut pas, elle relance le début ;
+- la dernière scène revient sur le politique de l'ouverture, au même endroit, dans le même cadre ;
+- la dernière réplique appelle la première, et la réplique d'ouverture lui répond ;
+- Léna place sa pique avant, sans morale, sans selfie d'au revoir.
+
+Elle est aussi technique. Le dernier plan reçoit comme image de fin l'image de départ du premier plan : le
+modèle vidéo y atterrit. Au montage, le premier plan garde sa première image et le dernier sa dernière. Les
+nouveaux épisodes bouclent par défaut, avec une case à cocher dans les réglages du projet. Les anciens
+épisodes ne changent pas.
+
+Au passage, l'enregistrement de la bible de la série depuis l'application effaçait les commentaires du
+fichier et en cassait la mise en page. Elle l'écrit maintenant comme on l'écrit à la main.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

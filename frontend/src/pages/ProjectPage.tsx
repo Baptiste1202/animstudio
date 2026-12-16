@@ -243,6 +243,9 @@ function SettingsCard({ project, mode, styles, onChange, setSetting }: {
           onChange={(e) => setSetting("subtitles", e.target.checked)} />Sous-titres</label>
         <label className="check"><input type="checkbox" checked={s.sfx}
           onChange={(e) => setSetting("sfx", e.target.checked)} />Bruitages</label>
+        <label className="check" title="La dernière scène revient sur le personnage de la première et son dernier plan finit sur l'image de départ de la scène 1 : le film repart sans coupure sur TikTok.">
+          <input type="checkbox" checked={s.loop}
+          onChange={(e) => setSetting("loop", e.target.checked)} />Épisode en boucle (dernière image = première)</label>
         <label className="check"><input type="checkbox" checked={s.ai_label}
           onChange={(e) => setSetting("ai_label", e.target.checked)} />Rappel : cocher « Contenu généré par IA » sur TikTok</label>
       </div>

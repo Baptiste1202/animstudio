@@ -326,7 +326,8 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         + (f"\nPersonnalités réelles (l'une d'elles ouvre l'épisode) : {', '.join(real)}" if (real := real_people(idea, chars)[0]) else "")
         + (f"\nPersonnages inventés (jamais en ouverture) : {', '.join(fake)}" if (fake := real_people(idea, chars)[1]) else ""),
         f"## Ta tâche\nÉcris le pseudo-scénario de cet épisode de {duration_s} secondes (format vertical 9:16). "
-        "Une ouverture et une fin qui suivent les règles ci-dessus, entre les deux une montée du gag et une chute nette. "
+        "Une ouverture et une fin qui suivent les règles ci-dessus (l'épisode tourne en boucle : la fin ramène au début), "
+        "entre les deux une montée du gag. "
         f"Au plus {words} mots de répliques au total (on parle à environ 2,5 mots par seconde), des répliques courtes. "
         "Peu de lieux (un ou deux), peu de personnages (deux à cinq). Chaque personnage nommé dans le scénario est "
         "soit dans cast, soit dans new_characters. cast ne contient que des identifiants de la liste des personnages "

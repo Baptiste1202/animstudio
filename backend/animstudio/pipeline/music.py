@@ -15,6 +15,7 @@ the images and the animations follow the music, its sung lines and its instrumen
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -148,6 +149,29 @@ def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: d
                           picture=f"{x['char']} chante") for x in lines]])
     return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref, looks),
                           purpose="song", project_id=project_id, check=check, mock_answer=mock)
+
+
+def line_heard(line: str, heard_words: list[str]) -> float:
+    """Share of a sung line's words heard in order somewhere in the song's transcription."""
+    want = _words(line)
+    if not want:
+        return 1.0
+    span = len(want) + 3
+    best = 0
+    for i in range(max(1, len(heard_words) - len(want) + 1)):
+        blocks = difflib.SequenceMatcher(None, want, heard_words[i:i + span]).get_matching_blocks()
+        best = max(best, sum(b.size for b in blocks))
+    return best / len(want)
+
+
+def lyrics_heard(song: Song, heard: str) -> tuple[float, list[str]]:
+    """How faithfully a composed version sings the lyrics (Whisper's transcription of it): the share of the
+    sung lines heard, and the ones missing or garbled (under 0.6 of their words)."""
+    words = _words(heard)
+    lines = list(dict.fromkeys(l.text for s in song.sections for l in s.lines))
+    scores = {t: line_heard(t, words) for t in lines}
+    return (round(sum(scores.values()) / len(scores), 2) if scores else 0.0,
+            [t for t, v in scores.items() if v < 0.6])
 
 
 def ace_lyrics(song: Song, names: dict[str, str]) -> str:

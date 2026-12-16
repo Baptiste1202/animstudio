@@ -6,6 +6,7 @@ The film grammar that holds for any cartoon (framing, shot length, camera) stays
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import yaml
@@ -38,12 +39,36 @@ HEADER = """# La bible de la série : les règles d'écriture que lisent tous le
 """
 
 
+# the section comments of the hand-written file, kept when the app saves it
+SECTIONS = {"satire": "Ce dont on se moque, et ce qu'on ne fait jamais", "language": "Comment on parle",
+            "opening": "Les 3 premières secondes", "ending": "La fin"}
+
+
+def _quoted(text: str) -> str:
+    return json.dumps(text, ensure_ascii=False)        # a JSON string is a valid YAML double-quoted scalar
+
+
+def dump(series: Series) -> str:
+    """The file as one would write it by hand: the universe as a block (its line breaks kept), one quoted rule per
+    line, each section under its comment. yaml.safe_dump would drop the comments and fold the universe."""
+    try:
+        plain = yaml.safe_load(f"name: {series.name}") == {"name": series.name}
+    except yaml.YAMLError:
+        plain = False
+    out = [f"name: {series.name if plain else _quoted(series.name)}", "", "universe: |"]
+    out += [f"  {line}".rstrip() for line in series.universe.rstrip("\n").split("\n")]
+    for key, title in SECTIONS.items():
+        items = getattr(series, key)
+        out += ["", f"# {title}", f"{key}:" if items else f"{key}: []"] + [f"  - {_quoted(r)}" for r in items]
+    return HEADER + "\n".join(out) + "\n"
+
+
 def save_series(root: Path, series: Series) -> Series:
-    clean = Series(name=series.name.strip(), universe=series.universe.strip() + "\n",
+    clean = Series(name=series.name.strip(),
+                   universe="\n".join(line.rstrip() for line in series.universe.strip().split("\n")) + "\n",
                    **{k: [r.strip() for r in getattr(series, k) if r.strip()]
                       for k in ("satire", "language", "opening", "ending")})
-    body = yaml.safe_dump(clean.model_dump(), allow_unicode=True, sort_keys=False, width=110)
-    (root / FILE).write_text(HEADER + body, encoding="utf-8")
+    (root / FILE).write_text(dump(clean), encoding="utf-8")
     return clean
 
 

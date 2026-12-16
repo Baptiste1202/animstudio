@@ -170,6 +170,9 @@ class ProjectSettings(BaseModel):
     subtitles: bool = True
     ai_label: bool = True          # reminder to tick TikTok's "Contenu généré par IA" label (metadata, not burnt in)
     sfx: bool = True               # sound effects (MMAudio or native audio)
+    # The episode loops on TikTok: the last shot lands on the first shot's start image and the edit keeps both,
+    # so the film starts again with no visible cut. Off for the episodes made before the rule (mode defaults: on)
+    loop: bool = False
 
 
 class CastMember(BaseModel):
