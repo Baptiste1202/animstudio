@@ -15,8 +15,9 @@ def test_files_follow_a_removed_scene(tmp_path):
         (tmp / f"scene_0{n}.json").write_text(json.dumps({"lines": [lines[n - 1]]}))
         (tmp / f"scene_0{n}_voix_pad.wav").write_text(f"pad {n}")
     (tmp_path / "mise_en_scene_choisie.json").write_text(json.dumps({"3": "calme"}))
+    (tmp / "scene_04.json").write_text("")             # a failed clip leaves its file empty
 
-    renumber.follow(tmp_path, {1: 1, 2: None, 3: 2})
+    renumber.follow(tmp_path, {1: 1, 2: None, 3: 2, 4: 3})
 
     assert (voix / "s02_0_2_qwen.wav").read_text() == "voix 3"
     assert not (voix / "s03_0_2_qwen.wav").exists()
@@ -25,5 +26,5 @@ def test_files_follow_a_removed_scene(tmp_path):
     assert json.loads((voix / "lignes.json").read_text())[1]["text"] == "ligne 3"
     assert json.loads((voix / "choix.json").read_text()) == {"s01_0": "s01_0_2_qwen.wav", "s02_0": "s02_0_2_qwen.wav"}
     assert json.loads((tmp / "scene_02.json").read_text())["lines"][0] == {**lines[2], "id": "s02_0", "scene": 2}
-    assert not (tmp / "scene_03.json").exists()
     assert json.loads((tmp_path / "mise_en_scene_choisie.json").read_text()) == {"2": "calme"}
+    assert (tmp / "scene_03.json").read_text() == ""

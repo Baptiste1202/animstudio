@@ -36,8 +36,11 @@ def _lines(lines: list[dict], moves: dict[int, int | None]) -> list[dict]:
 
 
 def _json(path: Path, fix) -> None:
-    if path.is_file():
-        path.write_text(json.dumps(fix(json.loads(path.read_text())), indent=1, ensure_ascii=False), encoding="utf-8")
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, ValueError):       # missing, or left empty by a failed clip (16 Dec 2026: it stopped a removal)
+        return
+    path.write_text(json.dumps(fix(data), indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 def follow(work: Path, moves: dict[int, int | None]) -> None:
