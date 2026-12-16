@@ -691,6 +691,76 @@ restait à peu près juste. Elle vérifie désormais chaque mot de trois lettres
 réplique trop longue pour un plan se coupe en deux plans au lieu d'être abrégée. Au second découpage, il ne
 manquait plus aucun mot.
 
+### Finir deux épisodes d'actualité : voix, lèvres, montage (16 déc.)
+
+« Le Candidat Miroir » (épisode 8, David Lisnard) est terminé, et « Le Marché de Noël » (épisode 9, Louise
+Montangon) est en fabrication. La journée a surtout corrigé ce que l'auteur a vu et entendu en regardant les
+films.
+
+**Une prononciation à part du texte.** Lisnard dit « For sure » comme Macron, mais le clone lisait « force ».
+Une réplique peut maintenant avoir sa prononciation (« Fore shour ! »). La voix dit la prononciation, les
+sous-titres gardent le texte, et le vérificateur accepte l'une ou l'autre.
+
+**Refaire une scène donne une nouvelle prise.** Une scène refaite repartait de la même graine et redonnait
+presque le même clip. La graine change maintenant à chaque version.
+
+**Une voix qui change fait redire les répliques.** La voix de La Cliente a été remplacée (l'auteur la
+trouvait insupportable). Avant, l'app ne comparait que les mots et le personnage, et elle gardait les
+anciennes prises. Chaque réplique retient maintenant l'extrait de voix qui l'a dite.
+
+**Ajouter ou retirer une scène déplace ses fichiers.** Retirer trois scènes du « Marché de Noël » décalait
+la numérotation des prises, des répliques et des minutages. Les clips déjà faits auraient pris la voix et
+les sous-titres d'une autre scène. Tout suit maintenant la scène.
+
+**La prise gardée est celle qui ressemble le plus au personnage.** Parmi les prises qui disent bien la
+réplique, l'app choisit celle dont la voix est la plus proche de l'extrait de référence (Resemblyzer). La
+scène 7 de Louise Montangon avait gardé la prise la moins ressemblante (0,67 contre 0,83).
+
+**Des lèvres qui bougent assez.** Un personnage dessiné la bouche fermée sur un sourire la garde fermée dans
+la vidéo. Les plans parlants partent maintenant d'une image prise en pleine phrase, la bouche entrouverte. Le
+vérificateur refait un clip sous 0,30 de synchronisation (au lieu de 0,12) : 0,27 paraissait encore mou à
+côté de 0,39 à 0,49.
+
+**Le gag du masque.** « Lisnard enlève son visage, c'est Macron » ne marchait pas en un plan : la vidéo ne
+sait pas faire tomber un visage. Il est devenu deux plans : Lisnard tire sur la peau de son visage, puis
+Macron tient le masque. L'auteur a ensuite montré une vignette de presse où le masque est à moitié soulevé :
+c'est cette composition qui a été redessinée. Dessous, Macron devait porter le costume de Lisnard, mais
+l'image copiait celui de sa fiche. Une scène peut maintenant donner à un personnage un autre costume, le
+temps d'un plan (un déguisement).
+
+**Le son était en retard sur les lèvres.** En mesurant le film, le son de chaque plan arrivait un peu plus
+tard que son image : 0,02 s au début, 0,25 s à la fin des 46 s. L'œil voit le décalage à partir d'environ
+0,12 s, ce qui expliquait une partie des lèvres « qui ne suivent pas ». La cause : l'assemblage posait chaque
+plan à la fin de son flux le plus long, et chaque son AAC ajoutait son délai d'encodage. L'image et le son
+sont maintenant assemblés séparément, chaque plan à son nombre exact d'images. Tous les plans parlés sont à
+0 ms.
+
+**Le « tseu » de Lisnard.** Lisnard émettait un petit bruit avant chaque réplique. Deux de ses extraits de
+référence commençaient par un son absent de leur texte : un « et », puis un bout de mot coupé. Le clone
+apprenait que c'était sa façon de commencer, comme le « Et » de Marine Le Pen. Les extraits sont recoupés sur
+leur premier mot. Le montage coupe aussi le son avant le premier mot de chaque réplique, en gardant de la
+place pour la première consonne. Il repère la prise dans le clip par son son : elle y est 50 ms plus tôt que
+prévu, et la première coupe tombait à côté. Whisper entend toujours chaque mot.
+
+**Un plan entier au montage.** Le montage coupe chaque plan sur ses mots, et un plan muet sur 1,8 s. Le clin
+d'œil de Macron tombait après. Une case « Plan entier au montage » garde tout le clip.
+
+**Pas de plan muet au début.** L'auteur a coupé la scène 2 du « Marché de Noël » : un plan sans réplique dans
+les dix premières secondes perd le spectateur. C'est maintenant une règle du mode : un plan muet n'existe que
+s'il montre un gag.
+
+**Un son d'épisode d'un seul tenant (essai).** L'auteur aimerait que le son coule d'un plan à l'autre, sans
+répliques hachées. Premier banc d'essai :
+- les voix propres sont reposées sur le film, mises au même niveau une seule fois, avec ou sans une ambiance
+  continue de boulangerie (MMAudio) ;
+- des musiques ACE-Step 1.5 ont aussi été essayées, mais l'auteur ajoute lui-même le fond sonore sur
+  TikTok.
+
+La suite, plus tard : générer un long son des dialogues d'abord, puis couper le film dessus.
+
+**Une voix moins « IA » pour La Cliente.** Trois voix de dames âgées décrites à Qwen (VoiceDesign) et trois
+vraies voix de Common Voice (CC0) attendent parmi les essais de la fiche, pour les prochains plans.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
