@@ -153,10 +153,11 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
             graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=k,
                                     prefix=f"animstudio/musique/{pid}_{k}")
             raw = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}_brut")
-        cut(c, pid, k, raw, song, {"n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm,
+        info = cut(c, pid, k, raw, song, {"n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm,
                                    "lyrics": lyrics, "made_at": datetime.now().isoformat(timespec="seconds"),
                                    "compute_s": round(time.time() - t)})
-        print(f"version {k} : {dst.name} ({time.time() - t:.0f} s)", flush=True)
+        print(f"version {k} : paroles comprises {info['heard_share']:.0%}, voix à {info['first_word_s']} s, "
+              f"{info['seconds']} s", flush=True)
 
 
 def main() -> None:

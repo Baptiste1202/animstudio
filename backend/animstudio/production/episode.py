@@ -284,6 +284,8 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     key = f"projects/{project.id}/scenes/{scene.id}/video_v{n}.mp4"
     ffmpeg("-i", str(raw), "-i", str(mix), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
            "-shortest", str(c.storage.path(key)))
+    if not usable(c.storage.path(key)):        # a write cut short (16 Dec 2026: an empty v1 came back as the clip)
+        raise RuntimeError(f"clip vide après l'assemblage : {key}")
     scene.versions.append(Version(n=n, kind="video", prompt=prompt, path=key, provider=pcfg.label,
                                   note=f"{res}{' · LTX complet' if full else ''}{f" · LoRA vidéo {', '.join(x[0] for x in loras)}" if loras else ''}"
                                        " · voix imposée + bruitages"
@@ -296,6 +298,10 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     (work / "tmp" / f"scene_{order:02d}.json").write_text(info)
     (work / "tmp" / f"scene_{order:02d}_v{n}.json").write_text(info)      # the timings of this version, for the edit
     print(f"ok scene {order} {clip_s:.1f} s v{n}", flush=True)
+
+
+def usable(video: Path) -> bool:
+    return video.is_file() and video.stat().st_size > 0
 
 
 def pick_of(work: Path) -> dict:
@@ -482,7 +488,8 @@ async def verify(c, pid: str, work: Path, only: set[int], retries: int, res: str
                 new = check_clip(c, project, scene, work, heard, look)
                 print(f"scene {order}, essai {attempt + 1}: {'; '.join(new['problems']) or 'ok'}", flush=True)
                 history.append(new)
-                if (len(new["problems"]), -(new["lips"] or 0)) > (len(result["problems"]), -(result["lips"] or 0)):
+                if ((len(new["problems"]), -(new["lips"] or 0)) > (len(result["problems"]), -(result["lips"] or 0))
+                        and usable(c.storage.path(result["path"]))):
                     # worse than before: the previous clip, its timings and its voice takes come back
                     scene.video_path = result["path"]
                     c.repo.save_scene(scene)
@@ -569,6 +576,9 @@ def film(c, pid: str, work: Path, speed: float | None = None, tight: bool = Fals
             print("absente :", s.order + 1)
             continue
         src = c.storage.path(s.video_path)
+        if not usable(src):
+            raise RuntimeError(f"scène {s.order + 1} : le clip choisi ({s.video_path.rsplit('/', 1)[-1]}) est vide ou "
+                               "absent ; choisis une autre version dans le panneau Montage")
         norm = work / "tmp" / f"film_{s.order + 1:02d}.mp4"
         info, exact = version_info(work, s, seconds(src))
         if not exact:
