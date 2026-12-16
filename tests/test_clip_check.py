@@ -31,3 +31,12 @@ def test_said_ratio_accepts_the_pronunciation_or_the_words():
     assert clip_check.said_ratio(line, "Fore shour.") == 1.0
     assert clip_check.said_ratio(line, "force.") < clip_check.VOICE_MIN
     assert clip_check.said_ratio({"id": "x", "text": "Bonjour"}, "Bonjour") == 1.0
+
+
+def test_a_scene_made_again_gets_a_new_take():
+    from types import SimpleNamespace as NS
+    from animstudio.production.episode import take_seed
+    first = NS(versions=[NS(kind="image")])
+    again = NS(versions=[NS(kind="image"), NS(kind="video")])
+    assert take_seed(first, 1234) == 1234
+    assert take_seed(again, 1234) != 1234

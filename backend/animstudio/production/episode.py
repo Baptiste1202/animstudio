@@ -273,6 +273,13 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     print(f"ok scene {order} {clip_s:.1f} s v{n}", flush=True)
 
 
+def take_seed(scene, seed: int) -> int:
+    """A scene made again gets a new take: same image, prompt and seed gave the same motion (16 Dec 2026: Lisnard's
+    lips, too still in scene 2, stayed as still when the scene was redone). The first take keeps the project seed."""
+    done = sum(1 for v in scene.versions if v.kind == "video")
+    return seed + 7919 * done
+
+
 async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, full: bool, sync: bool = True) -> None:
     client = LocalComfyClient(c.cfg.comfyui.url, ollama_url=c.cfg.llm.ollama_url)
     # Motion fitted to the start images drawn or replaced since it was written (a staging chosen in
@@ -297,7 +304,7 @@ async def clips(c, pid: str, work: Path, only: set[int], res: str, seed: int, fu
         scene = next(s for s in project.scenes if s.order == order - 1)
         try:
             async with gpu_queue.gpu_job_async(f"{gpu_queue.episode_label(project)} · clip scène {order}", pid):
-                await clip(c, client, project, scene, work, res, seed, full, sync)
+                await clip(c, client, project, scene, work, res, take_seed(scene, seed), full, sync)
         except Exception as e:                      # noqa: BLE001 - the other scenes go on
             print(f"ECHEC scene {order}: {e}", flush=True)
 
