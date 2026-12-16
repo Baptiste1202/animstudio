@@ -41,7 +41,8 @@ def project_music(project_id: str, c: AppContext = Depends(ctx)):
     return {"reference": project.music_reference, "chosen": project.music_chosen,
             "song": json.loads(f.read_text()) if f.is_file() else None,
             "lyrics": (f.parent / "paroles.txt").read_text() if (f.parent / "paroles.txt").is_file() else "",
-            "proposals": song.proposals(c, project_id), "status": _status(c, project_id)}
+            "proposals": song.proposals(c, project_id), "status": _status(c, project_id),
+            "lyrics_stale": song.lyrics_stale(c, project_id)}
 
 
 class Compose(BaseModel):

@@ -1,0 +1,231 @@
+"""Music mode, test bench (16 Dec 2026): which models make the best song, and can each character sing their own
+lines in their own voice? The results go to projects/<id>/musique/essais/ for the author to listen to.
+
+  compose  the episode's lyrics (chanson.json) by each ACE-Step 1.5 model, cut as the app cuts its versions
+  voices   a composed song, one voice for everyone, sung again by the characters: the voice is split from the band
+           (demucs), Whisper places each sung line, a singing voice conversion model turns the whole voice into
+           each singer's timbre (from the character's default voice sample, speech), and each line is taken from
+           its singer's version, over the band
+
+  .venv/bin/python scripts/music_bench.py compose <project_id> [--models turbo,xl_turbo,xl_sft] [--seed 1]
+  .venv/bin/python scripts/music_bench.py voices <project_id> <song file> [--converters seedvc,ying]
+
+The conversion models run in their own environment (~/voice-models/svc-venv), each waiting its turn on the GPU
+queue like the app's jobs."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import difflib
+import json
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+from pathlib import Path
+
+import numpy as np
+
+from animstudio.context import build_context
+from animstudio.core import gpu_queue
+from animstudio.core.config import load_config
+from animstudio.pipeline import clip_check, music
+from animstudio.production import song as song_run
+from animstudio.production import voices
+from animstudio.providers.local_comfy import free_comfyui, unload_ollama
+
+SR = 44100
+HERE = Path(__file__).resolve().parent
+TOOLS = Path.home() / ".local/share/voice-tools-venv/bin/python"      # demucs
+WHISPER = Path.home() / ".local/share/whisper-venv/bin/python"
+MODELS = Path.home() / "voice-models"
+SVC = MODELS / "svc-venv/bin/python"
+FADE_S = 0.04          # crossfade between two singers
+
+
+def read(path: Path) -> np.ndarray:
+    p = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "2", "-ar", str(SR), "-"],
+                       capture_output=True, check=True)
+    return np.frombuffer(p.stdout, dtype=np.float32).reshape(-1, 2).copy()
+
+
+def write(path: Path, x: np.ndarray, loudness: float | None = None) -> None:
+    af = ["-af", f"loudnorm=I={loudness}:TP=-1:LRA=11"] if loudness is not None else []
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-i", "-", *af,
+                    "-ar", str(SR), str(path)], input=x.astype(np.float32).tobytes(), check=True)
+
+
+def fit(x: np.ndarray, n: int) -> np.ndarray:
+    return x[:n] if len(x) >= n else np.concatenate([x, np.zeros((n - len(x), 2), np.float32)])
+
+
+def norm(word: str) -> str:
+    w = unicodedata.normalize("NFD", word.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(ch for ch in w if unicodedata.category(ch) != "Mn"))
+
+
+# --- compose: the same lyrics by each ACE-Step model ------------------------------------------------------
+
+def compose(c, pid: str, models: list[str], seed: int) -> None:
+    out = song_run.folder(c, pid) / "essais"
+    out.mkdir(parents=True, exist_ok=True)
+    project = c.repo.get_project(pid)
+    song = music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text())
+    lyrics = music.ace_lyrics(song, {})
+    for model in models:
+        with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai chanson {model}", pid):
+            free_comfyui(c.cfg.comfyui.url, need_gb=20, wait_s=60)
+            asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
+            t = time.time()
+            graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S, seed=seed,
+                                    prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
+            raw = music.compose(c.cfg.comfyui.url, graph, out / f"{model}_s{seed}_brut", timeout_s=1800)
+            took = time.time() - t
+        heard = clip_check.transcribe_timed([raw])[0]
+        a, b = music.start_cut(heard["first"], song.bpm), music.end_cut(heard["last"], song, song_run.audio_seconds(raw))
+        dst = out / f"{model}_s{seed}.flac"
+        song_run.trim(raw, dst, a, b)
+        share, missing = music.lyrics_heard(song, heard["text"])
+        info = {"model": model, "seed": seed, "compute_s": round(took), "heard_share": share, "missing": missing,
+                "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
+                "seconds": round(b - a, 1), "heard": heard["text"]}
+        (out / f"{model}_s{seed}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
+        print(f"{model} : {took:.0f} s de calcul, paroles comprises {share:.0%}, voix à {info['first_word_s']} s, "
+              f"{info['seconds']} s, manquent {len(missing)}", flush=True)
+
+
+# --- voices: each character sings their own lines -----------------------------------------------------------
+
+def separate(src: Path, work: Path) -> tuple[Path, Path]:
+    subprocess.run([str(TOOLS), "-m", "demucs", "--two-stems", "vocals", "-n", "htdemucs", "-o", str(work), str(src)],
+                   check=True, capture_output=True)
+    d = work / "htdemucs" / src.stem
+    return d / "vocals.wav", d / "no_vocals.wav"
+
+
+def heard_words(wav: Path) -> list[list]:
+    p = subprocess.run([str(WHISPER), "-I", str(HERE / "transcribe.py"), "--words", str(wav)],
+                       capture_output=True, text=True, check=True)
+    return json.loads(p.stdout)[0]["words"]
+
+
+def segments(placed: list[dict], total: float) -> list[tuple[float, float, str]]:
+    """The whole song shared between the singers: a change of singer halfway between two lines."""
+    out, t0 = [], 0.0
+    for x, nxt in zip(placed, placed[1:] + [None]):
+        t1 = total if nxt is None else (x["end"] + nxt["start"]) / 2
+        if nxt is not None and nxt["singer"] == x["singer"]:
+            continue
+        out.append((t0, t1, x["singer"]))
+        t0 = t1
+    return out
+
+
+def convert(converter: str, src: Path, ref: Path, out_dir: Path, shift: int = 0) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    before = set(out_dir.glob("*.wav"))
+    if converter == "seedvc":
+        cmd = [str(SVC), "inference.py", "--source", str(src), "--target", str(ref), "--output", str(out_dir),
+               "--diffusion-steps", "50", "--f0-condition", "True", "--auto-f0-adjust", "False",
+               "--semi-tone-shift", str(shift), "--fp16", "True"]
+        cwd = MODELS / "seed-vc"
+    elif converter == "vevo2":
+        cmd = [str(SVC), str(HERE / "svc" / "vevo2_run.py"), str(src), str(ref), str(out_dir)]
+        cwd = MODELS / "Amphion"
+    elif converter == "ying":
+        cmd = [str(SVC), str(HERE / "svc" / "ying_run.py"), str(src), str(ref), str(out_dir), str(shift)]
+        cwd = MODELS / "YingMusic-SVC"
+    else:
+        raise ValueError(converter)
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"{converter} : {p.stderr[-1500:]}")
+    made = sorted(set(out_dir.glob("*.wav")) - before, key=lambda f: f.stat().st_mtime)
+    if not made:
+        raise RuntimeError(f"{converter} : pas de fichier ({p.stdout[-500:]})")
+    return made[-1]
+
+
+def sing(c, pid: str, src: Path, converters: list[str]) -> None:
+    project = c.repo.get_project(pid)
+    folder = song_run.folder(c, pid) / "essais"
+    work = folder / f"travail_{src.stem}"
+    work.mkdir(parents=True, exist_ok=True)
+    song = music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text())
+    names = {norm(c.library.get(m.slug).name): m.slug for m in project.cast}
+    names.update({norm(c.library.get(m.slug).name.split()[0]): m.slug for m in project.cast})
+
+    def slug_of(singer: str) -> str | None:
+        return names.get(norm(singer)) or names.get(norm(singer.split()[0])) if singer.strip() else None
+
+    print("séparation voix / musique (demucs)…", flush=True)
+    vocals, band = separate(src, work)
+    print("placement des lignes (Whisper)…", flush=True)
+    placed = music.place_lines([(l.singer, l.text) for s in song.sections for l in s.lines], heard_words(vocals))
+    total = len(read(vocals)) / SR
+    parts = segments(placed, total)
+    singers = sorted({slug_of(s) for _, _, s in parts} - {None})
+    refs = {}
+    for slug in singers:
+        sample = voices.voice_sample(c.library.get(slug).voice, None)
+        if sample is not None:
+            refs[slug] = c.storage.path(sample.audio)
+    (work / "placement.json").write_text(json.dumps({"lines": placed, "parts": parts}, ensure_ascii=False, indent=1))
+    print("parties : " + ", ".join(f"{a:.1f}-{b:.1f} {s}" for a, b, s in parts), flush=True)
+    orig, music_bed = read(vocals), read(band)
+    n = len(orig)
+    for conv in converters:
+        made = {}
+        with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai voix chantées {conv}", pid):
+            free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
+            asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
+            for slug, ref in refs.items():
+                t = time.time()
+                try:
+                    made[slug] = fit(read(convert(conv, vocals, ref, work / conv / slug)), n)
+                except Exception as e:                      # noqa: BLE001 - the other models still run
+                    print(f"{conv} / {slug} : échec ({e})", flush=True)
+                    break
+                print(f"{conv} / {slug} : {time.time() - t:.0f} s", flush=True)
+        if len(made) != len(refs):
+            continue
+        voice = np.zeros_like(orig)
+        ramp = int(FADE_S * SR)
+        for a, b, singer in parts:
+            slug = slug_of(singer)
+            take = made[slug] if slug in made else orig     # the crowd (gang vocals) stays as composed
+            i, j = int(a * SR), min(n, int(b * SR))
+            w = np.ones(j - i, np.float32)
+            if i > 0:
+                w[:ramp] = np.linspace(0, 1, min(ramp, len(w)))
+            if j < n:
+                w[-ramp:] = np.linspace(1, 0, min(ramp, len(w)))
+            voice[i:j] += take[i:j] * w[:, None]
+        write(folder / f"{src.stem}_{conv}_voix.wav", voice)
+        write(folder / f"{src.stem}_{conv}.flac", voice + fit(music_bed, n), loudness=-14)
+        print(f"→ {folder / f'{src.stem}_{conv}.flac'}", flush=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("compose")
+    a.add_argument("project")
+    a.add_argument("--models", default="turbo,xl_turbo,xl_sft")
+    a.add_argument("--seed", type=int, default=1)
+    v = sub.add_parser("voices")
+    v.add_argument("project")
+    v.add_argument("song")
+    v.add_argument("--converters", default="seedvc,ying")
+    args = ap.parse_args()
+    c = build_context(load_config())
+    if args.cmd == "compose":
+        compose(c, args.project, args.models.split(","), args.seed)
+    else:
+        sing(c, args.project, Path(args.song), args.converters.split(","))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

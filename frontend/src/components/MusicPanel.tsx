@@ -50,12 +50,15 @@ export default function MusicPanel({ project }: { project: Project }) {
               Écrire la chanson et la composer</button>
           : <>
               <button className="primary" disabled={!reference || running || compose.isPending} onClick={() => compose.mutate(false)}
-                      title="Mêmes paroles, autres versions">Composer d'autres versions</button>
+                      title={m.lyrics_stale ? "Le parolier réécrit d'abord les paroles sur le pseudo-scénario actuel" : "Mêmes paroles, autres versions"}>
+                {m.lyrics_stale ? "Réécrire les paroles et composer" : "Composer d'autres versions"}</button>
               <button disabled={!reference || running || compose.isPending}
                       onClick={() => confirm("Le parolier réécrit la chanson ; les versions déjà faites restent. Continuer ?") && compose.mutate(true)}>
                 Réécrire les paroles</button>
             </>}
       </div>
+      {m?.lyrics_stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : les prochaines versions
+        seront composées sur des paroles réécrites à partir du pseudo-scénario actuel.</p>}
       {ref && <span className="muted">{ref.style_tags}</span>}
       {running && <p className="notice">En cours : {m?.status.step || "démarrage"}… (une minute par version, à son tour
         sur la carte graphique)</p>}

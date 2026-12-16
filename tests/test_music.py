@@ -69,3 +69,33 @@ def test_the_voice_comes_in_within_the_first_seconds():
     song = _song(verse, SongSection(kind="break", bars=2, picture="le boulet roule"))
     assert end_cut(70.0, song, 95.0) == round(70.0 + 3 * 240 / 129, 3) and end_cut(94.0, song, 95.0) == 95.0
     assert end_cut(None, song, 95.0) == 95.0
+
+
+def test_the_cut_starts_on_the_first_line_of_the_lyrics_not_on_a_shout():
+    # version 4, 16 Dec 2026: Whisper heard "Ouah ça !" at 0 s in the band's intro, and the voice came in at 9 s
+    from animstudio.pipeline.music import sung_span
+    song = _song(SongSection(kind="couplet", bars=26, lines=[SongLine(singer="marine-lepen", text=LINES[0]["text"]),
+                                                             SongLine(singer="lena", text=LINES[1]["text"])]))
+    words = [["Ouah", 0.0, 0.3], ["ça", 0.3, 0.6]]
+    sung = [w for w in LINES[0]["text"].split() + LINES[1]["text"].split() if w not in "!?"]
+    words += [[w, 9 + i * 0.4, 9.3 + i * 0.4] for i, w in enumerate(sung)]
+    first, last, placed = sung_span(song, words)
+    assert first == 9.0 and [x["singer"] for x in placed] == ["marine-lepen", "lena"] and last == words[-1][2]
+
+
+def test_the_lyrics_follow_the_pseudo_script(tmp_path):
+    # Le Boulet, 16 Dec 2026: the author edited the pseudo-script after the lyrics were written, version 4 sang the
+    # old lines; the next composition writes the lyrics again
+    import json
+    from types import SimpleNamespace
+    from animstudio.production import song as song_run
+    lines = [{"char": "marine-lepen", "text": "C'est ça, le prix du sacrifice !"}]
+    c = SimpleNamespace(storage=SimpleNamespace(path=lambda key: tmp_path / key))
+    out = song_run.folder(c, "p")
+    out.mkdir(parents=True)
+    assert not song_run.lyrics_stale(c, "p", lines)                     # no lyrics yet: nothing out of date
+    (out / "chanson.json").write_text("{}")
+    assert song_run.lyrics_stale(c, "p", lines)                         # lyrics of unknown lines
+    (out / "chanson_source.json").write_text(json.dumps({"lines_key": song_run.lines_key(lines)}))
+    assert not song_run.lyrics_stale(c, "p", lines)
+    assert song_run.lyrics_stale(c, "p", [{**lines[0], "text": "On dirait plutôt que t'as le seum."}])

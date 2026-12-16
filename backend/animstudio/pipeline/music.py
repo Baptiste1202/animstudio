@@ -20,6 +20,7 @@ import json
 import re
 import shutil
 import time
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -198,10 +199,17 @@ def ace_lyrics(song: Song, names: dict[str, str]) -> str:
     return "\n".join(out).strip()
 
 
+# ACE-Step 1.5 models: the 2B turbo all-in-one checkpoint, or a 4B "XL" diffusion model with the turbo checkpoint's
+# text encoders and VAE (turbo: 8 steps; sft: 50 steps, cleaner)
+ACE_MODELS = {"turbo": (None, 8, 1.0), "xl_turbo": ("acestep_v1.5_xl_turbo_bf16.safetensors", 8, 1.0),
+              "xl_sft": ("acestep_v1.5_xl_sft_bf16.safetensors", 50, 7.0)}
+
+
 def ace_graph(tags: str, lyrics: str, bpm: int, seconds_: float, seed: int, prefix: str,
-              keyscale: str = "C major", language: str = "fr") -> dict:
-    """ComfyUI graph of ACE-Step 1.5 turbo (8 steps), as tried on 16 Dec 2026 (scripts/test_ace_step.py)."""
-    return {
+              keyscale: str = "C major", language: str = "fr", model: str = "turbo") -> dict:
+    """ComfyUI graph of ACE-Step 1.5 (turbo: 8 steps, as tried on 16 Dec 2026 in scripts/test_ace_step.py)."""
+    unet, steps, cfg = ACE_MODELS[model]
+    graph = {
         "97": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "ace_step_1.5_turbo_aio.safetensors"}},
         "78": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["97", 0], "shift": 3}},
         "94": {"class_type": "TextEncodeAceStepAudio1.5", "inputs": {
@@ -211,11 +219,15 @@ def ace_graph(tags: str, lyrics: str, bpm: int, seconds_: float, seed: int, pref
         "47": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["94", 0]}},
         "98": {"class_type": "EmptyAceStep1.5LatentAudio", "inputs": {"seconds": float(seconds_), "batch_size": 1}},
         "3": {"class_type": "KSampler", "inputs": {"model": ["78", 0], "positive": ["94", 0], "negative": ["47", 0],
-                                                    "latent_image": ["98", 0], "seed": seed, "steps": 8, "cfg": 1.0,
+                                                    "latent_image": ["98", 0], "seed": seed, "steps": steps, "cfg": cfg,
                                                     "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
         "18": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["3", 0], "vae": ["97", 2]}},
         "106": {"class_type": "SaveAudio", "inputs": {"audio": ["18", 0], "filename_prefix": prefix}},
     }
+    if unet:
+        graph["96"] = {"class_type": "UNETLoader", "inputs": {"unet_name": unet, "weight_dtype": "default"}}
+        graph["78"]["inputs"]["model"] = ["96", 0]
+    return graph
 
 
 INTRO_SLACK_S = 12.0    # ACE-Step adds an intro of its own (8 to 18 s on 16 Dec 2026): extra time, cut afterwards
@@ -227,6 +239,50 @@ def start_cut(first_word_s: float | None, bpm: int) -> float:
     if first_word_s is None:
         return 0.0
     return round(max(0.0, first_word_s - 4 * 60 / bpm), 3)
+
+
+def _norm(word: str) -> str:
+    w = unicodedata.normalize("NFD", word.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(ch for ch in w if unicodedata.category(ch) != "Mn"))
+
+
+def place_lines(lines: list[tuple[str, str]], words: list[list]) -> list[dict]:
+    """Each sung line (singer, text), in the song's order, placed on Whisper's words ([word, start, end]): its
+    start and end in seconds and its index in `lines`. A line Whisper does not find is left out. A shout heard
+    in the band's intro ("Ouah ça !", 16 Dec 2026) is not taken for the first line."""
+    heard = [_norm(w) for w, _, _ in words]
+    out, pos = [], 0
+    for k, (singer, text) in enumerate(lines):
+        want = [w for w in map(_norm, text.split()) if w]
+        if not want:
+            continue
+        best = None
+        for i in range(pos, min(len(heard), pos + 80)):
+            sm = difflib.SequenceMatcher(None, want, heard[i:i + len(want) + 2], autojunk=False)
+            blocks = [b for b in sm.get_matching_blocks() if b.size]
+            score = sum(b.size for b in blocks) / len(want)
+            if blocks and (best is None or score - 0.004 * (i - pos) > best[0]):
+                best = (score - 0.004 * (i - pos), score, i, blocks)
+        if best is None or best[1] < 0.45:
+            continue
+        _, score, i, blocks = best
+        a, b = i + blocks[0].b, i + blocks[-1].b + blocks[-1].size - 1
+        out.append({"i": k, "singer": singer, "text": text, "start": words[a][1], "end": words[b][2],
+                    "score": round(score, 2)})
+        pos = b + 1
+    return out
+
+
+def sung_span(song: Song, words: list[list]) -> tuple[float | None, float | None, list[dict]]:
+    """Where the song's first line starts and its last one ends (None when Whisper hears nothing), and the
+    placed lines. When the first line is not found, the first word heard stands for it."""
+    lines = [(l.singer, l.text) for s in song.sections for l in s.lines]
+    placed = place_lines(lines, words)
+    if not words:
+        return None, None, placed
+    first = placed[0]["start"] if placed and placed[0]["i"] == 0 else words[0][1]
+    last = placed[-1]["end"] if placed and placed[-1]["i"] == len(lines) - 1 else words[-1][2]
+    return first, last, placed
 
 
 def end_cut(last_word_s: float | None, song: Song, total_s: float) -> float:

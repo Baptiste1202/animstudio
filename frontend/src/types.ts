@@ -493,6 +493,6 @@ export interface SongVersion { n: number; name: string; key: string; seed: numbe
   lyrics: string; made_at: string; reference: string; heard_share?: number; missing?: string[];
   first_word_s?: number | null }
 export interface ProjectMusic {
-  reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[];
+  reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; lyrics_stale?: boolean;
   status: { state?: string; step?: string; error?: string };
 }
