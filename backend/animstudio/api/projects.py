@@ -238,9 +238,11 @@ def insert_scene(project_id: str, body: SceneInsert, c: AppContext = Depends(ctx
 
 
 def _files_follow(c: AppContext, project_id: str, before: list[str]) -> None:
-    """The production's files (voices, line times, staging) follow the scenes' new numbers."""
+    """The production's files (voices, line times, staging) follow the scenes' new numbers, and a chained shot
+    that now follows someone else's shot gets its own start image."""
     from animstudio.api.production import _found
     from animstudio.production import renumber
+    renumber.unchain_broken(c, project_id)
     work = _found(c, project_id)
     if work is None:
         return

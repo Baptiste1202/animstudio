@@ -75,6 +75,9 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
         lines.append(f"Parle hors champ, ne doit pas être dessiné : {', '.join(dict.fromkeys(off))}.")
     if scene.use_last_image and scene.order > 0:
         lines.append("Cette scène continue la précédente : son image de départ n'est pas à écrire (laisse image_prompt vide).")
+    elif not scene.image_prompt.strip():
+        lines.append("Son image de départ n'est pas encore écrite (la scène partait de la dernière image d'une autre) : "
+                     "écris image_prompt, ce qu'on voit au début du plan (qui, où, cadrage, attitude).")
     lines += [f"Image de départ actuelle : {scene.image_prompt or '(vide)'}",
               f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
               f"Caméra actuelle : {scene.camera or '(vide)'}",
@@ -109,8 +112,10 @@ def check_direction(ctx: StoryContext, scene: Scene):
                                     [n for s, n in names.items() if s not in scene.characters])
         if scene.dialogues and (wide := wide_framing(d)):
             problems.append(f"plan large sur une réplique (« {wide} ») : plan moyen, rapproché ou gros plan")
-        if bool(d.image_prompt.strip()) != bool(scene.image_prompt.strip()):
-            problems.append(f"image_prompt doit rester {'rempli' if scene.image_prompt.strip() else 'vide'}")
+        # a chained shot starts on the previous shot's last frame: no start image of its own to write
+        own_start = bool(scene.image_prompt.strip()) or not (scene.use_last_image and scene.order > 0)
+        if bool(d.image_prompt.strip()) != own_start:
+            problems.append(f"image_prompt doit être {'rempli' if own_start else 'vide'}")
         if not d.animation_prompt.strip():
             problems.append("animation_prompt vide")
         elif "no background music" not in d.animation_prompt.lower():
@@ -262,6 +267,9 @@ def follow_request(ctx: StoryContext, scene: Scene, before: str) -> str:
     lines.append(f"Personnages à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}.")
     if scene.use_last_image and scene.order > 0:
         lines.append("Cette scène continue la précédente : son image de départ n'est pas à écrire (laisse image_prompt vide).")
+    elif not scene.image_prompt.strip():
+        lines.append("Son image de départ n'est pas encore écrite (la scène partait de la dernière image d'une autre) : "
+                     "écris image_prompt, ce qu'on voit au début du plan (qui, où, cadrage, attitude).")
     lines += ["", "### Prompts actuels",
               f"image_prompt : {scene.image_prompt or '(vide)'}",
               f"end_image_prompt : {scene.end_image_prompt or '(vide)'}",

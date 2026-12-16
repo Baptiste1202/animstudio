@@ -1,0 +1,214 @@
+"""Music mode: the episode becomes a song, and the clip is cut on it.
+
+16 Dec 2026, the author's wish: instead of lines said one by one (they sound cut up), the scenario's lines are sung
+on one rock / metal track in the spirit of a reference song he chose (Ultra Vomit, "La Puissance du Pouvoir"), then
+the images and the animations follow the music, its sung lines and its instrumental moments.
+
+- References: storage/library/musiques/<slug>/ (musique.json: style tags, tempo; analyse.json from
+  scripts/analyze_song.py; the recording itself stays on the tower). Only the style is taken, never the words,
+  the melody or the voice.
+- The lyricist (local LLM) turns the scenario into a song: every line of the author kept word for word and in
+  order (a strong one may come back as the chorus), sections with a singer, a length in bars, and for the
+  instrumental ones what the picture shows (a gag of the scenario, never an empty shot).
+- ACE-Step 1.5 (ComfyUI) composes and sings it: one job per proposal, each waiting its turn on the GPU queue.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import time
+import urllib.request
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from animstudio.pipeline.clip_check import _words
+
+SONGS = "library/musiques"
+COMFY_OUT = Path.home() / "ComfyUI" / "output"
+KINDS = ("intro", "couplet", "pré-refrain", "refrain", "pont", "solo", "break", "outro")
+
+
+class SongLine(BaseModel):
+    singer: str                      # character slug
+    text: str
+
+
+class SongSection(BaseModel):
+    kind: str                        # one of KINDS
+    bars: int                        # 4/4 bars at the song's tempo
+    lines: list[SongLine] = Field(default_factory=list)       # empty: instrumental
+    picture: str = ""                # what we see: for an instrumental section, the gag it stages
+
+
+class Song(BaseModel):
+    title: str
+    tags: str                        # ACE-Step style, in English
+    bpm: int
+    sections: list[SongSection]
+    remarks: list[str] = Field(default_factory=list)
+
+
+def reference(storage_root: Path, slug: str) -> dict:
+    folder = storage_root / SONGS / slug
+    data = json.loads((folder / "musique.json").read_text())
+    if (folder / "analyse.json").is_file():
+        data["analysis"] = json.loads((folder / "analyse.json").read_text())
+    return data
+
+
+def references(storage_root: Path) -> list[dict]:
+    return [reference(storage_root, p.parent.name) for p in sorted((storage_root / SONGS).glob("*/musique.json"))]
+
+
+def seconds(song: Song) -> float:
+    return sum(s.bars for s in song.sections) * 4 * 60 / song.bpm
+
+
+SONG_SYSTEM = """Tu es le parolier et l'arrangeur d'une série satirique en dessins animés pour TikTok (format vertical,
+environ une minute). Cet épisode devient une chanson rock / métal, dans l'esprit d'un morceau de référence (énergie,
+humour, refrain hymne repris en chœur), sans jamais reprendre ses paroles ni sa mélodie.
+
+Règles :
+- Toutes les répliques du scénario sont chantées mot pour mot, dans l'ordre, par le personnage qui les dit. Tu peux
+  couper une longue réplique en deux lignes chantées, jamais changer un mot, ni en ajouter, ni en enlever.
+- Le refrain reprend mot pour mot une ou deux répliques fortes du scénario (la plus drôle, la plus absurde) ; il
+  revient deux fois. Tu n'inventes aucune parole.
+- Une ligne chantée fait au plus 12 syllabes ; une réplique plus longue se coupe en deux lignes.
+- Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Une section instrumentale (intro, solo,
+  break) dure 2 à 4 mesures et montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
+  exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
+- La chanson commence vite : l'intro instrumentale fait au plus 2 mesures, la première réplique arrive avant 8 s.
+- Durée totale : 55 à 75 secondes. Compte 2 mesures pour une ligne chantée, 4 mesures par section instrumentale.
+- picture des sections chantées : qui chante et ce qu'il fait, en une phrase.
+- tags : le style musical en anglais pour le compositeur (genre, instruments, voix, énergie), inspiré de la
+  référence ; précise la voix qui chante (par exemple powerful raspy female rock vocals) ; sans nom d'artiste."""
+
+
+def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict) -> str:
+    a = ref.get("analysis", {})
+    parts = [f"Épisode : {title}", "",
+             f"Morceau de référence : « {ref['title']} » ({ref['artist']}), {ref.get('bpm', a.get('bpm', 120))} BPM.",
+             f"Son style : {ref['style_tags']}.", f"Sa construction : {ref.get('structure_notes', '')}", "",
+             "Répliques du scénario, dans l'ordre (identifiant du personnage : texte) :"]
+    parts += [f"- {x['char']} ({names.get(x['char'], x['char'])}) : {x['text']}" + (f"   [à l'image : {x['action']}]"
+              if x.get("action") else "") for x in lines]
+    parts += ["", f"Tempo de la chanson : {ref.get('bpm', 120)} BPM (garde-le)."]
+    return "\n".join(parts)
+
+
+def song_problems(song: Song, lines: list[dict]) -> list[str]:
+    """Every line sung word for word and in order (repeats allowed), nothing else sung, a sensible length."""
+    problems = []
+    sung = [(l.singer, _words(l.text)) for s in song.sections for l in s.lines]
+    flat = [w for _, ws in sung for w in ws]
+    pos = 0
+    for x in lines:
+        want = _words(x["text"])
+        # the line, possibly split over consecutive sung lines, found at or after the previous one
+        found = next((i for i in range(pos, len(flat) - len(want) + 1) if flat[i:i + len(want)] == want), None)
+        if found is None:
+            problems.append(f"réplique absente ou modifiée (mot pour mot, dans l'ordre) : « {x['text']} »")
+        else:
+            pos = found + len(want)
+    texts = {" ".join(_words(x["text"])) for x in lines}
+    for singer, ws in sung:
+        if ws and not any(" ".join(ws) in t for t in texts):
+            problems.append(f"ligne chantée qui n'est pas une réplique du scénario : « {' '.join(ws)} »")
+    for s in song.sections:
+        if s.kind not in KINDS:
+            problems.append(f"section inconnue : {s.kind}")
+        if not s.lines and not s.picture.strip():
+            problems.append(f"section instrumentale ({s.kind}) sans gag à l'image")
+    length = seconds(song)
+    if not 45 <= length <= 90:
+        problems.append(f"durée de {length:.0f} s : vise 55 à 75 s (ajuste les mesures)")
+    return problems
+
+
+def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: dict,
+               project_id: str | None = None) -> Song:
+    def check(song: Song) -> list[str]:
+        song.bpm = int(ref.get("bpm", song.bpm) or song.bpm)
+        return song_problems(song, lines)
+
+    def mock() -> Song:
+        return Song(title=title, tags=ref["style_tags"], bpm=int(ref.get("bpm", 120)), sections=[
+            SongSection(kind="intro", bars=2, picture="(simulation) le décor"),
+            *[SongSection(kind="couplet", bars=2, lines=[SongLine(singer=x["char"], text=x["text"])],
+                          picture=f"{x['char']} chante") for x in lines]])
+    return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref),
+                          purpose="song", project_id=project_id, check=check, mock_answer=mock)
+
+
+def ace_lyrics(song: Song, names: dict[str, str]) -> str:
+    """The lyrics as ACE-Step reads them: [Section] headers, one sung line per row, [Instrumental] for the band."""
+    head = {"intro": "Intro", "couplet": "Verse", "pré-refrain": "Pre-Chorus", "refrain": "Chorus", "pont": "Bridge",
+            "solo": "Guitar Solo", "break": "Breakdown", "outro": "Outro"}
+    out = []
+    for s in song.sections:
+        out.append(f"[{head.get(s.kind, s.kind.title())}]")
+        out += [l.text for l in s.lines] if s.lines else ["[Instrumental]"]
+        out.append("")
+    return "\n".join(out).strip()
+
+
+def ace_graph(tags: str, lyrics: str, bpm: int, seconds_: float, seed: int, prefix: str,
+              keyscale: str = "C major", language: str = "fr") -> dict:
+    """ComfyUI graph of ACE-Step 1.5 turbo (8 steps), as tried on 16 Dec 2026 (scripts/test_ace_step.py)."""
+    return {
+        "97": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": "ace_step_1.5_turbo_aio.safetensors"}},
+        "78": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["97", 0], "shift": 3}},
+        "94": {"class_type": "TextEncodeAceStepAudio1.5", "inputs": {
+            "clip": ["97", 1], "tags": tags, "lyrics": lyrics, "seed": seed, "bpm": int(bpm), "duration": float(seconds_),
+            "timesignature": "4", "language": language, "keyscale": keyscale, "generate_audio_codes": True,
+            "cfg_scale": 2.0, "temperature": 0.85, "top_p": 0.9, "top_k": 0, "min_p": 0.0}},
+        "47": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["94", 0]}},
+        "98": {"class_type": "EmptyAceStep1.5LatentAudio", "inputs": {"seconds": float(seconds_), "batch_size": 1}},
+        "3": {"class_type": "KSampler", "inputs": {"model": ["78", 0], "positive": ["94", 0], "negative": ["47", 0],
+                                                    "latent_image": ["98", 0], "seed": seed, "steps": 8, "cfg": 1.0,
+                                                    "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+        "18": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["3", 0], "vae": ["97", 2]}},
+        "106": {"class_type": "SaveAudio", "inputs": {"audio": ["18", 0], "filename_prefix": prefix}},
+    }
+
+
+def compose(comfy_url: str, graph: dict, dest: Path, timeout_s: int = 900) -> Path:
+    """Runs one ACE-Step graph in ComfyUI and copies its audio to dest (the caller holds the GPU queue)."""
+    req = urllib.request.Request(f"{comfy_url}/prompt", json.dumps({"prompt": graph}).encode(),
+                                 {"Content-Type": "application/json"})
+    pid = json.loads(urllib.request.urlopen(req, timeout=60).read())["prompt_id"]
+    deadline = time.time() + timeout_s
+    while time.time() < deadline:
+        hist = json.loads(urllib.request.urlopen(f"{comfy_url}/history/{pid}", timeout=60).read())
+        if pid in hist:
+            status = hist[pid].get("status", {})
+            if status.get("status_str") == "error":
+                raise RuntimeError("ACE-Step : " + json.dumps(status)[:600])
+            files = [f for node in hist[pid]["outputs"].values() for f in node.get("audio", [])]
+            if files:
+                src = COMFY_OUT / files[0]["subfolder"] / files[0]["filename"]
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(src, dest.with_suffix(src.suffix))
+                return dest.with_suffix(src.suffix)
+        time.sleep(2)
+    raise TimeoutError("ACE-Step : pas de son au bout de 15 min")
+
+
+def scenario_lines(script: str, slugs: dict[str, str]) -> list[dict]:
+    """The lines of a news scenario's script ("00:05 | Plan large | action | MARINE : \"...\""), each with its
+    speaker's slug (slugs: upper-case name without accents -> slug) and the action of its shot."""
+    out = []
+    for row in script.splitlines():
+        cells = [c.strip() for c in row.split("|")]
+        if len(cells) < 4:
+            continue
+        m = re.match(r"^([^:]+?)\s*:\s*[\"«“]\s*(.+?)\s*[\"»”]\s*$", cells[-1])
+        if not m:
+            continue
+        who = _words(m.group(1))
+        slug = next((s for name, s in slugs.items() if _words(name) == who), " ".join(who))
+        out.append({"char": slug, "text": m.group(2), "action": cells[2]})
+    return out

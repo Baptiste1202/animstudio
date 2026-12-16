@@ -95,3 +95,26 @@ def follow(work: Path, moves: dict[int, int | None]) -> None:
         return out
 
     _json(work / "mise_en_scene_choisie.json", staging)
+
+
+def chain_broken(prev, scene) -> bool:
+    """A chained shot (it starts on the previous shot's last frame) whose previous shot does not show all its
+    characters: it would start on someone else. Removing three scenes of "Le Marché de Noël" put Louise's
+    announcement after a Léna shot, and Léna said Louise's lines (16 Dec 2026)."""
+    return bool(scene.use_last_image) and (prev is None or not set(scene.characters) <= set(prev.characters))
+
+
+def unchain_broken(c, project_id: str) -> list[int]:
+    """Broken chains get their own start image again (drawn at the next images step; their prompt is written
+    first, a chained shot has none). Returns the scenes' numbers."""
+    from animstudio.core.schemas import Status
+    scenes = c.repo.list_scenes(project_id)
+    out = []
+    for prev, scene in zip([None, *scenes[:-1]], scenes):
+        if chain_broken(prev, scene):
+            scene.use_last_image = False
+            if scene.image_path:                # that frame came from the previous shot: it stays in the versions
+                scene.image_path, scene.image_status, scene.image_validated = None, Status.DRAFT, False
+            c.repo.save_scene(scene)
+            out.append(scene.order + 1)
+    return out

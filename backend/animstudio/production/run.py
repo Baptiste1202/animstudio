@@ -30,7 +30,8 @@ from animstudio.core import gpu_queue
 from animstudio.context import AppContext, build_context
 from animstudio.core.config import load_config
 from animstudio.core.schemas import Project
-from animstudio.production import episode, voices
+from animstudio.pipeline import clip_check
+from animstudio.production import episode, renumber, voices
 from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 
 STEPS = ("images", "voix", "clips", "verifier", "film")
@@ -86,7 +87,13 @@ async def images(c: AppContext, pid: str, only: set[int]) -> None:
 
 def follow_changes(c: AppContext, pid: str, only: set[int]) -> None:
     """Scenes whose summary or lines the author changed: their prompts follow before anything is drawn."""
-    stale = [s for s in c.repo.get_project(pid).scenes if s.stale_prompts and (not only or s.order + 1 in only)]
+    unchained = renumber.unchain_broken(c, pid)
+    if unchained:
+        print(f"plans enchaînés sur un autre personnage, ils auront leur propre image : {unchained}", flush=True)
+    # a start image to draw without a prompt: a shot that was chained (its prompt was left empty)
+    stale = [s for s in c.repo.get_project(pid).scenes if (not only or s.order + 1 in only)
+             and (s.stale_prompts or (not s.image_path and not s.image_prompt.strip()
+                                      and not (s.use_last_image and s.order > 0)))]
     if not stale:
         return
     with gpu_queue.gpu_job(f"{gpu_queue.episode_label(c.repo.get_project(pid))} · prompts mis à jour", pid):
@@ -94,6 +101,41 @@ def follow_changes(c: AppContext, pid: str, only: set[int]) -> None:
         for s in stale:
             s = follow(c, pid, s.id)
             print(f"scène {s.order + 1} : {s.staging_note}", flush=True)
+
+
+async def say_better(c: AppContext, pid: str, work: Path, bad: list[dict]) -> None:
+    """Lines no take says (Lisnard's "For sure" heard as "force", 16 Dec 2026): the local LLM gives a spelling to
+    read them with, the takes are said again, and the spelling stays only if a take then says the line better."""
+    if not bad:
+        return
+    says = voices.respell(c.llm, bad, pid)
+    await unload_ollama(c.cfg.llm.ollama_url)               # the GPU goes back to Qwen3-TTS
+    if not says:
+        return
+    before = {x["id"]: x for x in bad if x["id"] in says}
+
+    def set_says(values: dict[str, str]) -> None:
+        for line_id, say in values.items():
+            x = before[line_id]
+            scene = next(s for s in c.repo.get_project(pid).scenes if s.order + 1 == x["scene"])
+            scene.dialogues[int(line_id.split("_")[1])].say = say
+            c.repo.save_scene(scene)
+
+    set_says(says)
+    lines = voices.write_lines(work, c.repo.get_project(pid))     # the respelled lines lose their takes
+    voices.make_takes(c, work, lines)
+    voices.pick_takes(work, lines, voices.default_recordings(c, lines))
+    heard = json.loads((work / "voix" / "entendu.json").read_text())
+    worse = {i: before[i].get("say", "") for i in says if heard.get(i, {}).get("said", 0) <= 
+             clip_check.said_ratio(before[i], before[i]["heard"])}
+    for i, say in says.items():
+        verdict = "gardée" if i not in worse else "abandonnée"
+        print(f"{i} : prononciation « {say} » {verdict} (entendu « {heard.get(i, {}).get('heard', '')} »)", flush=True)
+    if worse:                                                 # back to how they were said
+        set_says(worse)
+        lines = voices.write_lines(work, c.repo.get_project(pid))
+        voices.make_takes(c, work, lines)
+        voices.pick_takes(work, lines, voices.default_recordings(c, lines))
 
 
 async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], retries: int = RETRIES) -> Path:
@@ -123,6 +165,7 @@ async def produce(c: AppContext, pid: str, steps: list[str], only: set[int], ret
                     if only:                    # a scene whose voice is asked again: its takes are chosen again
                         voices.forget_picks(work, [x["id"] for x in lines if x["scene"] in only])
                     voices.pick_takes(work, lines, voices.default_recordings(c, lines))
+                    await say_better(c, pid, work, voices.unsaid(work, lines))
             elif step == "clips":
                 await episode.clips(c, pid, work, only, RES, SEED, FULL)
             elif step == "verifier":

@@ -41,3 +41,21 @@ def test_the_take_most_like_the_character_among_those_that_say_the_line(tmp_path
     assert voices.pick_takes(tmp_path, lines, {"louise": Path("ref.wav")}) == {"s01_0": "s01_0_2_qwen.wav"}
     voices.forget_picks(tmp_path, ["s01_0"])
     assert json.loads((voix / "choix.json").read_text()) == {}
+
+
+def test_a_line_no_take_says_gets_a_spelling_to_read_it_with(tmp_path):
+    import json
+    from animstudio.production import voices
+    (tmp_path / "voix").mkdir()
+    (tmp_path / "voix" / "entendu.json").write_text(json.dumps({
+        "s11_0": {"said": 0.0, "heard": "force."}, "s01_0": {"said": 1.0, "heard": "Alors, convaincue ?"}}))
+    lines = [{"id": "s11_0", "scene": 11, "char": "lisnard", "text": "For sure !"},
+             {"id": "s01_0", "scene": 1, "char": "lisnard", "text": "Alors, convaincue ?"}]
+    bad = voices.unsaid(tmp_path, lines)
+    assert [(x["id"], x["heard"]) for x in bad] == [("s11_0", "force.")]
+
+    class LLM:
+        def structured(self, output_model, system, user, **kw):
+            assert "For sure" in user and "force" in user
+            return output_model(lines=[{"id": "s11_0", "say": "Fore shour !"}, {"id": "s99_0", "say": "x"}])
+    assert voices.respell(LLM(), bad) == {"s11_0": "Fore shour !"}

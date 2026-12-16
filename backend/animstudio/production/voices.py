@@ -9,6 +9,8 @@ import subprocess
 from contextlib import nullcontext
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from animstudio.core.gpu_queue import gpu_job
 from animstudio.core.schemas import Project, voice_sample
 from animstudio.pipeline import clip_check
@@ -134,6 +136,8 @@ def pick_takes(work: Path, lines: list[dict], refs: dict[str, Path] | None = Non
     voix = work / "voix"
     pick = json.loads((voix / "choix.json").read_text()) if (voix / "choix.json").is_file() else {}
     todo = [x for x in lines if not (pick.get(x["id"]) and (voix / pick[x["id"]]).is_file())]
+    path = voix / "entendu.json"
+    heard_best = json.loads(path.read_text()) if path.is_file() else {}
     files = [(x, f) for x in todo for f in _takes(voix, x["id"])]
     heard = clip_check.transcribe([f for _, f in files])
     like: dict[Path, float] = {}
@@ -148,9 +152,48 @@ def pick_takes(work: Path, lines: list[dict], refs: dict[str, Path] | None = Non
         said = [s for s in scored if s[0] >= clip_check.VOICE_MIN]
         score, sim, name, h = max(said, key=lambda s: s[1]) if said else max(scored)
         pick[x["id"]] = name
+        heard_best[x["id"]] = {"said": round(score, 2), "heard": h}
         print(f"{x['id']} : {name} ({score:.2f}, voix {sim:.2f}) « {h} »", flush=True)
     (voix / "choix.json").write_text(json.dumps(pick, indent=1, ensure_ascii=False), encoding="utf-8")
+    (voix / "entendu.json").write_text(json.dumps(heard_best, indent=1, ensure_ascii=False), encoding="utf-8")
     return pick
+
+
+def unsaid(work: Path, lines: list[dict]) -> list[dict]:
+    """The lines whose chosen take does not say them (Whisper), each with what it heard."""
+    path = work / "voix" / "entendu.json"
+    heard = json.loads(path.read_text()) if path.is_file() else {}
+    return [{**x, "heard": heard[x["id"]]["heard"]} for x in lines
+            if x["id"] in heard and heard[x["id"]]["said"] < clip_check.VOICE_MIN]
+
+
+class Respelling(BaseModel):
+    id: str
+    say: str
+
+
+class Respellings(BaseModel):
+    lines: list[Respelling]
+
+
+RESPELL_SYSTEM = (
+    "Une voix de synthèse française (Qwen3-TTS) lit les répliques d'une série. Pour certaines, Whisper a entendu "
+    "autre chose que le texte : la voix les prononce mal. Pour chacune, écris le texte à lui faire lire pour "
+    "qu'elle prononce juste : les mots étrangers en orthographe phonétique française (« For sure » se lit mal, "
+    "« Fore shour » se lit bien), un nom propre difficile en syllabes, un sigle en lettres. Garde tous les mots, "
+    "dans l'ordre, et la ponctuation ; ne change que l'écriture des mots mal prononcés.")
+
+
+def respell(llm, bad: list[dict], project_id: str | None = None) -> dict[str, str]:
+    """A spelling to read each badly said line with (the line's `say`), from the local LLM."""
+    user = "\n".join(f"- id {x['id']} : texte « {x['text']} »"
+                      + (f", lu comme « {x['say']} »" if x.get("say") else "") + f", entendu « {x['heard']} »"
+                      for x in bad)
+    out = llm.structured(output_model=Respellings, system=RESPELL_SYSTEM, user=user, purpose="voice_respell",
+                         project_id=project_id, mock_answer=lambda: Respellings(lines=[]))
+    ids = {x["id"] for x in bad}
+    old = {x["id"]: {x["text"], x.get("say", "")} for x in bad}
+    return {r.id: r.say.strip() for r in out.lines if r.id in ids and r.say.strip() and r.say.strip() not in old[r.id]}
 
 
 def _alive(pid: int) -> bool:

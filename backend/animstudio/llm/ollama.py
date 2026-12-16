@@ -8,6 +8,7 @@ Same contract as ClaudeClient: the answer is constrained to the output model's J
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable
 from contextlib import nullcontext
 from typing import Any
@@ -34,6 +35,14 @@ def installed_models(cfg: AppConfig) -> list[str]:
     return sorted(n.removesuffix(":latest") for n in names)
 
 
+def _runner_vram() -> int:
+    """Bytes of GPU memory held by Ollama's runners (llama-server, ollama)."""
+    out = subprocess.run(["nvidia-smi", "--query-compute-apps=process_name,used_memory", "--format=csv,noheader,nounits"],
+                         capture_output=True, text=True, timeout=10).stdout
+    return sum(int(mem) * 2**20 for name, mem in (row.rsplit(",", 1) for row in out.strip().splitlines() if "," in row)
+               if "llama" in name or "ollama" in name)
+
+
 def _text(content: str | list[dict]) -> str:
     if isinstance(content, str):
         return content
@@ -50,7 +59,8 @@ def _images(content: str | list[dict]) -> list[str]:
 # What the agent calls are, for the GPU queue panel
 PURPOSES = {"analyze": "analyse", "bible": "bible", "hooks": "accroches", "breakdown": "découpage", "direct": "metteur en scène",
             "follow_story": "prompts qui suivent la scène", "stage_from_image": "mouvement adapté à l'image",
-            "clip_look": "coup d'œil sur un plan", "scene_prompts": "prompts des personnages"}
+            "clip_look": "coup d'œil sur un plan", "scene_prompts": "prompts des personnages", "song": "parolier",
+            "voice_respell": "prononciation des répliques"}
 
 
 ATTEMPTS = 4          # one answer and up to three corrections
@@ -69,6 +79,7 @@ class OllamaClient:
         llm = self.cfg.llm
         if self._free_gpu:                      # the GPU is shared with ComfyUI: the queue gave it to us
             free_comfyui(self.cfg.comfyui.url)
+            self._back_on_gpu()
         body = {"model": llm.model, "messages": messages, "format": schema, "stream": False,
                 "options": {"num_ctx": llm.num_ctx, "num_predict": llm.max_tokens}}
         try:
@@ -80,6 +91,24 @@ class OllamaClient:
         if r.status_code >= 400:
             raise LLMError(f"Ollama : HTTP {r.status_code} {r.text[:300]}")
         return r.json()
+
+    def _back_on_gpu(self) -> None:
+        """A model Ollama loaded while the GPU was busy stays in RAM, run by the processor: Gemma 4 31B then took
+        minutes per answer instead of seconds (16 Dec 2026, loaded during a clip). Unloaded, it comes back on the
+        GPU that was just freed at the next request."""
+        try:
+            loaded = self.http.get("/api/ps", timeout=5).json().get("models", [])
+            if not loaded:
+                return
+            # /api/ps gives 1 to 2 GB for Gemma 4 31B, "all on the GPU", wherever it runs: what the card holds
+            # for Ollama's runner, against the models' size on disk, tells
+            disk = {m["name"]: m.get("size", 0) for m in self.http.get("/api/tags", timeout=5).json().get("models", [])}
+            need = sum(disk.get(m["name"], 0) for m in loaded)
+            if need and _runner_vram() < 0.8 * need:
+                for m in loaded:
+                    self.http.post("/api/generate", json={"model": m["name"], "keep_alive": 0}, timeout=30)
+        except (httpx.HTTPError, ValueError, OSError, subprocess.SubprocessError):
+            pass
 
     def _log(self, resp: dict, purpose: str, project_id: str | None) -> None:
         tin, tout = resp.get("prompt_eval_count", 0), resp.get("eval_count", 0)
