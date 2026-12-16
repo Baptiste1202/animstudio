@@ -29,7 +29,9 @@ import numpy as np
 from pydantic import BaseModel, Field
 
 # Calibrated on the author's review of episode 5 (11 Dec 2026): 0.18 judged good, 0.09 too soft
-LIPS_MIN = 0.12             # under it, the mouth does not follow the voice
+# 16 Dec 2026: 0.27 (Le Candidat Miroir, scene 15) still too soft next to 0.39-0.49: a clip under 0.30 is made
+# again once, the better of the two kept
+LIPS_MIN = 0.30             # under it, the mouth does not follow the voice well enough
 VOICE_MIN = 0.8             # share of the line's words heard in the take
 FACE_DROP = 0.2             # the clip's face this far below the start image's: someone else, or a drifted face
 FACE_MIN = 0.45             # ... and under this: 0.53 and 0.56 (scenes 14, 15 of episode 5) looked fine to the author

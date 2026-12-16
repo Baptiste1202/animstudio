@@ -348,3 +348,13 @@ def test_place_views_with_plates(client):
     bad = [{"id": "x", "name": "x", "plates": {"anime": "absent.png"}}]
     assert client.put(f"/api/places/{slug}/views", json=bad).status_code == 404
     assert client.delete(f"/api/places/{slug}/images/img_01.png").json()["views"][0]["plates"] == {}
+
+
+def test_a_speaking_character_is_drawn_mid_sentence(root):
+    from animstudio.core.schemas import DialogueLine
+    p, sc = _project_scene()
+    assets = _assets(root)
+    assert "mid-sentence" not in build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
+    sc.dialogues = [DialogueLine(character="macron", line="Bonjour !"), DialogueLine(character="narrateur", line="…")]
+    prompt = build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
+    assert "Macron is caught mid-sentence, speaking: lips slightly parted" in prompt
