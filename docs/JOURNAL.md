@@ -903,6 +903,19 @@ Une composition ne prend qu'une quinzaine de secondes. Chaque version en essaie 
 celle que Whisper comprend le mieux, première ligne comprise. L'auteur n'écoute que des versions déjà
 vérifiées.
 
+**Un compositeur plus gros chante mieux les paroles.** Le banc a fait composer les mêmes paroles (D) au modèle de
+l'application, ACE-Step turbo (2 milliards de paramètres, 8 étapes), et à ses deux grands frères de 4 milliards :
+
+| Modèle | Paroles comprises (3 tirages) | Calcul par chanson |
+|---|---|---|
+| turbo 2B, 8 étapes | 62 à 82 % (6 compositions) | ~15 s |
+| XL turbo 4B, 8 étapes | 51, 92, 84 % | ~20 s |
+| XL SFT 4B, 50 étapes | 98, 94, 98 % | ~52 s |
+
+Le modèle SFT, non distillé, prend trois fois plus de temps mais ne perd presque plus de lignes. Reste à
+l'oreille de l'auteur de juger le son. Pour l'instant, sa préférée reste la version 4, composée par le turbo,
+pour la musique et la diction.
+
 **Une voix par personnage (en test).** ACE-Step chante tout d'une seule voix. Le banc d'essai
 `scripts/music_bench.py` sépare le chant de l'orchestre, puis retrouve où chaque réplique est chantée. Il
 convertit ensuite chaque passage avec la voix de son personnage (Seed-VC, YingMusic-SVC, Vevo2) et remixe.
