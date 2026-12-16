@@ -6,6 +6,11 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Project, ProjectMusic } from "../types";
 
+// Composer models and voice converters tried on the bench (scripts/music_bench.py), 16 Dec 2026
+const MODEL: Record<string, string> = { turbo: "ACE-Step turbo 2B, 8 étapes (celui de l'application)",
+  xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)" };
+const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2" };
+
 const KIND: Record<string, string> = { intro: "Intro", couplet: "Couplet", "pré-refrain": "Pré-refrain",
   refrain: "Refrain", pont: "Pont", solo: "Solo", break: "Break", outro: "Outro" };
 
@@ -70,8 +75,10 @@ export default function MusicPanel({ project }: { project: Project }) {
         <div className="stack">
           <strong>Versions</strong>
           {m!.proposals.map((v) => (
-            <div key={v.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+            <div key={v.name} className="stack" style={{ gap: 4, borderTop: "1px solid var(--border, #ddd)", paddingTop: 6 }}>
+            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ minWidth: 90 }}>Version {v.n}</span>
+              {v.lyrics_set && <span className="badge" title="Les paroles changent quand le pseudo-scénario change ou que le parolier les réécrit : même lettre, mêmes paroles">paroles {v.lyrics_set}</span>}
               <audio controls preload="none" src={`/media/${v.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(v.seconds)} s</span>
               {v.first_word_s != null && (
@@ -89,7 +96,37 @@ export default function MusicPanel({ project }: { project: Project }) {
                     <button className="link" onClick={() => choose.mutate("")}>retirer</button></>
                 : <button disabled={choose.isPending} onClick={() => choose.mutate(v.name)}>Choisir cette chanson</button>}
             </div>
+            {v.test && <span className="muted">Testé : {v.test}</span>}
+            {(v.voices ?? []).map((x) => (
+              <div key={x.key} className="row" style={{ alignItems: "center", flexWrap: "wrap", paddingLeft: 90 }}>
+                <span style={{ minWidth: 200 }} title="Le chant est séparé de l'orchestre, chaque ligne est rechantée avec la voix de son personnage (ses vrais échantillons de voix), puis remixée">
+                  voix des personnages · {CONVERTER[x.converter] ?? x.converter}</span>
+                <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
+              </div>))}
+            {v.lyrics && (
+              <details style={{ paddingLeft: 90 }}><summary className="muted">paroles {v.lyrics_set} envoyées au compositeur</summary>
+                <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{v.lyrics}</pre></details>)}
+            </div>
           ))}
+        </div>
+      )}
+
+      {(m?.trials?.length ?? 0) > 0 && (
+        <div className="stack">
+          <strong>Essais d'autres modèles de compositeur</strong>
+          <span className="muted">Mêmes paroles et même style, composées par des modèles plus gros qui ne sont pas encore dans
+            l'application ; coupées comme les versions. Écoute-les pour comparer le son et la diction.</span>
+          {m!.trials!.map((t) => (
+            <div key={t.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}</span>
+              {t.lyrics_set && <span className="badge">paroles {t.lyrics_set}</span>}
+              <audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
+              <span className="muted">{Math.round(t.seconds)} s · {Math.round(t.compute_s)} s de calcul</span>
+              {t.first_word_s != null && <span className={`badge ${t.first_word_s <= 3 ? "badge-ok" : ""}`}>voix à {t.first_word_s.toFixed(1).replace(".", ",")} s</span>}
+              <span className={`badge ${t.heard_share >= 0.85 ? "badge-ok" : ""}`}
+                    title={t.missing.length ? "Lignes mal comprises par Whisper :\n" + t.missing.join("\n") : "Toutes les lignes sont comprises"}>
+                paroles comprises {Math.round(t.heard_share * 100)} %</span>
+            </div>))}
         </div>
       )}
 

@@ -491,8 +491,13 @@ export interface SongSection { kind: string; bars: number; lines: SongLine[]; pi
 export interface Song { title: string; tags: string; bpm: number; sections: SongSection[]; remarks: string[] }
 export interface SongVersion { n: number; name: string; key: string; seed: number; seconds: number; tags: string;
   lyrics: string; made_at: string; reference: string; heard_share?: number; missing?: string[];
-  first_word_s?: number | null; tries?: number[] }
+  first_word_s?: number | null; tries?: number[]; model?: string; test?: string; lyrics_set?: string;
+  voices?: { converter: string; key: string }[] }
+/** A composition of the same lyrics by another ACE-Step model (test bench, scripts/music_bench.py). */
+export interface SongTrial { name: string; key: string; model: string; seed: number; compute_s: number; seconds: number;
+  heard_share: number; missing: string[]; first_word_s: number | null; lyrics_set?: string }
 export interface ProjectMusic {
-  reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; lyrics_stale?: boolean;
+  reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; trials?: SongTrial[];
+  lyrics_stale?: boolean;
   status: { state?: string; step?: string; error?: string };
 }

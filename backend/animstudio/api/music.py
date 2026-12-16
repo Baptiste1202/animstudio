@@ -38,10 +38,11 @@ def _status(c: AppContext, pid: str) -> dict:
 def project_music(project_id: str, c: AppContext = Depends(ctx)):
     project = c.repo.get_project(project_id, with_scenes=False)
     f = song.folder(c, project_id) / "chanson.json"
+    versions, trials = song.tests(c, project_id)
     return {"reference": project.music_reference, "chosen": project.music_chosen,
             "song": json.loads(f.read_text()) if f.is_file() else None,
             "lyrics": (f.parent / "paroles.txt").read_text() if (f.parent / "paroles.txt").is_file() else "",
-            "proposals": song.proposals(c, project_id), "status": _status(c, project_id),
+            "proposals": versions, "trials": trials, "status": _status(c, project_id),
             "lyrics_stale": song.lyrics_stale(c, project_id)}
 
 

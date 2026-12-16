@@ -33,13 +33,36 @@ def folder(c: AppContext, pid: str) -> Path:
 
 
 def proposals(c: AppContext, pid: str) -> list[dict]:
-    out = []
-    for f in sorted(folder(c, pid).glob("proposition_*.json"), key=lambda p: int(p.stem.split("_")[1])):
+    return tests(c, pid)[0]
+
+
+def tests(c: AppContext, pid: str) -> tuple[list[dict], list[dict]]:
+    """The versions, each with what it tests: its lyrics (A, B… in order of first use: the lyrics are rewritten
+    when the scenario changes), a note, the same version sung again in the characters' voices (scripts/music_bench.py
+    voices); and the bench's compositions of the same lyrics by other ACE-Step models (music_bench.py compose)."""
+    root, sets = folder(c, pid), {}
+    trial_dir = root / "essais"
+
+    def lyrics_set(info: dict) -> str:
+        return sets.setdefault(info.get("lyrics", ""), chr(65 + len(sets))) if info.get("lyrics") else ""
+
+    versions = []
+    for f in sorted(root.glob("proposition_*.json"), key=lambda p: int(p.stem.split("_")[1])):
         info = json.loads(f.read_text())
         audio = next((a for a in f.parent.glob(f"{f.stem}.*") if a.suffix != ".json"), None)
         if audio:
-            out.append({**info, "name": audio.name, "key": f"projects/{pid}/musique/{audio.name}"})
-    return out
+            voices = [{"converter": a.stem[len(f.stem) + 1:], "key": f"projects/{pid}/musique/essais/{a.name}"}
+                      for a in sorted(trial_dir.glob(f"{f.stem}_*.flac"))]
+            versions.append({**info, "name": audio.name, "key": f"projects/{pid}/musique/{audio.name}",
+                             "lyrics_set": lyrics_set(info), "voices": voices})
+    trials = []
+    for f in sorted(trial_dir.glob("*_s*.json"), key=lambda p: p.stat().st_mtime):
+        audio = f.with_suffix(".flac")
+        if audio.is_file():
+            info = json.loads(f.read_text())
+            trials.append({**info, "name": audio.name, "key": f"projects/{pid}/musique/essais/{audio.name}",
+                           "lyrics_set": lyrics_set(info)})
+    return versions, trials
 
 
 def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:
@@ -174,7 +197,7 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
             if x is not best:
                 x["raw"].unlink(missing_ok=True)
         raw = best["raw"].rename(out / f"proposition_{k}_brut{best['raw'].suffix}")
-        info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "reference": ref_slug, "tags": song.tags,
+        info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "model": "turbo", "reference": ref_slug, "tags": song.tags,
                                           "bpm": song.bpm, "lyrics": lyrics,
                                           "made_at": datetime.now().isoformat(timespec="seconds"),
                                           "compute_s": sum(x["compute_s"] for x in tries),

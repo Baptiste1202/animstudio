@@ -72,7 +72,7 @@ def compose(c, pid: str, models: list[str], seed: int) -> None:
     out = song_run.folder(c, pid) / "essais"
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
-    song = music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text())
+    song = music.fit_bars(music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text()))
     lyrics = music.ace_lyrics(song, {})
     for model in models:
         with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai chanson {model}", pid):
@@ -90,7 +90,7 @@ def compose(c, pid: str, models: list[str], seed: int) -> None:
         share, missing = music.lyrics_heard(song, heard["text"])
         info = {"model": model, "seed": seed, "compute_s": round(took), "heard_share": share, "missing": missing,
                 "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
-                "seconds": round(b - a, 1), "heard": heard["text"]}
+                "seconds": round(b - a, 1), "heard": heard["text"], "lyrics": lyrics}
         (out / f"{model}_s{seed}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1))
         print(f"{model} : {took:.0f} s de calcul, paroles comprises {share:.0%}, voix à {info['first_word_s']} s, "
               f"{info['seconds']} s, manquent {len(missing)}", flush=True)
@@ -148,12 +148,13 @@ def convert(converter: str, src: Path, ref: Path, out_dir: Path, shift: int = 0)
     return made[-1]
 
 
-def sing(c, pid: str, src: Path, converters: list[str]) -> None:
+def sing(c, pid: str, src: Path, converters: list[str], song_json: Path | None = None) -> None:
     project = c.repo.get_project(pid)
     folder = song_run.folder(c, pid) / "essais"
     work = folder / f"travail_{src.stem}"
     work.mkdir(parents=True, exist_ok=True)
-    song = music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text())
+    # the lyrics the version was composed on (chanson.json changes when the lyrics are rewritten)
+    song = music.Song.model_validate_json((song_json or song_run.folder(c, pid) / "chanson.json").read_text())
     names = {norm(c.library.get(m.slug).name): m.slug for m in project.cast}
     names.update({norm(c.library.get(m.slug).name.split()[0]): m.slug for m in project.cast})
 
@@ -219,12 +220,13 @@ def main() -> None:
     v.add_argument("project")
     v.add_argument("song")
     v.add_argument("--converters", default="seedvc,ying")
+    v.add_argument("--song-json", type=Path, help="lyrics of an older version (default: chanson.json)")
     args = ap.parse_args()
     c = build_context(load_config())
     if args.cmd == "compose":
         compose(c, args.project, args.models.split(","), args.seed)
     else:
-        sing(c, args.project, Path(args.song), args.converters.split(","))
+        sing(c, args.project, Path(args.song), args.converters.split(","), args.song_json)
 
 
 if __name__ == "__main__":
