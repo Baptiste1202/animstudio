@@ -64,6 +64,9 @@ def references(storage_root: Path) -> list[dict]:
     return [reference(storage_root, p.parent.name) for p in sorted((storage_root / SONGS).glob("*/musique.json"))]
 
 
+FIRST_WORD_S = 3.0      # the first sung word within the first seconds: it holds the viewer (author, 16 Dec 2026)
+
+
 def seconds(song: Song) -> float:
     return sum(s.bars for s in song.sections) * 4 * 60 / song.bpm
 
@@ -78,10 +81,11 @@ Règles :
 - Le refrain reprend mot pour mot une ou deux répliques fortes du scénario (la plus drôle, la plus absurde) ; il
   revient deux fois. Tu n'inventes aucune parole.
 - Une ligne chantée fait au plus 12 syllabes ; une réplique plus longue se coupe en deux lignes.
-- Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Une section instrumentale (intro, solo,
-  break) dure 2 à 4 mesures et montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
+- Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Une section instrumentale (solo, break,
+  outro sans voix) dure 2 à 4 mesures, une intro une mesure au plus ; chacune montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
   exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
-- La chanson commence vite : l'intro instrumentale fait au plus 2 mesures, la première réplique arrive avant 8 s.
+- La chanson commence par la voix : la première réplique est chantée dans les 2 à 3 premières secondes (pas
+  d'intro, ou une intro d'une seule mesure). Le gag qu'aurait montré l'intro va dans un break plus loin.
 - Durée totale : 55 à 75 secondes. Compte 2 mesures pour une ligne chantée, 4 mesures par section instrumentale.
 - picture des sections chantées : qui chante et ce qu'il fait, en une phrase.
 - tags : le style musical en anglais pour le compositeur (genre, instruments, voix, énergie), inspiré de la
@@ -130,6 +134,14 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
             problems.append(f"section instrumentale ({s.kind}) sans gag à l'image")
     if not re.search(r"\b(female|male|woman|man|women|men)\b.*\bvocals?\b|\bvocals?\b.*\b(female|male)\b", song.tags.lower()):
         problems.append("tags : précise la voix (female vocals ou male vocals, comme les personnages qui chantent)")
+    lead = 0
+    for s in song.sections:
+        if s.lines:
+            break
+        lead += s.bars
+    if lead * 4 * 60 / song.bpm > FIRST_WORD_S:
+        problems.append(f"{lead} mesures avant la première réplique ({lead * 240 / song.bpm:.1f} s) : la voix arrive "
+                        f"dans les {FIRST_WORD_S:g} premières secondes (une mesure d'intro au plus)")
     length = seconds(song)
     if not 45 <= length <= 90:
         problems.append(f"durée de {length:.0f} s : vise 55 à 75 s (ajuste les mesures)")
@@ -144,7 +156,7 @@ def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: d
 
     def mock() -> Song:
         return Song(title=title, tags=ref["style_tags"] + ", female vocals", bpm=int(ref.get("bpm", 120)), sections=[
-            SongSection(kind="intro", bars=2, picture="(simulation) le décor"),
+            SongSection(kind="intro", bars=1, picture="(simulation) le décor"),
             *[SongSection(kind="couplet", bars=2, lines=[SongLine(singer=x["char"], text=x["text"])],
                           picture=f"{x['char']} chante") for x in lines]])
     return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref, looks),
@@ -204,6 +216,30 @@ def ace_graph(tags: str, lyrics: str, bpm: int, seconds_: float, seed: int, pref
         "18": {"class_type": "VAEDecodeAudio", "inputs": {"samples": ["3", 0], "vae": ["97", 2]}},
         "106": {"class_type": "SaveAudio", "inputs": {"audio": ["18", 0], "filename_prefix": prefix}},
     }
+
+
+INTRO_SLACK_S = 12.0    # ACE-Step adds an intro of its own (8 to 18 s on 16 Dec 2026): extra time, cut afterwards
+
+
+def start_cut(first_word_s: float | None, bpm: int) -> float:
+    """Where a composed version starts in the episode: one bar before its first sung word (the end of the band's
+    intro, on the beat the voice comes in on), never later than the word itself."""
+    if first_word_s is None:
+        return 0.0
+    return round(max(0.0, first_word_s - 4 * 60 / bpm), 3)
+
+
+def end_cut(last_word_s: float | None, song: Song, total_s: float) -> float:
+    """Where it ends: after its last sung word, the instrumental sections written after it and one bar to ring out
+    (ACE-Step, given extra time, may play on)."""
+    if last_word_s is None:
+        return total_s
+    tail = 0
+    for s in reversed(song.sections):
+        if s.lines:
+            break
+        tail += s.bars
+    return round(min(total_s, last_word_s + (tail + 1) * 4 * 60 / song.bpm), 3)
 
 
 def compose(comfy_url: str, graph: dict, dest: Path, timeout_s: int = 900) -> Path:

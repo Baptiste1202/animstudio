@@ -489,7 +489,8 @@ export interface SongLine { singer: string; text: string }
 export interface SongSection { kind: string; bars: number; lines: SongLine[]; picture: string }
 export interface Song { title: string; tags: string; bpm: number; sections: SongSection[]; remarks: string[] }
 export interface SongVersion { n: number; name: string; key: string; seed: number; seconds: number; tags: string;
-  lyrics: string; made_at: string; reference: string; heard_share?: number; missing?: string[] }
+  lyrics: string; made_at: string; reference: string; heard_share?: number; missing?: string[];
+  first_word_s?: number | null }
 export interface ProjectMusic {
   reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[];
   status: { state?: string; step?: string; error?: string };

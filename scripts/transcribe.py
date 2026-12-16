@@ -1,12 +1,26 @@
 """Whisper (medium, CPU, French) on each file given: prints a JSON list of the texts. Runs in Whisper's own venv
 (~/.local/share/whisper-venv), called by animstudio.pipeline.clip_check.transcribe.
 
-  ~/.local/share/whisper-venv/bin/python -I scripts/transcribe.py a.wav b.wav"""
+  ~/.local/share/whisper-venv/bin/python -I scripts/transcribe.py [--timed] a.wav b.wav
+
+--timed: each item is {"text", "first", "last"}, the seconds where the first word starts and the last one ends
+(null when nothing is heard)."""
 import json
 import sys
 
 from faster_whisper import WhisperModel
 
+timed = "--timed" in sys.argv
+files = [a for a in sys.argv[1:] if a != "--timed"]
 model = WhisperModel("medium", device="cpu", compute_type="int8")
-print(json.dumps(["".join(s.text for s in model.transcribe(f, language="fr")[0]).strip() for f in sys.argv[1:]],
-                 ensure_ascii=False))
+out = []
+for f in files:
+    segments = list(model.transcribe(f, language="fr", word_timestamps=timed)[0])
+    text = "".join(s.text for s in segments).strip()
+    if timed:
+        words = [w for s in segments for w in (s.words or [])]
+        out.append({"text": text, "first": round(words[0].start, 2) if words else None,
+                    "last": round(words[-1].end, 2) if words else None})
+    else:
+        out.append(text)
+print(json.dumps(out, ensure_ascii=False))

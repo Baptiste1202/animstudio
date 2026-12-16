@@ -834,6 +834,34 @@ nouveaux épisodes bouclent par défaut, avec une case à cocher dans les régla
 Au passage, l'enregistrement de la bible de la série depuis l'application effaçait les commentaires du
 fichier et en cassait la mise en page. Elle l'écrit maintenant comme on l'écrit à la main.
 
+**Une règle écrite ne suffit pas, il faut la vérifier.** Avec la nouvelle règle dans la bible, l'agent
+d'actualité a bien ramené Marine au comptoir « exactement comme au début ». Puis il a ajouté un dernier plan
+de Léna, avec un clin d'œil et « Allez, on recommence ? ». Il a aussi glissé « une manœuvre des
+mondialistes », un cliché complotiste que la bible interdit. Sa relecture automatique vérifie maintenant
+trois choses :
+- le dernier moment montre le politique du premier ;
+- il ne dit pas au revoir (clin d'œil, selfie, face caméra) ;
+- aucun cliché complotiste connu n'apparaît.
+
+Quand un point manque, l'agent reprend son texte.
+
+**La voix doit arriver tout de suite.** L'auteur a écouté les trois premières versions de la chanson. Il
+aime l'intro de la 1 et celle de la 3, et le pré-refrain de la 2. Mais les paroles doivent arriver dans les
+2 à 3 premières secondes. La mesure l'explique : le parolier prévoyait 3,7 s d'intro, et ACE-Step en
+ajoutait de lui-même. La première parole tombait à 8, 15 et 18 s. Le chant prenait du retard et la fin
+n'était jamais chantée. Désormais :
+- ACE-Step reçoit 12 s de plus ;
+- Whisper repère le premier et le dernier mot chanté ;
+- la version est coupée une mesure avant le premier mot, et après le dernier, une fois passées les sections
+  instrumentales prévues.
+
+On garde ainsi la fin de l'intro, celle qui lance la voix. Le panneau affiche « voix à x s ».
+
+Deux limites restent :
+- **une seule voix pour tous les personnages** : ACE-Step chante tout avec la même ;
+- **un léger grésillement** sur certaines versions : ce n'est pas de l'écrêtage, le pic reste sous 0 dB.
+  C'est le modèle « turbo » en 8 étapes.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

@@ -345,6 +345,13 @@ def real_people(idea: IdeaOut, chars: list[Character]) -> tuple[list[str], list[
     return real, [c.name for c in cast if not is_public_figure(c)]
 
 
+# The ending of a looping episode (serie.yaml, "La fin"): no farewell to the viewer in its last moment
+GOODBYE = re.compile(r"clin d['’]\s*[œo]e?il|selfie|face (à la )?caméra|\bmoralité\b", re.IGNORECASE)
+# Conspiracy clichés the series never puts in anyone's mouth, even to mock them (serie.yaml, "satire")
+CONSPIRACY = re.compile(r"mondialist\w*|grand remplacement|nouvel ordre mondial|complot (juif|mondial)\w*|"
+                        r"\b(les )?illuminati\b", re.IGNORECASE)
+
+
 def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
     by_slug = {c.slug: c for c in chars}
     max_words = int(duration_s * 2.5 * 2.2)        # the script also holds the staging, not only the lines
@@ -375,6 +382,16 @@ def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
         if real and not any(named(n, first) for n in real):
             problems.append(f"le premier moment doit montrer une personnalité réelle ({', '.join(real)}) ; les "
                             "personnages inventés et Léna n'ouvrent jamais un épisode")
+        last = next((l for l in reversed(out.script.splitlines()) if l.strip()), "")
+        opener = [n for n in real if named(n, first)]
+        if opener and last is not first and not any(named(n, last) for n in opener):
+            problems.append(f"l'épisode tourne en boucle : le dernier moment revient sur {opener[0]}, qui l'ouvre, au "
+                            "même endroit et dans le même cadre qu'au premier moment (Léna place sa pique avant)")
+        if m := GOODBYE.search(last):
+            problems.append(f"le dernier moment ne dit pas au revoir (« {m.group(0)} ») : pas de clin d'œil, de "
+                            "selfie ni de réplique face caméra, la dernière réplique relance la première")
+        problems += [f"« {m.group(0)} » est un cliché complotiste, interdit même dans la bouche d'un personnage "
+                     "ridicule : trouve-lui une autre excuse" for m in CONSPIRACY.finditer(out.script)]
         if word_count(out.script) > max_words:
             problems.append(f"scénario trop long ({word_count(out.script)} mots, au plus {max_words}) : raccourcis")
         return problems

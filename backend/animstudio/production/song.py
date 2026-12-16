@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import json
 import os
+import subprocess
 import time
 import traceback
 from datetime import datetime
@@ -52,6 +53,20 @@ def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:
     return music.scenario_lines(project.script, keys), names
 
 
+def audio_seconds(path: Path) -> float:
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                       capture_output=True, text=True, check=True)
+    return float(p.stdout.strip())
+
+
+def trim(src: Path, dst: Path, a: float, b: float) -> None:
+    """The part [a, b] of a version, with a few ms of fade so the cut does not click."""
+    fade = max(0.0, b - a - 0.6)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af",
+                    f"atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={fade:.3f}:d=0.6",
+                    str(dst)], check=True)
+
+
 def save_status(c: AppContext, project_id: str, **data) -> None:
     path = folder(c, project_id) / "statut.json"
     old = json.loads(path.read_text()) if path.is_file() else {}
@@ -83,13 +98,22 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
             free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
             asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
             t = time.time()
-            graph = music.ace_graph(song.tags, lyrics, song.bpm, length, seed=k, prefix=f"animstudio/musique/{pid}_{k}")
-            dst = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}")
-        heard = clip_check.transcribe([dst])[0]
-        share, missing = music.lyrics_heard(song, heard)
+            # extra time for the intro ACE-Step adds of its own, so the last lines are still sung
+            graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=k,
+                                    prefix=f"animstudio/musique/{pid}_{k}")
+            raw = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}_brut")
+        heard = clip_check.transcribe_timed([raw])[0]
+        # the version as the episode plays it: the voice one bar in, the tail after the last line trimmed
+        a = music.start_cut(heard["first"], song.bpm)
+        b = music.end_cut(heard["last"], song, audio_seconds(raw))
+        dst = out / f"proposition_{k}{raw.suffix}"
+        trim(raw, dst, a, b)
+        share, missing = music.lyrics_heard(song, heard["text"])
         (out / f"proposition_{k}.json").write_text(json.dumps({
-            "heard_share": share, "missing": missing, "heard": heard,
-            "n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm, "seconds": round(length, 1),
+            "heard_share": share, "missing": missing, "heard": heard["text"],
+            "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
+            "cut_s": [a, b], "raw": raw.name,
+            "n": k, "seed": k, "reference": ref_slug, "tags": song.tags, "bpm": song.bpm, "seconds": round(b - a, 1),
             "lyrics": lyrics, "made_at": datetime.now().isoformat(timespec="seconds"),
             "compute_s": round(time.time() - t)}, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"version {k} : {dst.name} ({time.time() - t:.0f} s)", flush=True)

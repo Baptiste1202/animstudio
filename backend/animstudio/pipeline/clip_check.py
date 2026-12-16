@@ -202,6 +202,16 @@ def transcribe(wavs: list[Path]) -> list[str]:
     return json.loads(p.stdout)
 
 
+def transcribe_timed(wavs: list[Path]) -> list[dict]:
+    """Like transcribe, with the seconds of the first and last words heard: {"text", "first", "last"}."""
+    if not WHISPER.is_file() or not wavs:
+        return [{"text": "", "first": None, "last": None} for _ in wavs]
+    p = subprocess.run([str(WHISPER), "-I", str(TRANSCRIBE), "--timed", *map(str, wavs)], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError("Whisper : " + p.stderr[-400:])
+    return json.loads(p.stdout)
+
+
 def same_speaker(reference: Path, wavs: list[Path]) -> list[float]:
     """How much each file sounds like the reference recording (about 0.6: drifted, 0.8: the same person);
     None-like zeros when the tool is not installed. 16 Dec 2026: of Louise Montangon's three takes of a line, the

@@ -145,3 +145,23 @@ def test_an_invented_character_never_opens_the_episode(cfg):
     text = news.scenario_request(cfg, idea, [], chars, 60)
     assert "Personnalités réelles (l'une d'elles ouvre l'épisode) : Jean-Luc Mélenchon" in text
     assert "Personnages inventés (jamais en ouverture) : Léna, Gaspard le Crieur" in text
+
+
+def test_a_looping_ending_comes_back_to_the_opening_politician(cfg):
+    # 16 Dec 2026: an ending that concludes loses the audience; the episode loops on its opening politician
+    chars = [Character(slug="lena", name="Léna", tags=["héroïne"], source_images=["a.jpg"]),
+             Character(slug="marine-lepen", name="Marine Le Pen", source_images=["m.jpg"])]
+    idea = news.IdeaOut(title="t", headline_ids=[], news="n", angle="a", characters=["lena", "marine-lepen"],
+                        new_characters=[])
+    cast = [news.CastOut(slug=s, role="r") for s in idea.characters]
+    check = news.check_scenario(idea, chars, 60)
+    start = "0s | Plan moyen | Marine au comptoir. | MARINE : « Le prix pour sauver la France ! »\n"
+    loop = news.ScenarioOut(title="t", logline="l", cast=cast, new_characters=[], script=start +
+                            "5s | Plan moyen | Léna croise les bras. | LÉNA : « Et la clé ? »\n"
+                            "10s | Plan moyen | Marine au comptoir, comme au début. | MARINE : « Un détail ! »")
+    assert check(loop) == []
+    wink = loop.model_copy(update={"script": loop.script + "\n15s | Selfie | Léna, clin d'œil. | LÉNA : « Bref. »"})
+    problems = " | ".join(check(wink))
+    assert "revient sur Marine Le Pen" in problems and "ne dit pas au revoir" in problems
+    plot = loop.model_copy(update={"script": loop.script.replace("Un détail !", "Une manœuvre des mondialistes !")})
+    assert any("cliché complotiste" in p for p in check(plot))
