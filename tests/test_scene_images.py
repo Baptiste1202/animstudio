@@ -358,3 +358,14 @@ def test_a_speaking_character_is_drawn_mid_sentence(root):
     sc.dialogues = [DialogueLine(character="macron", line="Bonjour !"), DialogueLine(character="narrateur", line="…")]
     prompt = build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
     assert "Macron is caught mid-sentence, speaking: lips slightly parted" in prompt
+
+
+def test_a_costume_for_one_shot_replaces_the_characters_own(root):
+    p, sc = _project_scene()
+    assets = _assets(root)
+    own = assets.characters["macron"][0].outfit.strip().rstrip(".")
+    sc.outfits = {"macron": "a refined bourgeois coat with an oversized white cravat"}
+    prompt = build_prompt(p, sc, assets, pick_references(p, sc, assets, 14))
+    assert "Macron wears: a refined bourgeois coat with an oversized white cravat." in prompt
+    assert "does not wear the outfit of their reference images" in prompt
+    assert not own or own not in prompt

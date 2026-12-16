@@ -235,7 +235,11 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
             if char and char.description.strip():
                 parts.append(f"{char.name} looks like this (as in the references, face first): "
                              f"{char.description.strip().rstrip('.')}.")
-            if char and char.outfit:
+            worn = scene.outfits.get(slug, "").strip().rstrip(".")
+            if char and worn:               # the shot's costume wins over the reference's
+                parts.append(f"In this shot {char.name} does not wear the outfit of their reference images: "
+                             f"take only their face, hair and body from them. {char.name} wears: {worn}.")
+            elif char and char.outfit:
                 parts.append(f"{char.name} wears: {char.outfit.strip().rstrip('.')}.")
     if "place" in refs.roles:
         parts.append(f"{_show(refs, 'place').capitalize()} the place: use it as a guide for the architecture, "

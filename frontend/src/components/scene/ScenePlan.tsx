@@ -10,7 +10,7 @@ import SceneCast from "../SceneCast";
 import SceneDirector from "./SceneDirector";
 
 const draftOf = (s: Scene) => ({ summary: s.summary, duration_s: s.duration_s, dialogues: s.dialogues, sfx: s.sfx,
-                                 ambience: s.ambience, card: s.card ?? "" });
+                                 ambience: s.ambience, card: s.card ?? "", outfits: s.outfits ?? {} });
 
 export default function ScenePlan({ project, scene: s, onDirty }: {
   project: Project; scene: Scene; onDirty: (dirty: boolean) => void;
@@ -20,7 +20,7 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
   const name = (slug: string) => chars.data?.find((c) => c.slug === slug)?.name ?? slug;
   const [d, setD] = useState(() => draftOf(s));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => setD(draftOf(s)), [s.summary, s.duration_s, JSON.stringify(s.dialogues), s.sfx, s.ambience, s.card]);
+  useEffect(() => setD(draftOf(s)), [s.summary, s.duration_s, JSON.stringify(s.dialogues), s.sfx, s.ambience, s.card, JSON.stringify(s.outfits)]);
   const dirty = JSON.stringify(d) !== JSON.stringify(draftOf(s));
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   const save = useMutation({
@@ -41,6 +41,16 @@ export default function ScenePlan({ project, scene: s, onDirty }: {
         <SceneCast project={project} scene={s} />
         <span className="muted">Retirer ou ajouter un personnage réécrit les prompts de l'image et de l'animation.</span>
       </div>
+      {s.characters.length > 0 && (
+        <div className="form-grid">
+          {s.characters.map((slug) => (
+            <label key={slug} className="field">Costume de {name(slug)} dans ce plan (anglais)
+              <input value={d.outfits[slug] ?? ""} placeholder="le sien (fiche du personnage)"
+                     title="Un déguisement : remplace le costume de sa fiche pour l'image de ce plan"
+                     onChange={(e) => setD({ ...d, outfits: { ...d.outfits, [slug]: e.target.value } })} /></label>
+          ))}
+        </div>
+      )}
       <div className="row">
         <strong>Répliques</strong>
         <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>durée de la scène (s)

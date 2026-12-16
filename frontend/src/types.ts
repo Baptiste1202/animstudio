@@ -177,6 +177,7 @@ export interface Scene {
   ambience: string;
   card: string;
   whole_in_edit?: boolean;
+  outfits?: Record<string, string>;
   use_last_image: boolean;
   end_image_prompt: string;
   end_location: string;
