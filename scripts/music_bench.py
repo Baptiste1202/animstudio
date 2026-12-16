@@ -68,7 +68,20 @@ def norm(word: str) -> str:
 
 # --- compose: the same lyrics by each ACE-Step model ------------------------------------------------------
 
-def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None) -> None:
+def timbre_reference(c, slug: str) -> str:
+    """The character's real voice clips end to end (30 s at most, what ACE-Step reads), in ComfyUI's input folder."""
+    clips = sorted(c.storage.path(f"library/characters/{slug}/voice").glob("*.wav"))
+    name = f"animstudio_timbre_{slug}.wav"
+    dst = Path.home() / "ComfyUI" / "input" / name
+    inputs = sum((["-i", str(p)] for p in clips), [])
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-filter_complex",
+                    "".join(f"[{i}:a]" for i in range(len(clips))) + f"concat=n={len(clips)}:v=0:a=1[a]", "-map", "[a]",
+                    "-t", "30", "-ar", "48000", "-ac", "2", str(dst)], check=True)
+    return name
+
+
+def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None,
+            timbre: str | None = None) -> None:
     out = song_run.folder(c, pid) / "essais"
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
@@ -82,7 +95,10 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
             graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S, seed=seed,
                                     prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
             # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
-            name = f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}" if shift else "")
+            name = (f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}".replace(".", "p") if shift else "")
+                    + (f"_voix-{timbre}" if timbre else ""))
+            if timbre:      # the composer sings in the character's own timbre: no separation, no conversion
+                music.with_timbre(graph, timbre_reference(c, timbre))
             if cfg:
                 graph["3"]["inputs"]["cfg"] = cfg
             if shift:
@@ -95,6 +111,7 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
         song_run.trim(raw, dst, a, b)
         share, missing = music.lyrics_heard(song, heard["text"])
         info = {"model": model, "seed": seed, "cfg": graph["3"]["inputs"]["cfg"], "shift": graph["78"]["inputs"]["shift"],
+                "timbre": timbre,
                 "compute_s": round(took), "heard_share": share, "missing": missing,
                 "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
                 "seconds": round(b - a, 1), "heard": heard["text"], "lyrics": lyrics}
@@ -225,6 +242,7 @@ def main() -> None:
     a.add_argument("--seed", type=int, default=1)
     a.add_argument("--cfg", type=float, help="classifier-free guidance (default: the model's)")
     a.add_argument("--shift", type=float, help="sampling shift (default 3)")
+    a.add_argument("--timbre", help="character whose real voice clips set the singing timbre")
     v = sub.add_parser("voices")
     v.add_argument("project")
     v.add_argument("song")
@@ -233,7 +251,7 @@ def main() -> None:
     args = ap.parse_args()
     c = build_context(load_config())
     if args.cmd == "compose":
-        compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift)
+        compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift, args.timbre)
     else:
         sing(c, args.project, Path(args.song), args.converters.split(","), args.song_json)
 

@@ -314,6 +314,16 @@ def end_cut(last_word_s: float | None, song: Song, total_s: float) -> float:
     return round(min(total_s, last_word_s + (tail + 1) * 4 * 60 / song.bpm), 3)
 
 
+def with_timbre(graph: dict, audio_name: str) -> dict:
+    """The graph singing in the timbre of a reference voice (ACE-Step 1.5, at most 30 s are used): audio_name is a
+    file in ComfyUI's input folder, encoded by the checkpoint's VAE, set on the positive conditioning."""
+    graph["200"] = {"class_type": "LoadAudio", "inputs": {"audio": audio_name}}
+    graph["201"] = {"class_type": "VAEEncodeAudio", "inputs": {"audio": ["200", 0], "vae": ["97", 2]}}
+    graph["202"] = {"class_type": "ReferenceTimbreAudio", "inputs": {"conditioning": ["94", 0], "latent": ["201", 0]}}
+    graph["3"]["inputs"]["positive"] = ["202", 0]
+    return graph
+
+
 def compose(comfy_url: str, graph: dict, dest: Path, timeout_s: int = 900) -> Path:
     """Runs one ACE-Step graph in ComfyUI and copies its audio to dest (the caller holds the GPU queue)."""
     req = urllib.request.Request(f"{comfy_url}/prompt", json.dumps({"prompt": graph}).encode(),

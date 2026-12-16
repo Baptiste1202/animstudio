@@ -922,6 +922,22 @@ convertit ensuite chaque passage avec la voix de son personnage (Seed-VC, YingMu
 Premier essai, avec Seed-VC sur la version 4 : les voix changent bien de personnage. Mais une ligne de
 Marine peut encore partir avec la voix de Léna quand le compositeur l'a chantée au mauvais endroit.
 
+**Ce que l'oreille dit, et ce que la mesure confirme.** L'auteur a écouté les essais :
+- XL SFT : bonne musique, mais des voix « métalliques, comme en plus basse résolution ». La mesure le
+  confirme : trop d'aigus entre 8 et 12 kHz et presque rien au-dessus de 16 kHz (−48 dB, contre −28 dB pour
+  turbo). Baisser le CFG de 7 à 4 n'y change rien : c'est le modèle lui-même.
+- Version 1 (turbo) : la plus agréable, les autres « font trop IA ».
+- Voix des personnages : Seed-VC, YingMusic-SVC et Vevo2 ne tiennent pas la route. On reconnaît un peu les
+  personnages, mais c'est pénible à écouter.
+
+Ces convertisseurs « zéro donnée » ne reçoivent qu'un court extrait (7 s pour Léna, 43 s pour Marine). Ils
+partent en plus d'une voix séparée d'un mix plein de guitares saturées. Dernier essai sans entraînement : donner
+au compositeur l'extrait de voix comme timbre de référence. ACE-Step attend là un morceau de musique, pas une
+voix parlée : il ne chante plus que le refrain en boucle (turbo, 26 % des paroles), voire plus rien (XL SFT).
+
+La prochaine piste demande des données : entraîner un modèle de voix par personnage (RVC), sur 10 à 20 minutes
+de voix propre chacun.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

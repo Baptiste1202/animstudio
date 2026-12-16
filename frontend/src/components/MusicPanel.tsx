@@ -119,7 +119,9 @@ export default function MusicPanel({ project }: { project: Project }) {
           {m!.trials!.map((t) => (
             <div key={t.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}
-                {t.cfg != null && t.model === "xl_sft" && <span className="muted"> · CFG {t.cfg}{t.shift != null && t.shift !== 3 ? ` · shift ${t.shift}` : ""}</span>}</span>
+                {t.cfg != null && t.model === "xl_sft" && <span className="muted"> · CFG {t.cfg}{t.shift != null && t.shift !== 3 ? ` · shift ${t.shift}` : ""}</span>}
+                {t.timbre && <span title="Le compositeur chante directement avec le timbre de ses vrais extraits de voix (30 s au plus), sans séparation ni conversion">
+                  {" "}· voix de référence : <strong>{names[t.timbre] ?? t.timbre}</strong></span>}</span>
               {t.lyrics_set && <span className="badge">paroles {t.lyrics_set}</span>}
               <audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(t.seconds)} s · {Math.round(t.compute_s)} s de calcul</span>
