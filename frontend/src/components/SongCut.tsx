@@ -48,7 +48,9 @@ export function SongSegment({ project, start, end }: { project: Project; start: 
   );
 }
 
-export default function SongCut({ project, create }: { project: Project; create?: React.ReactNode }) {
+export default function SongCut({ project, create, openScene }: {
+  project: Project; create?: React.ReactNode; openScene?: (sceneId: string) => void;
+}) {
   const qc = useQueryClient();
   const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
   const cast = new Set(project.cast.map((m) => m.slug));
@@ -144,7 +146,7 @@ export default function SongCut({ project, create }: { project: Project; create?
         <p className="error">{(saved.error ?? preview.error ?? validate.error)!.message}</p>)}
       <table>
         <thead><tr><th /><th className="num">Début</th><th className="num">Durée</th><th>Chanté</th><th>Musique</th>
-          <th>Image prévue par le parolier</th>{scenes.length > 0 && <th>Plan</th>}<th /></tr></thead>
+          <th>Image prévue par le parolier</th>{scenes.length > 0 && <th>Le plan</th>}<th /></tr></thead>
         <tbody>{shown.map((m, i) => {
           const shot = shotOf(m, scenes);
           return (
@@ -166,8 +168,12 @@ export default function SongCut({ project, create }: { project: Project; create?
               <td><span className={`badge ${m.energy === "pic" || m.burst ? "badge-warn" : ""}`}>
                 {ENERGY[m.energy]}{m.rise && `, ${m.rise}`}{m.burst && ", explosion"}</span></td>
               <td className="muted">{m.picture}</td>
-              {scenes.length > 0 && <td>{shot ? <span className="muted">plan {shot.order + 1}
-                  {Math.abs(shot.duration_s - m.duration) >= 0.06 && " (gardé, durée ajustée)"}</span>
+              {scenes.length > 0 && <td>{shot ? <span>
+                  <button className="link" onClick={() => openScene?.(shot.id)} title="Ouvrir ce plan dans l'atelier (étape Scènes)">
+                    plan {shot.order + 1}{shot.validated ? " ✓" : ""}</button>
+                  {Math.abs(shot.duration_s - m.duration) >= 0.06 && <span className="muted"> (gardé, durée ajustée)</span>}
+                  {" "}{shot.summary}
+                  {shot.on_beat && <span className="badge" style={{ marginLeft: 6 }}>en rythme</span>}</span>
                                                 : <span className="badge badge-warn">à refaire</span>}</td>}
               <td style={{ whiteSpace: "nowrap" }}>
                 <button className="link" disabled={m.duration < 2 * MIN_S} title="Couper ce moment en deux plans, au milieu (déplace ensuite la coupure)"

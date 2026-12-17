@@ -317,7 +317,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
             </div>
           ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
           {project.music_chosen && (
-            <SongCut project={project} create={
+            <SongCut project={project} openScene={openScene} create={
               <RunButton project={project} step="breakdown" primary={project.scenes.length === 0}
                          label={project.scenes.length ? "Recréer toutes les scènes" : "Créer les scènes"} />} />)}
         </div>
@@ -362,7 +362,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
           l'atelier (étape Scènes) : plan, personnages, image, animation et voix au même endroit.</p>
       </div>
 
-      {project.scenes.length > 0 && (
+      {project.scenes.length > 0 && !music && (
         <div className="card">
           <table>
             <thead><tr><th>Scène</th>{music && <><th className="num">Temps</th><th>Chanté</th></>}
