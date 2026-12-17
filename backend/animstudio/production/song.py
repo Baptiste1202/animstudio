@@ -13,6 +13,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -163,11 +164,12 @@ def audio_seconds(path: Path) -> float:
     return float(p.stdout.strip())
 
 
-def trim(src: Path, dst: Path, a: float, b: float) -> None:
-    """The part [a, b] of a version, with a few ms of fade so the cut does not click."""
-    fade = max(0.0, b - a - 0.6)
+def trim(src: Path, dst: Path, a: float, b: float, fade_out: float = 0.6) -> None:
+    """The part [a, b] of a version, with a few ms of fade so the cut does not click (a looping song: no fade out
+    to speak of, its end runs into its start)."""
+    fade = max(0.0, b - a - fade_out)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-af",
-                    f"atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={fade:.3f}:d=0.6",
+                    f"atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,afade=t=in:d=0.02,afade=t=out:st={fade:.3f}:d={fade_out}",
                     str(dst)], check=True)
 
 
@@ -203,16 +205,16 @@ def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict
     heard = heard or clip_check.transcribe_words([raw])[0]
     first, last, placed = music.sung_span(song, heard["words"])
     a = music.start_cut(first, song.bpm)
-    b = music.end_cut(last, song, audio_seconds(raw))
-    bar = 4 * 60 / song.bpm
-    if b - a > music.MAX_SONG_S + 0.5:
-        # a minute at most (author, 17 Dec 2026): the song ends one bar after its last whole line in the minute,
-        # not in the middle of a line or of a solo
-        ends = [x["end"] for x in placed if x["end"] + bar <= a + music.MAX_SONG_S]
-        b = round(max(ends) + bar, 3) if ends else a + music.MAX_SONG_S
+    # The whole song is kept (author, 17 Dec 2026): its length is the lyricist's and the composer's business
+    total = audio_seconds(raw)
+    b = music.end_cut(last, song, total)
+    loop = c.repo.get_project(pid, with_scenes=False).settings.loop
+    if loop:        # TikTok replays it: a whole number of bars, so the loop comes back on the beat
+        bar = 4 * 60 / song.bpm
+        b = round(min(total, a + math.ceil((b - a) / bar - 0.05) * bar), 3)
     placed = [{**x, "end": min(x["end"], b)} for x in placed if x["start"] < b - 0.3]
     dst = out / f"proposition_{k}.flac"
-    trim(raw, dst, a, b)
+    trim(raw, dst, a, b, fade_out=0.08 if loop else 0.6)
     share, missing = music.lyrics_heard(song, heard["text"])
     info = {**info, "heard_share": share, "missing": missing, "heard": heard["text"],
             "first_word_s": None if first is None else round(first - a, 2), "cut_s": [a, b], "raw": raw.name,
@@ -265,7 +267,8 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
         if not lines:
             raise RuntimeError("aucune réplique à chanter : écris le scénario d'abord")
         looks = {s: c.library.get(s).description.split(".")[0][:160] for s in names}
-        song = music.write_song(c.llm, project.title, lines, names, ref, project_id=pid, looks=looks)
+        song = music.write_song(c.llm, project.title, lines, names, ref, project_id=pid, looks=looks,
+                                loop=project.settings.loop)
         song_file.write_text(song.model_dump_json(indent=1), encoding="utf-8")
         (out / "chanson_source.json").write_text(json.dumps({"lines_key": lines_key(lines), "lines": lines},
                                                             ensure_ascii=False, indent=1), encoding="utf-8")
@@ -289,7 +292,7 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
                 if composer in HEART_VERSIONS:
                     raw = music.heartmula_compose(c.cfg.music, song, base, version=HEART_VERSIONS[composer])
                 else:       # ACE-Step turbo, kept to compare: extra time for the intro it adds of its own
-                    graph = music.ace_graph(song.tags, lyrics, song.bpm, min(length, music.MAX_SONG_S) + music.INTRO_SLACK_S, seed=seed,
+                    graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=seed,
                                             prefix=f"animstudio/musique/{pid}_{k}")
                     raw = music.compose(c.cfg.comfyui.url, graph, base)
                 compute = round(time.time() - t)

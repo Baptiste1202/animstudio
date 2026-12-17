@@ -118,8 +118,15 @@ Règles :
   powerful raspy female rock vocals) ; sans nom d'artiste."""
 
 
+# The episode loops (TikTok replays it, serie.yaml "La fin"): so does its song (author, 17 Dec 2026)
+LOOP_SONG = ("La chanson tourne en boucle : TikTok la rejoue sans arrêt, sa fin s'enchaîne sur son début. Sa dernière "
+             "ligne relance la première (une question, un défi ou une provocation à laquelle la première ligne répond, "
+             "chantée par l'autre personnage si possible). Elle finit sur la voix, sans conclusion ni outro : pas de "
+             "« fin », pas d'accord final tenu.")
+
+
 def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict,
-                 looks: dict[str, str] | None = None) -> str:
+                 looks: dict[str, str] | None = None, loop: bool = False) -> str:
     a = ref.get("analysis", {})
     parts = [f"Épisode : {title}", "",
              f"Morceau de référence : « {ref['title']} » ({ref['artist']}), {ref.get('bpm', a.get('bpm', 120))} BPM.",
@@ -135,6 +142,8 @@ def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict
     parts += ["", f"Tempo de la chanson : {bpm} BPM (garde-le). À ce tempo, une ligne chantée dure {line_s:.1f} s : "
               f"{int(MAX_SONG_S / line_s)} lignes chantées au plus en tout (refrains et moments sans paroles compris, "
               f"une minute au plus)."]
+    if loop:
+        parts += ["", LOOP_SONG]
     return "\n".join(parts)
 
 
@@ -196,7 +205,7 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
 
 
 def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: dict,
-               project_id: str | None = None, looks: dict[str, str] | None = None) -> Song:
+               project_id: str | None = None, looks: dict[str, str] | None = None, loop: bool = False) -> Song:
     def check(song: Song) -> list[str]:
         song.bpm = int(ref.get("bpm", song.bpm) or song.bpm)
         fit_bars(song)
@@ -207,7 +216,7 @@ def write_song(llm, title: str, lines: list[dict], names: dict[str, str], ref: d
             SongSection(kind="intro", bars=1, picture="(simulation) le décor"),
             *[SongSection(kind="couplet", bars=2, lines=[SongLine(singer=x["char"], text=x["text"])],
                           picture=f"{x['char']} chante") for x in lines]])
-    return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref, looks),
+    return llm.structured(output_model=Song, system=SONG_SYSTEM, user=song_request(title, lines, names, ref, looks, loop),
                           purpose="song", project_id=project_id, check=check, mock_answer=mock)
 
 
@@ -284,7 +293,8 @@ def heartmula_compose(cfg: MusicConfig, song: Song, base: Path, tags: str | None
         p = subprocess.run([str(heart / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path",
                             "./ckpt", "--version", version or cfg.heartmula_version, "--lyrics", str(work / "lyrics.txt"),
                             "--tags", str(work / "tags.txt"), "--save_path", str(dst),
-                            "--max_audio_length_ms", str(int((min(seconds(song), MAX_SONG_S) + 15) * 1000)),
+                            # room for the song as written (a minute at most) to end on its own, never cut short
+                            "--max_audio_length_ms", str(int((seconds(song) + 20) * 1000)),
                             "--lazy_load", "true"],
                            cwd=heart, stdout=out, stderr=subprocess.STDOUT)
     if p.returncode or not dst.is_file():

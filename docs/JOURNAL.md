@@ -1039,6 +1039,15 @@ choisit. Une chanson dure désormais une minute au plus. Si toutes les réplique
 celles qui racontent l'histoire et le gag, mot pour mot : on retire des répliques entières, on n'en raccourcit
 jamais une.
 
+**On ne coupe jamais la musique, et elle boucle.** La minute se règle en amont, dans les paroles et la composition.
+Une version n'est jamais tronquée : couper une chanson à 60 s tombait au milieu d'un solo et perdait la chute. La
+boucle se joue à trois endroits :
+- **Les paroles.** La dernière ligne relance la première (une question, un défi auquel la première répond), et la
+  chanson finit sur la voix, sans outro ni accord tenu.
+- **Le son.** La version dure un nombre entier de mesures depuis son départ, sans fondu de fin : au retour de la
+  boucle, la musique retombe sur le temps.
+- **L'image.** Le dernier plan finit sur l'image de départ du premier : même lieu, même cadre, même pose.
+
 **Prochaine étape.** La fabrication d'un clip : la voix chantée découpée plan par plan pour les lèvres, et le film
 monté sur la chanson.
 

@@ -42,8 +42,12 @@ flowchart LR
     D --> F["Scènes, fabrication"]
 ```
 
-- **Le parolier** chante chaque réplique mot pour mot, avec peu de moments sans paroles : deux sections
-  instrumentales au plus, la chanson finit sur la voix.
+- **Le parolier** chante les répliques mot pour mot, en une minute au plus : si elles n'y tiennent pas toutes, il
+  garde des répliques entières, sans jamais en raccourcir une. Il laisse peu de moments sans paroles (deux sections
+  instrumentales au plus).
+- **La boucle.** La dernière ligne relance la première et la chanson finit sur la voix. Une version n'est jamais
+  coupée en cours de route : elle dure un nombre entier de mesures, sans fondu de fin, et le dernier plan finit sur
+  l'image de départ du premier.
 - **Le compositeur** est HeartMuLa 3B RL (Apache 2.0, `~/music-models/heartlib`, réglage `music:` de la
   configuration). Il reçoit des étiquettes courtes, un seul genre en tête. ACE-Step turbo reste disponible pour
   comparer.

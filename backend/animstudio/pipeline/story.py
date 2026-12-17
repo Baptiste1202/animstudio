@@ -931,8 +931,9 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
 - L'histoire du pseudo-scénario reste lisible : le spectateur comprend qui veut quoi et le gag, d'un plan à l'autre.
 - Chaque personnage du casting ({cast}) apparaît au moins une fois ; `characters` ne contient que des identifiants
   du casting ; `location` reprend le nom exact d'un lieu de la bible, `view` un de ses axes quand il en a.
-- Le premier plan accroche dès la première image ; le clip tourne en boucle : le dernier plan reprend le cadre du
-  premier.
+- Le premier plan accroche dès la première image. Le clip tourne en boucle, comme la chanson : le dernier plan
+  finit sur l'image de départ du premier (même lieu, même cadre, même personnage, même pose), pour qu'au retour de la
+  boucle la coupe ne se voie pas.
 - Les règles d'image, de raccord et de mise en scène ci-dessus valent toujours (pas de dos, pas de figurants en gros
   plan, pas de mouvement rapide, une action simple par personnage). Donne aussi la légende TikTok et les hashtags."""
 
