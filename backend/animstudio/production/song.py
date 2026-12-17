@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import time
 import traceback
@@ -63,6 +64,29 @@ def tests(c: AppContext, pid: str) -> tuple[list[dict], list[dict]]:
             trials.append({**info, "name": audio.name, "key": f"projects/{pid}/musique/essais/{audio.name}",
                            "lyrics_set": lyrics_set(info)})
     return versions, trials
+
+
+def remove(c: AppContext, pid: str, name: str) -> None:
+    """Deletes what the author does not want to keep (the Music panel's crosses): a version with its raw take and
+    the same version sung in other voices, one of those voices, or a bench composition with its inputs."""
+    versions, trials = tests(c, pid)
+    root, trial_dir = folder(c, pid), folder(c, pid) / "essais"
+    voices = {Path(v["key"]).name for x in versions for v in x["voices"]}
+    stem = Path(name).stem
+    if name in {v["name"] for v in versions}:
+        doomed = [*root.glob(f"{stem}.*"), *root.glob(f"{stem}_brut*"), *trial_dir.glob(f"{stem}_*"),
+                  root / f"travail_{stem}"]
+    elif name in voices:
+        doomed = [trial_dir / name, trial_dir / f"{stem}_voix.wav"]
+    elif name in {t["name"] for t in trials}:
+        doomed = [*trial_dir.glob(f"{stem}.*"), *trial_dir.glob(f"{stem}_brut*")]
+    else:
+        raise ValueError(f"fichier inconnu : {name}")
+    for f in doomed:
+        if f.is_dir():
+            shutil.rmtree(f)
+        else:
+            f.unlink(missing_ok=True)
 
 
 def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:

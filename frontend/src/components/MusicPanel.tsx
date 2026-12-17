@@ -32,6 +32,12 @@ export default function MusicPanel({ project }: { project: Project }) {
   const [n, setN] = useState(3);
   const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite), onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
+  const remove = useMutation({ mutationFn: (name: string) => api.removeMusic(project.id, name), onSuccess: set });
+  // The cross: deletes what the author does not want to keep (files gone for good, hence the confirmation)
+  const cross = (name: string, what: string) => (
+    <button className="link" title={`Supprimer ${what}`} disabled={remove.isPending}
+            onClick={() => { if (confirm(`Supprimer ${what} ? Le fichier est effacé pour de bon.`)) remove.mutate(name); }}>×</button>
+  );
 
   const m = music.data;
   const running = m?.status.state === "running";
@@ -96,7 +102,9 @@ export default function MusicPanel({ project }: { project: Project }) {
               {m!.chosen === v.name
                 ? <><span className="badge badge-ok">✓ chanson de l'épisode</span>
                     <button className="link" onClick={() => choose.mutate("")}>retirer</button></>
-                : <button disabled={choose.isPending} onClick={() => choose.mutate(v.name)}>Choisir cette chanson</button>}
+                : <>
+                    <button disabled={choose.isPending} onClick={() => choose.mutate(v.name)}>Choisir cette chanson</button>
+                    {cross(v.name, `la version ${v.n} (et ses essais de voix)`)}</>}
             </div>
             {v.test && <span className="muted">Testé : {v.test}</span>}
             {(v.voices ?? []).map((x) => (
@@ -104,6 +112,7 @@ export default function MusicPanel({ project }: { project: Project }) {
                 <span style={{ minWidth: 200 }} title="Le chant est séparé de l'orchestre, chaque ligne est rechantée avec la voix de son personnage (ses vrais échantillons de voix), puis remixée">
                   voix des personnages · {CONVERTER[x.converter] ?? x.converter}</span>
                 <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
+                {cross(x.key.split("/").pop()!, `cet essai de voix (${CONVERTER[x.converter] ?? x.converter})`)}
               </div>))}
             {v.lyrics && (
               <details style={{ paddingLeft: 90 }}><summary className="muted">paroles {v.lyrics_set} envoyées au compositeur</summary>
@@ -133,9 +142,12 @@ export default function MusicPanel({ project }: { project: Project }) {
               <span className={`badge ${t.heard_share >= 0.85 ? "badge-ok" : ""}`}
                     title={t.missing.length ? "Lignes mal comprises par Whisper :\n" + t.missing.join("\n") : "Toutes les lignes sont comprises"}>
                 paroles comprises {Math.round(t.heard_share * 100)} %</span>
+              {cross(t.name, `cet essai (${MODEL[t.model] ?? t.model}, tirage ${t.seed})`)}
             </div>))}
         </div>
       )}
+
+      {remove.error && <p className="error">{remove.error.message}</p>}
 
       {m?.song && (
         <details>

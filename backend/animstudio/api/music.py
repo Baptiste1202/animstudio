@@ -91,3 +91,18 @@ def choose(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
     project.music_chosen = body.name
     c.repo.save_project(project)
     return project_music(project_id, c)
+
+
+@router.delete("/api/projects/{project_id}/music/files/{name}")
+def remove(project_id: str, name: str, c: AppContext = Depends(ctx)):
+    """The panel's cross: a version (with its raw take and its other voices), a voice, or a bench trial."""
+    project = c.repo.get_project(project_id, with_scenes=False)
+    if name == project.music_chosen:
+        raise CatalogError("c'est la version choisie pour l'épisode : choisis-en une autre d'abord")
+    if name.startswith("proposition_") and _status(c, project_id).get("state") == "running":
+        raise CatalogError("une chanson est en cours de composition : attends qu'elle finisse")
+    try:
+        song.remove(c, project_id, name)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return project_music(project_id, c)

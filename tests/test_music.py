@@ -111,3 +111,29 @@ def test_a_sung_section_gets_two_bars_per_line_and_a_long_song_is_fine():
     assert song.sections[0].bars == 7          # the check does not change the song it reads
     assert not any("durée" in p for p in problems)
     assert fit_bars(song).sections[0].bars == 14 and seconds(song) > 90
+
+
+def test_the_music_panel_cross_deletes_a_trial_a_voice_or_a_version_but_not_the_chosen_one(client, context):
+    import json as _json
+    pid = client.post("/api/projects", json={"title": "Chanson"}).json()["id"]
+    root = context.storage.path(f"projects/{pid}/musique")
+    (root / "essais" / "heartmula_s1_brut_entrees").mkdir(parents=True)
+    for v in (1, 2):
+        (root / f"proposition_{v}.json").write_text(_json.dumps({"lyrics": "x"}))
+        (root / f"proposition_{v}.flac").write_bytes(b"a")
+        (root / f"proposition_{v}_brut.flac").write_bytes(b"a")
+    for f in ("proposition_1_rvc.flac", "proposition_1_rvc_voix.wav", "heartmula_s1.flac", "heartmula_s1_brut.mp3"):
+        (root / "essais" / f).write_bytes(b"a")
+    (root / "essais" / "heartmula_s1.json").write_text(_json.dumps({"model": "heartmula"}))
+    client.put(f"/api/projects/{pid}/music/chosen", json={"name": "proposition_2.flac"})
+
+    r = client.delete(f"/api/projects/{pid}/music/files/heartmula_s1.flac").json()
+    assert r["trials"] == [] and not list((root / "essais").glob("heartmula*"))
+    r = client.delete(f"/api/projects/{pid}/music/files/proposition_1_rvc.flac").json()
+    assert r["proposals"][0]["voices"] == [] and not list((root / "essais").glob("proposition_1*"))
+    assert client.delete(f"/api/projects/{pid}/music/files/proposition_2.flac").status_code == 400   # chosen
+    assert client.delete(f"/api/projects/{pid}/music/files/..%2Fchanson.json").status_code in (400, 404)
+    r = client.delete(f"/api/projects/{pid}/music/files/proposition_1.flac").json()
+    assert [p["name"] for p in r["proposals"]] == ["proposition_2.flac"]
+    assert sorted(f.name for f in root.glob("proposition_*")) == ["proposition_2.flac", "proposition_2.json",
+                                                                 "proposition_2_brut.flac"]
