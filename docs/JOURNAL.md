@@ -984,6 +984,29 @@ Trois choix :
 - **Les personnages nommés sont reconnus**, même par un nom court (« Le Pen » pour Marine Le Pen), et passent
   directement au casting proposé à l'agent.
 
+### Chercher le bon compositeur : ce que l'oreille a gardé (17 déc.)
+
+Les mêmes paroles ont été composées par plusieurs modèles, puis notées par l'auteur.
+
+**Écartés :**
+- **Les conversions de voix.** Seed-VC, YingMusic et Vevo2 avaient déjà été écartés. RVC suit le même chemin, même
+  entraîné sur 40 minutes de discours réels de Marine Le Pen et 15 minutes de la voix de Léna : « inaudible ».
+  Reprendre la voix après coup abîme le chant. La voix doit venir du compositeur lui-même.
+- **LeVo 2 (Tencent).** Il ne chante que 55 à 61 % des paroles. Il a fallu quatre corrections pour le faire tourner
+  (nom de dossier, fichiers de poids refusés par la nouvelle version de torch, un fichier laissé sur GitHub, une
+  bibliothèque manquante).
+
+**Les pistes :**
+- **ACE-Step turbo, avec la vraie voix de Marine en référence.** L'auteur l'a trouvé « pas mal ». Mais il ne chante
+  qu'un tiers des paroles (28 à 36 % sur trois tirages) : le refrain tourne en boucle.
+- **HeartMuLa 3B (Apache).** Il chante « très bien » (90 à 92 % des paroles comprises), mais pas dans le style
+  demandé. On lui envoyait la longue description d'ACE-Step, alors qu'il lit des étiquettes courtes, un seul genre en
+  tête (« rock,female,electric guitar,drums… »). D'où trois nouveaux essais : étiquettes courtes, version RL de
+  janvier 2026 (entraînée pour mieux suivre le style), et « metal » au lieu de « rock ». Tous gardent 91-92 %.
+
+L'auteur note désormais chaque essai de 0 à 5 étoiles dans le panneau Musique. Un classement montre les meilleurs et
+les pires : c'est lui qui décidera du compositeur.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
