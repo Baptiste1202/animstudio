@@ -430,6 +430,8 @@ def test_the_phrases_of_an_imported_song():
     lines = listen.phrases(words)
     assert [x["text"] for x in lines] == ["C'est pas rien nous deux,", "c'est l'Atlantique", "Malgré tout"]
     assert lines[0]["start"] == 23.6 and lines[2]["start"] == 51.8
+    held = listen.phrases([["C'est", 49.1, 50.08], ["nous,", 50.08, 51.24], ["ou", 51.8, 55.76], ["rien", 55.76, 56.78]])
+    assert [(x["text"], x["start"]) for x in held] == [("C'est nous,", 49.1), ("ou rien", 51.8)]   # a held note
     assert listen.tempo.__doc__ and listen.phrases([]) == []
 
 

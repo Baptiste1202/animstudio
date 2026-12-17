@@ -485,7 +485,7 @@ def phrases(words: list[list], gap: float = 0.6, longest: int = 12) -> list[dict
         elif w.strip():
             joined.append([w.strip(), a, b])
     out, cur = [], []
-    for w, a, b in ((w, max(a, b - ONSET_S), b) for w, a, b in joined):
+    for w, a, b in joined:          # as heard: a real singer holds notes (no ONSET_S here)
         if cur and (a - cur[-1][2] >= gap or len(cur) >= longest or cur[-1][0].endswith((".", ",", "?", "!", ";"))):
             out.append(cur)
             cur = []
