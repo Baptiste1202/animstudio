@@ -238,6 +238,7 @@ def ideas_request(cfg: AppConfig, headlines: list[Headline], chars: list[Charact
         "## La série", s.universe.strip(),
         _library(chars), _headlines(headlines),
         "## Règles de la satire", rules(s.satire),
+        *(["## Le sujet", rules(s.subject)] if s.subject else []),
         f"## Ta tâche\nPropose {count} idées d'épisodes, chacune sur un sujet différent. Choisis les sujets qui parlent "
         "au plus grand nombre et qui se prêtent à un gag visuel. Réutilise de préférence les personnages déjà créés ; "
         "propose un nouveau personnage seulement si le sujet l'exige (une personnalité publique au cœur de l'actualité, "
@@ -295,9 +296,25 @@ class NewCharacterOut(BaseModel):
     voice_notes: str = Field(description="En anglais : timbre, débit, intonation de sa voix")
 
 
+HOOK_TRIES = 5          # hooks written and scored before the best one is developed (retention analysis, 17 Dec 2026)
+HOOK_MECHANICS = ["règle absurde", "puissant au quotidien", "conflit déjà lancé", "révélation"]
+FIRST_LINE_WORDS = 8    # the first line names the anomaly in this many words at most
+
+
+class HookTryOut(BaseModel):
+    mechanic: str = Field(description=f"La mécanique d'accroche : {', '.join(HOOK_MECHANICS)}")
+    line: str = Field(description=f"La première réplique, {FIRST_LINE_WORDS} mots au plus, qui nomme l'anomalie")
+    first_image: str = Field(description="Ce que montre la première image, en mouvement")
+    score: int = Field(description="Sa note sur 16 selon la grille de contrôle")
+
+
 class ScenarioOut(BaseModel):
     thesis: str = Field(default="", description="Avant d'écrire, en une ou deux phrases : ce que l'idée de l'auteur affirme "
                                                 "(dans son sens, pas l'inverse), qui la porte dans l'épisode et ce qu'elle dénonce")
+    situation: str = Field(default="", description="La situation concrète du quotidien où l'actualité se joue (payer, "
+                                                   "faire la queue, travailler, se déplacer, se loger, manger), en une phrase")
+    hooks: list[HookTryOut] = Field(default_factory=list, description=f"{HOOK_TRIES} accroches différentes, notées")
+    hook: str = Field(default="", description="La première réplique de l'accroche retenue (la mieux notée), qui ouvre le script")
     title: str
     logline: str = Field(description="L'épisode en une phrase")
     script: str = Field(description="Pseudo-scénario en français : une ligne par moment, « Temps | Plan | Action | "
@@ -320,7 +337,9 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         _library(chars, featured), *([_headlines(used)] if used else []),
         "## Règles de la satire", rules(s.satire),
         "## Comment on parle", rules(s.language),
+        *(["## Le sujet", rules(s.subject)] if s.subject else []),
         "## Ouverture (les 3 premières secondes)", rules(s.opening),
+        *(["## Le déroulé de l'épisode", rules(s.rhythm)] if s.rhythm else []),
         "## Fin", rules(s.ending),
         *([stance_rules(right)] if (right := next((c.name for c in chars if c.slug == stance), "")) else []),
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
@@ -337,14 +356,19 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         + (f"\nPersonnalités réelles (l'une d'elles ouvre l'épisode) : {', '.join(real)}" if (real := real_people(idea, chars)[0]) else "")
         + (f"\nPersonnages inventés (jamais en ouverture) : {', '.join(fake)}" if (fake := real_people(idea, chars)[1]) else ""),
         f"## Ta tâche\nÉcris le pseudo-scénario de cet épisode de {duration_s} secondes (format vertical 9:16). "
-        "Une ouverture et une fin qui suivent les règles ci-dessus (l'épisode tourne en boucle : la fin ramène au début), "
-        "entre les deux une montée du gag. "
+        "D'abord situation : la situation du quotidien où l'idée se joue. Puis hooks : "
+        f"{HOOK_TRIES} accroches différentes ({', '.join(HOOK_MECHANICS)}), chacune avec sa première réplique "
+        f"({FIRST_LINE_WORDS} mots au plus, qui nomme l'anomalie), sa première image en mouvement et sa note sur 16 "
+        "selon la grille ci-dessous ; hook reprend la première réplique de la mieux notée, et le script ne développe "
+        "qu'elle. Une ouverture et une fin qui suivent les règles ci-dessus (l'épisode tourne en boucle : la fin ramène "
+        "au début), entre les deux le déroulé de l'épisode. "
         f"Au plus {words} mots de répliques au total (on parle à environ 2,5 mots par seconde), des répliques courtes. "
         "Peu de lieux (un ou deux), peu de personnages (deux à cinq). Chaque personnage nommé dans le scénario est "
         "soit dans cast, soit dans new_characters. cast ne contient que des identifiants de la liste des personnages "
         f"déjà créés ({', '.join(c.slug for c in chars)}) ; tout autre personnage va dans new_characters, avec sa "
         "description. Un nouveau personnage réel est décrit fidèlement (traits reconnaissables, sans caricature "
         "blessante) et habillé en 1789.",
+        "## Grille de contrôle (chaque critère de 0 à 2)\n" + "\n".join(f"{i}. {c}" for i, c in enumerate(CRITERIA, 1)),
         *([f"## Consignes de l'auteur pour cette version (prioritaires sur l'angle et sur tes propres opinions)\n"
            f"{notes.strip()}"] if notes.strip() else []),
     ])
@@ -379,9 +403,12 @@ CONSPIRACY = re.compile(r"mondialist\w*|grand remplacement|nouvel ordre mondial|
                         r"\b(les )?illuminati\b", re.IGNORECASE)
 
 
+QUOTED = re.compile(r"[«\"“]\s*([^»\"”]+?)\s*[»\"”]")
+
+
 def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
     by_slug = {c.slug: c for c in chars}
-    max_words = int(duration_s * 2.5 * 2.2)        # the script also holds the staging, not only the lines
+    max_words = int(duration_s * 2.5 * 3)          # the script also holds the staging, not only the lines
 
     def check(out: ScenarioOut) -> list[str]:
         # Same small fixes as for the ideas: names instead of identifiers, existing characters listed as new.
@@ -421,12 +448,99 @@ def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
                      "ridicule : trouve-lui une autre excuse" for m in CONSPIRACY.finditer(out.script)]
         if word_count(out.script) > max_words:
             problems.append(f"scénario trop long ({word_count(out.script)} mots, au plus {max_words}) : raccourcis")
+        if not out.situation.strip():
+            problems.append("situation vide : la situation du quotidien où l'idée se joue, en une phrase")
+        if len(out.hooks) != HOOK_TRIES:
+            problems.append(f"{len(out.hooks)} accroches dans hooks : il en faut {HOOK_TRIES}, différentes et notées")
+        if word_count(out.hook) > FIRST_LINE_WORDS + 1:
+            problems.append(f"la réplique d'accroche fait {word_count(out.hook)} mots : {FIRST_LINE_WORDS} au plus")
+        said = QUOTED.search(first)
+        if said and word_count(said.group(1)) > FIRST_LINE_WORDS + 1:
+            problems.append(f"la première réplique du script fait {word_count(said.group(1))} mots : {FIRST_LINE_WORDS} "
+                            "au plus, elle nomme l'anomalie (la suite va au moment suivant)")
         return problems
     return check
 
 
+# --- the control before generation (retention analysis, 17 Dec 2026) -----------------------------------------------
+CRITERIA = ["L'anomalie se comprend sans le son", f"La première phrase fait {FIRST_LINE_WORDS} mots ou moins",
+            "Elle fait naître une question précise", "La situation touche au quotidien",
+            "Il se passe du nouveau toutes les 2 à 3 secondes", "La chute surprend et répond à l'accroche",
+            "La fin s'enchaîne avec le début", "On a envie de l'envoyer à quelqu'un"]
+PASS_SCORE = 12
+MUST = (1, 3)           # criteria that fail the scenario on their own at 0
+
+
+class CriterionOut(BaseModel):
+    criterion: int = Field(description="Numéro du critère (1 à 8)")
+    score: int = Field(description="0, 1 ou 2")
+    why: str = Field(description="Pourquoi, en une phrase courte")
+
+
+class ReviewOut(BaseModel):
+    scores: list[CriterionOut] = Field(description="Les 8 critères, dans l'ordre")
+    fix: str = Field(description="Ce qu'il faut réécrire pour gagner des points, concrètement, en français ; vide si rien")
+
+
+class Scenario(ScenarioOut):
+    review: dict | None = None      # the critic's scores: {total, passed, scores, fix, rewritten}
+
+
+REVIEW_SYSTEM = """Tu es le critique d'une série satirique en vidéos verticales pour TikTok. Ton seul critère est le temps
+de visionnage : chaque seconde doit donner une raison de rester jusqu'à la suivante. Tu notes sans complaisance, comme
+un spectateur pressé qui fait défiler son fil. Tu écris en français."""
+
+
+def review_request(sc: ScenarioOut) -> str:
+    return "\n\n".join([
+        f"## Le scénario\nTitre : {sc.title}\nSituation : {sc.situation}\nAccroche : {sc.hook}\n\n{sc.script}",
+        "## Ta tâche\nNote chaque critère de 0 à 2 (0 : non, 1 : en partie, 2 : oui), en une phrase chacun, puis dis ce "
+        "qu'il faut réécrire pour gagner des points (dans fix).\n" + "\n".join(f"{i}. {c}" for i, c in enumerate(CRITERIA, 1)),
+    ])
+
+
+def check_review(r: ReviewOut) -> list[str]:
+    nums = sorted(c.criterion for c in r.scores)
+    problems = [] if nums == list(range(1, len(CRITERIA) + 1)) else [f"il faut les {len(CRITERIA)} critères, une fois chacun"]
+    return problems + [f"critère {c.criterion} : note {c.score}, entre 0 et 2" for c in r.scores if not 0 <= c.score <= 2]
+
+
+def review_scenario(llm: LLMClient, sc: ScenarioOut) -> dict:
+    out = llm.structured(output_model=ReviewOut, system=REVIEW_SYSTEM, user=review_request(sc), purpose="scenario_review",
+                         check=check_review, mock_answer=lambda: ReviewOut(
+                             scores=[CriterionOut(criterion=i, score=2, why="(simulation)") for i in range(1, 9)], fix=""))
+    scores = sorted(out.scores, key=lambda c: c.criterion)
+    total = sum(c.score for c in scores)
+    return {"total": total, "passed": total >= PASS_SCORE and all(c.score > 0 for c in scores if c.criterion in MUST),
+            "scores": [{"criterion": CRITERIA[c.criterion - 1], "score": c.score, "why": c.why} for c in scores],
+            "fix": out.fix.strip()}
+
+
+def critique(review: dict) -> str:
+    """The critic's notes, as the author's directions for the rewrite."""
+    low = [f"- {s['criterion']} : {s['score']}/2 ({s['why']})" for s in review["scores"] if s["score"] < 2]
+    return (f"Le critique a noté cette version {review['total']}/16 (il faut {PASS_SCORE}, et jamais 0 aux critères "
+            f"{' et '.join(map(str, MUST))}). Ce qui perd des points :\n" + "\n".join(low)
+            + (f"\nÀ réécrire : {review['fix']}" if review["fix"] else ""))
+
+
 def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: list[Headline],
-                   chars: list[Character], duration_s: int = 60, notes: str = "", stance: str = "") -> ScenarioOut:
+                   chars: list[Character], duration_s: int = 60, notes: str = "", stance: str = "") -> Scenario:
+    """The scenario, scored by the critic; written again once with its notes when it fails, the better kept."""
+    sc = _write_scenario(llm, cfg, idea, headlines, chars, duration_s, notes, stance)
+    review = review_scenario(llm, sc)
+    if not review["passed"]:
+        again = _write_scenario(llm, cfg, idea, headlines, chars, duration_s,
+                                f"{notes.strip()}\n\n{critique(review)}".strip(), stance)
+        second = review_scenario(llm, again)
+        if second["total"] >= review["total"]:
+            sc, review = again, second
+        review["rewritten"] = True
+    return Scenario(**sc.model_dump(), review=review)
+
+
+def _write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: list[Headline],
+                    chars: list[Character], duration_s: int, notes: str, stance: str) -> ScenarioOut:
     def mock() -> ScenarioOut:
         cast = [CastOut(slug=s, role="(simulation) témoin") for s in idea.characters if s in {c.slug for c in chars}]
         new = [NewCharacterOut(name=n, public_figure=False, role="(simulation) témoin", description="young woman",
@@ -434,7 +548,12 @@ def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: lis
                for n in idea.new_characters]
         names = [c.name for c in chars if c.slug in idea.characters] + idea.new_characters
         script = "\n".join(f"0–5 s | Boulangerie | {n} au comptoir. | {n.upper()} : « {idea.news} »" for n in names)
-        return ScenarioOut(title=idea.title, logline=idea.angle, script=script, cast=cast, new_characters=new)
+        if names:               # the first line names the anomaly in a few words
+            script = f"0–2 s | Boulangerie | {names[0]} au comptoir. | {names[0].upper()} : « Qui a volé le pain ? »\n{script}"
+        hooks = [HookTryOut(mechanic=HOOK_MECHANICS[i % 4], line="Qui a volé le pain ?", first_image="(simulation)",
+                            score=12) for i in range(HOOK_TRIES)]
+        return ScenarioOut(title=idea.title, logline=idea.angle, script=script, cast=cast, new_characters=new,
+                           situation="(simulation) faire la queue à la boulangerie", hooks=hooks, hook="Qui a volé le pain ?")
     return llm.structured(output_model=ScenarioOut, system=NEWS_SYSTEM,
                           user=scenario_request(cfg, idea, headlines, chars, duration_s, notes, stance), purpose="news_scenario",
                           check=check_scenario(idea, chars, duration_s), mock_answer=mock)

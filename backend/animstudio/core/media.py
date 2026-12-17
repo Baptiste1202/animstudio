@@ -49,6 +49,17 @@ def last_frame(video: Path, dest: Path) -> Path:
     return dest
 
 
+def frame_at(video: Path, seconds: float, dest: Path) -> Path:
+    """The frame of a clip at `seconds` (its last one when the clip is shorter)."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)
+    run([tool(), "-v", "error", "-y", "-ss", f"{max(seconds, 0):.3f}", "-i", str(video), "-an", "-frames:v", "1",
+         "-q:v", "2", str(dest)])
+    if not dest.is_file():
+        return last_frame(video, dest)
+    return dest
+
+
 def join_clips(clips: list[Path], dest: Path, seconds: float, skip_first_frame: bool = True) -> Path:
     """Chain clips into one video cut to `seconds`. Chained clips start on the previous clip's
     last frame: that duplicated frame is dropped. Video only (no audio)."""

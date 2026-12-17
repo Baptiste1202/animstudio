@@ -78,6 +78,10 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
         {lastFrame.error && <span className="error">{lastFrame.error.message}</span>}
         {faces.error && <span className="error">{faces.error.message}</span>}
         {s.image_error && <span className="error">{s.image_error}</span>}
+        {current?.note.includes(" · ") && <p className="muted">Image actuelle (v{current.n}) : {current.note.split(" · ").slice(1).join(" · ")}</p>}
+        {/* the versions of the start (the last frame as it is, its face redrawn, retouched): the one picked is animated */}
+        {images.length > 1 && <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
+        {pick.error && <p className="error">{pick.error.message}</p>}
         <p className="muted">Pour une coupe avec sa propre image dessinée, décoche « Enchaînée » en haut.</p>
         {s.image_path && <Retouch project={project} scene={s} />}
         <EndImage project={project} scene={s} gen={gen} active={active} />

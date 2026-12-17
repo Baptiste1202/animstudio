@@ -327,7 +327,13 @@ def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
         raise CatalogError(f"la scène {scene.order} n'a pas de vidéo : impossible d'enchaîner sur sa dernière image")
     n = 1 + max((v.n for v in scene.versions if v.kind == "image"), default=0)
     key = f"projects/{project_id}/scenes/{scene.id}/image_v{n}.png"
-    media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
+    if project.mode == "musique" and project.music_chosen:
+        # its pre-roll sings the end of the previous shot again: it starts where that song is, PRE_ROLL_S before
+        # the previous shot's end (each clip starts at its shot's start in the song)
+        media.frame_at(c.storage.path(prev.video_path), max(0.0, prev.duration_s - min(PRE_ROLL_S, scene.start_s)),
+                       c.storage.path(key))
+    else:
+        media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
     note = f"fin de la vidéo de la scène {prev.order + 1}"
     scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image", note=note))
     scene.image_path, scene.image_status, scene.image_error = key, Status.READY, ""
@@ -347,29 +353,36 @@ async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution
         c.repo.save_scene(scene)
 
 
-def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple[str, float] | None:
+PRE_ROLL_S = 0.5        # a sung shot is made from this much of the song before it, then cut: the lips are set
+
+
+def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple[str, float, float] | None:
     """Music mode: the moment of the chosen song under this shot, as long as the video LTX makes (whole blocks
-    of frames: a little more than the shot, the song goes on), to impose as its soundtrack. None otherwise."""
+    of frames: a little more than the shot, the song goes on), to impose as its soundtrack, from PRE_ROLL_S before
+    the shot (cut afterwards, see _with_sound). (key, clip length, pre-roll); None otherwise."""
     if project.mode != "musique" or not project.music_chosen:
         return None
     song = c.storage.path(f"projects/{project.id}/musique/{project.music_chosen}")
     if not song.is_file():
         return None
-    frames = comfy_graphs.ltx_frames(scene.duration_s)
-    while frames / comfy_graphs.LTX_FPS < scene.duration_s:
+    pre = round(min(PRE_ROLL_S, scene.start_s), 3)
+    frames = comfy_graphs.ltx_frames(scene.duration_s + pre)
+    while frames / comfy_graphs.LTX_FPS < scene.duration_s + pre:
         frames += 8
     clip_s = frames / comfy_graphs.LTX_FPS
     key = f"projects/{project.id}/scenes/{scene.id}/chanson_v{n}.wav"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{scene.start_s:.3f}", "-i", str(song), "-af",
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{scene.start_s - pre:.3f}", "-i", str(song), "-af",
                     f"apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(c.storage.path(key))], check=True)
-    return key, clip_s
+    return key, clip_s, pre
 
 
-def _with_sound(video: Path, sound: Path) -> None:
-    """The song laid back as the clip's sound (LTX's own is the song encoded and decoded again)."""
+def _with_sound(video: Path, song: Path, start_s: float, length: float, pre: float) -> None:
+    """The pre-roll cut off and the song laid back from the shot's start as the clip's sound (LTX's own is the song
+    encoded and decoded again). The clip then starts at `start_s` of the song, `length` seconds long."""
     tmp = video.with_name(video.stem + "_son.mp4")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(sound), "-map", "0:v", "-map", "1:a",
-                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(tmp)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{pre:.3f}", "-i", str(video), "-ss", f"{start_s:.3f}",
+                    "-i", str(song), "-map", "0:v", "-map", "1:a", "-t", f"{length:.3f}", "-c:v", "libx264",
+                    "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", str(tmp)], check=True)
     tmp.replace(video)
 
 
@@ -451,10 +464,12 @@ async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: st
         provider = c.providers.get("video", scene.video_provider)
         song = _song_moment(c, project, scene, n) if pcfg.kind in specs.LTX_KINDS else None
         if song:
-            req.audio, req.duration_s = song
+            req.audio, req.duration_s = song[0], song[1]
         res = await provider.generate(req, f"projects/{project_id}/scenes/{scene_id}/video_v{n}.mp4")
         if song and not c.cfg.mock:
-            await asyncio.to_thread(_with_sound, c.storage.path(res.key), c.storage.path(song[0]))
+            await asyncio.to_thread(_with_sound, c.storage.path(res.key),
+                                    c.storage.path(f"projects/{project_id}/musique/{project.music_chosen}"),
+                                    scene.start_s, song[1] - song[2], song[2])
         ProviderRegistry.record(c.costs, res, "video", project_id=project_id, scene_id=scene_id,
                                 note=f"scène {scene.order + 1} · {pcfg.label} {resolution}"
                                      + (" · sur la chanson" if song else " · son natif" if req.generate_audio else ""))

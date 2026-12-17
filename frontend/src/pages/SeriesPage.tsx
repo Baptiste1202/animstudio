@@ -6,8 +6,11 @@ import { api } from "../api";
 import type { Series } from "../types";
 import SeriesStyle from "../components/SeriesStyle";
 
-const LISTS: { key: "satire" | "language" | "opening" | "ending"; label: string; help: string }[] = [
+type ListKey = "subject" | "satire" | "language" | "opening" | "rhythm" | "ending";
+const LISTS: { key: ListKey; label: string; help: string }[] = [
+  { key: "subject", label: "Le sujet", help: "Comment on choisit le sujet : une situation que tout le monde a vécue, un abus de pouvoir visible…" },
   { key: "opening", label: "Ouverture (les 3 premières secondes)", help: "Ce qui doit accrocher le spectateur." },
+  { key: "rhythm", label: "Le déroulé de l'épisode", help: "Seconde par seconde, de l'accroche à la chute." },
   { key: "ending", label: "Fin", help: "La dernière scène, le dernier mot." },
   { key: "language", label: "Comment on parle", help: "La langue des répliques." },
   { key: "satire", label: "Satire : ce dont on se moque, ce qu'on ne fait jamais", help: "Lu aussi par l'agent d'actualité pour choisir les sujets." },
@@ -17,13 +20,13 @@ type Form = { name: string; universe: string } & Record<(typeof LISTS)[number]["
 
 const toForm = (s: Series): Form => ({
   name: s.name, universe: s.universe,
-  ...Object.fromEntries(LISTS.map(({ key }) => [key, s[key].join("\n")])) as Record<(typeof LISTS)[number]["key"], string>,
+  ...Object.fromEntries(LISTS.map(({ key }) => [key, (s[key] ?? []).join("\n")])) as Record<(typeof LISTS)[number]["key"], string>,
 });
 
 const toSeries = (f: Form): Series => ({
   name: f.name, universe: f.universe,
   ...Object.fromEntries(LISTS.map(({ key }) => [key, f[key].split("\n").map((l) => l.trim()).filter(Boolean)])) as
-    Pick<Series, "satire" | "language" | "opening" | "ending">,
+    Pick<Series, ListKey>,
 });
 
 export default function SeriesPage() {

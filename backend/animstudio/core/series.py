@@ -18,9 +18,11 @@ FILE = "serie.yaml"
 class Series(BaseModel):
     name: str = ""
     universe: str = ""                                       # the series in a few sentences
+    subject: list[str] = Field(default_factory=list)         # what makes a subject: one everyday situation, one joke
     satire: list[str] = Field(default_factory=list)          # what is mocked, what never is
     language: list[str] = Field(default_factory=list)        # how the characters speak
     opening: list[str] = Field(default_factory=list)         # the first seconds
+    rhythm: list[str] = Field(default_factory=list)          # the run of the episode, second by second
     ending: list[str] = Field(default_factory=list)          # the last scene
 
 
@@ -40,8 +42,12 @@ HEADER = """# La bible de la série : les règles d'écriture que lisent tous le
 
 
 # the section comments of the hand-written file, kept when the app saves it
-SECTIONS = {"satire": "Ce dont on se moque, et ce qu'on ne fait jamais", "language": "Comment on parle",
-            "opening": "Les 3 premières secondes", "ending": "La fin"}
+SECTIONS = {"subject": "Le sujet", "satire": "Ce dont on se moque, et ce qu'on ne fait jamais",
+            "language": "Comment on parle", "opening": "Les 3 premières secondes",
+            "rhythm": "Le déroulé de l'épisode", "ending": "La fin"}
+
+
+ADDED = {"subject", "rhythm"}           # sections added on 17 Dec 2026 (retention analysis)
 
 
 def _quoted(text: str) -> str:
@@ -59,6 +65,8 @@ def dump(series: Series) -> str:
     out += [f"  {line}".rstrip() for line in series.universe.rstrip("\n").split("\n")]
     for key, title in SECTIONS.items():
         items = getattr(series, key)
+        if not items and key in ADDED:
+            continue                    # a section added since the file was written by hand: left out while empty
         out += ["", f"# {title}", f"{key}:" if items else f"{key}: []"] + [f"  - {_quoted(r)}" for r in items]
     return HEADER + "\n".join(out) + "\n"
 
@@ -67,7 +75,7 @@ def save_series(root: Path, series: Series) -> Series:
     clean = Series(name=series.name.strip(),
                    universe="\n".join(line.rstrip() for line in series.universe.strip().split("\n")) + "\n",
                    **{k: [r.strip() for r in getattr(series, k) if r.strip()]
-                      for k in ("satire", "language", "opening", "ending")})
+                      for k in SECTIONS})
     (root / FILE).write_text(dump(clean), encoding="utf-8")
     return clean
 

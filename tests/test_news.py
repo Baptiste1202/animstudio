@@ -66,19 +66,25 @@ def test_idea_check_fixes_names_and_catches_unknown_headlines():
     assert any("titres" in p for p in check(bad)) and bad.ideas[0].new_characters == ["x"]
 
 
+def _hooks(line: str = "Bonjour.") -> dict:
+    """What the scenario agent writes before the script (retention analysis, 17 Dec 2026)."""
+    return {"situation": "faire la queue", "hook": line,
+            "hooks": [news.HookTryOut(mechanic="révélation", line=line, first_image="i", score=12)] * news.HOOK_TRIES}
+
+
 def test_scenario_check():
     idea = news.IdeaOut(title="t", headline_ids=[1], news="n", angle="a", characters=["lena"], new_characters=[])
     check = news.check_scenario(idea, _chars(), 60)
     new = news.NewCharacterOut(name="Sébastien Lecornu", public_figure=True, role="r", description="man", outfit="o",
                                personality="p", voice_notes="v")
-    ok = news.ScenarioOut(title="t", logline="l", script="LÉNA : « Bonjour. » LECORNU : « Une taxe ! » LE PEN : « Non. »",
+    ok = news.ScenarioOut(**_hooks(), title="t", logline="l", script="LÉNA : « Bonjour. » LECORNU : « Une taxe ! » LE PEN : « Non. »",
                           cast=[news.CastOut(slug="Léna", role="r")],
                           new_characters=[new, new.model_copy(update={"name": "Marine Lepen"})])
     assert check(ok) == []
     named_by_id = ok.model_copy(update={"script": "MARINE-LEPEN : « Non. » LÉNA : « Si. » LECORNU : « Bon. »"})
     assert check(named_by_id) == [] and named_by_id.script.startswith("MARINE LEPEN :")
     assert {m.slug for m in ok.cast} == {"lena", "marine-lepen"} and [n.name for n in ok.new_characters] == ["Sébastien Lecornu"]
-    absent = ok.model_copy(update={"script": "LÉNA : « Bonjour. »" + " mot" * 400})
+    absent = ok.model_copy(update={"script": "LÉNA : « Bonjour. »" + " mot" * 500})
     problems = " | ".join(check(absent))
     assert "Lecornu est à créer mais n'apparaît pas" in problems and "trop long" in problems
 
@@ -156,7 +162,7 @@ def test_a_looping_ending_comes_back_to_the_opening_politician(cfg):
     cast = [news.CastOut(slug=s, role="r") for s in idea.characters]
     check = news.check_scenario(idea, chars, 60)
     start = "0s | Plan moyen | Marine au comptoir. | MARINE : « Le prix pour sauver la France ! »\n"
-    loop = news.ScenarioOut(title="t", logline="l", cast=cast, new_characters=[], script=start +
+    loop = news.ScenarioOut(**_hooks("Le prix pour sauver la France !"), title="t", logline="l", cast=cast, new_characters=[], script=start +
                             "5s | Plan moyen | Léna croise les bras. | LÉNA : « Et la clé ? »\n"
                             "10s | Plan moyen | Marine au comptoir, comme au début. | MARINE : « Un détail ! »")
     assert check(loop) == []
@@ -176,3 +182,38 @@ def test_an_authors_idea_is_read_as_an_argument_and_carried_by_who_is_right(cfg)
     assert "raisonnement par l'absurde" in text and "Cette thèse est celle de Jordan Bardella" in text
     assert "Cette thèse est celle de" not in scenario_request(cfg, idea, [], chars, 60)
     assert list(ScenarioOut.model_fields)[0] == "thesis"      # written first: the reading comes before the script
+
+
+def test_five_hooks_are_tried_and_the_first_line_names_the_anomaly_in_eight_words(cfg):
+    """Retention analysis (17 Dec 2026): the everyday situation first, five hooks scored, the best developed; its
+    first line in 8 words at most."""
+    chars = [Character(slug="lena", name="Léna", tags=["héroïne"], source_images=["a.jpg"])]
+    idea = news.IdeaOut(title="t", headline_ids=[], news="n", angle="a", characters=["lena"], new_characters=[])
+    check = news.check_scenario(idea, chars, 20)
+    sc = news.ScenarioOut(**_hooks("Le pain est interdit."), title="t", logline="l", cast=[news.CastOut(slug="lena", role="r")],
+                          new_characters=[], script="0s | Gros plan | Léna. | LÉNA : « Le pain est interdit. »")
+    assert check(sc) == []
+    few = sc.model_copy(update={"hooks": sc.hooks[:2], "situation": ""})
+    assert len(check(few)) == 2
+    long = sc.model_copy(update={"script": "0s | Gros plan | Léna. | LÉNA : « Dans ce royaume il est désormais strictement "
+                                           "interdit de dire que le pain est cher. »"})
+    assert any("première réplique du script" in p for p in check(long))
+
+
+def test_a_scenario_that_fails_the_control_is_written_again_with_the_critics_notes(cfg, monkeypatch):
+    """Under 12/16, or 0 on « the anomaly reads without sound » or « a precise question »: written once again with the
+    critic's notes, the better of the two kept."""
+    chars = [Character(slug="lena", name="Léna", tags=["héroïne"], source_images=["a.jpg"])]
+    idea = news.IdeaOut(title="t", headline_ids=[], news="n", angle="a", characters=["lena"], new_characters=[])
+    reviews = iter([{"total": 13, "passed": False, "scores": [{"criterion": c, "score": 0 if i == 0 else 2, "why": "w"}
+                                                             for i, c in enumerate(news.CRITERIA)], "fix": "montre l'anomalie"},
+                    {"total": 15, "passed": True, "scores": [], "fix": ""}])
+    monkeypatch.setattr(news, "review_scenario", lambda llm, sc: next(reviews))
+    notes = []
+    real = news._write_scenario
+    monkeypatch.setattr(news, "_write_scenario", lambda *a: notes.append(a[6]) or real(*a))
+    from animstudio.llm.mock import MockLLM
+    sc = news.write_scenario(MockLLM(), cfg, idea, [], chars, 20, "mes consignes")
+    assert sc.review["total"] == 15 and sc.review["rewritten"] and len(notes) == 2
+    assert notes[1].startswith("mes consignes") and "13/16" in notes[1] and "montre l'anomalie" in notes[1]
+    assert news.critique({"total": 9, "scores": [{"criterion": "x", "score": 1, "why": "y"}], "fix": ""}).count("x : 1/2") == 1

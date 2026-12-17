@@ -1264,3 +1264,35 @@ Le visage redessiné d'un plan enchaîné avait un défaut : la consigne « gard
 les mêmes yeux » faisait recopier l'image, yeux mi-clos compris. Elle demande maintenant un visage nettement
 reconnaissable, aux yeux grands ouverts. Elle ne garde que la place de la tête et l'ouverture de la bouche, pour le
 chant.
+
+### Les lèvres en retard sur les plans courts : un démarrage anticipé (17 déc., nuit)
+
+Sur l'épisode 10, les lèvres décrochaient sur les scènes 5, 10, 16, 27 et 28 : toutes durent 2 s au plus, alors que
+les plans réussis (2, 19) dépassent 3 s. Le modèle vidéo met un temps à « entrer » dans la voix imposée, et sur un
+plan court ce temps de chauffe mange une bonne part du plan. Essai sur la scène 5 : on génère la vidéo une demi-seconde
+avant le moment de la chanson, puis on coupe cette demi-seconde et on repose la chanson par-dessus. L'auteur a validé
+(« garde ce correctif pour l'appliquer partout »). C'est désormais la règle pour chaque plan chanté. Sur un plan
+enchaîné, l'image de départ est prise juste avant la partie coupée de la vidéo précédente, pour que le raccord tombe
+pile.
+
+### Ce que l'analyse de la chaîne a changé dans l'écriture (17 déc., nuit)
+
+L'auteur a reçu une analyse de ses vidéos (rétention sur TikTok). Ce qu'elle confirmait était déjà en place :
+accroche immédiate, pas de carton de titre, fin en boucle, plans courts. Les nouveautés sont entrées dans les agents
+et dans la bible de la série (page Série) :
+- deux nouvelles sections de la bible, « Le sujet » (une situation du quotidien tordue par l'actualité, une phrase
+  « Dans ce royaume, … ») et « Le déroulé de l'épisode » (choc, règle, escalade, deuxième escalade, chute, du nouveau
+  toutes les 2 à 3 s, on coupe juste après la chute) ;
+- l'ouverture : l'anomalie en mouvement dès la première image, une première réplique de 8 mots au plus, quatre
+  mécaniques (règle absurde, puissant dans le quotidien, conflit déjà lancé, révélation), une liste de ce qui est
+  interdit dans les 3 premières secondes ;
+- l'agent de scénario écrit d'abord la situation, essaie cinq accroches qu'il note, et développe la meilleure.
+  L'application vérifie qu'il l'a fait ;
+- un critique relit chaque scénario avant génération sur une grille de 8 critères notés sur 2. Sous 12/16, ou avec un
+  0 à « l'anomalie se comprend sans le son » ou « une question précise », le scénario est réécrit une fois avec ses
+  remarques, et le meilleur des deux est gardé. La note s'affiche sous la proposition ;
+- des garde-fous en plus dans la satire : pas de faux soutien, pas d'humiliation, une parodie évidente, ne pas copier
+  d'autres créateurs, vérifier le fait à la source.
+
+Les sous-titres et la légende restent à la main de l'auteur. La durée visée du mode dessin animé passe de 60 s à 20 s
+(15 à 25 s), comme le recommande l'analyse, et reste modifiable.

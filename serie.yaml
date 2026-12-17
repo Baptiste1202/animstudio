@@ -6,7 +6,7 @@
 name: Dans le pétrin
 
 universe: |
-  Une série satirique en dessin animé vertical (TikTok, environ une minute par épisode). Tout se passe à
+  Une série satirique en dessin animé vertical (TikTok, 15 à 25 secondes par épisode). Tout se passe à
   Paris en 1789, surtout dans la boulangerie de Léna, au faubourg Saint-Antoine. Les responsables politiques
   d'aujourd'hui y sont en costume de 1789, avec leur vrai nom, leur visage, leurs manies et leurs idées.
   Seuls les costumes et les décors sont d'époque : le décalage entre le costume et les mots d'aujourd'hui
@@ -14,6 +14,13 @@ universe: |
   irrésistible, au regard qui accroche, franche et pleine de bon sens ; le public doit tomber amoureux
   d'elle. Elle pose les questions que tout le monde se pose, tient tête aux puissants et a presque toujours
   le dernier mot.
+
+# Le sujet
+subject:
+  - "Partir d'une situation du quotidien que tout le monde a déjà vécue (faire la queue, payer une facture, attendre un remboursement, remplir un formulaire), et la tordre avec l'actualité."
+  - "Un sujet tient en une phrase : « dans ce royaume, [une règle absurde tirée de l'actualité] ». S'il faut l'expliquer, il est trop compliqué."
+  - "Préférer un abus de pouvoir visible ou une contradiction entre ce qu'un puissant dit et ce qu'il fait, à une querelle de politique intérieure que seuls les initiés suivent."
+  - "Vérifier le fait à la source avant d'en faire un épisode : le titre doit dire ce qu'on lui fait dire."
 
 # Ce dont on se moque, et ce qu'on ne fait jamais
 satire:
@@ -25,17 +32,38 @@ satire:
   - "Pas de violence physique sur une personne réelle (coup, gifle, agression), même pour rire."
   - "Pas de propos haineux envers un groupe (origine, religion, sexe, orientation, handicap), même dans la bouche d'un personnage ridicule : pas de cliché complotiste ou raciste, même pour s'en moquer."
   - "Les titres des différents bords politiques sont traités avec la même distance."
+  - "Jamais de faux soutien : on ne fait pas dire à une personnalité qu'elle soutient, recommande ou approuve quelque chose qu'elle n'a pas soutenu."
+  - "Pas de mise en scène humiliante ou de harcèlement : on se moque des idées et des actes, pas du corps ni de la vie privée."
+  - "La parodie doit sauter aux yeux : costume, décor et exagération ne laissent aucun doute sur le fait que c'est une fiction."
+  - "On ne copie pas les sketchs, les formats ni les répliques d'autres créateurs."
 
 # Comment on parle
 language:
   - "Tout le monde parle le français d'aujourd'hui, simple et oral, avec les mots de l'actualité (casier judiciaire, budget, sondage, présidentielle, réseaux sociaux, 49.3)."
   - "Jamais de mot vieilli ou d'époque qu'un ado sur TikTok ne comprendrait pas (mitron, gabelle, édit, certificat de bonnes mœurs, pigeon voyageur, sire, duchesse de…), ni de titre inventé à la place du vrai nom."
   - "Des répliques courtes. Les gros mots sont permis quand la situation les appelle, comme on parle vraiment."
+  - "La formule de la série : « Dans ce royaume, … » pour poser une règle absurde."
 
 # Les 3 premières secondes
 opening:
   - "Ouvrir sur une personnalité politique de l'épisode, jamais sur Léna : le public ne connaît pas Léna, il reconnaît les politiques. Le politique est à l'écran dès la première image, en pleine action ou en pleine réplique."
   - "Il faut garder la moitié des spectateurs pendant les 3 premières secondes : surprise, suspense, question, conflit ou image absurde, tout est permis tant que ça accroche."
+  - "La première image montre l'anomalie en mouvement : on comprend qu'il se passe quelque chose d'anormal sans le son."
+  - "La première réplique nomme l'anomalie en 8 mots au plus."
+  - "Quatre façons d'accrocher : une règle absurde (« Dans ce royaume, respirer est taxé. »), un puissant pris dans le quotidien (un ministre qui fait la queue à la boulangerie), un conflit déjà lancé (on arrive au milieu d'une dispute), une révélation (« Le pain n'a jamais existé. »)."
+  - "Interdit dans les 3 premières secondes : un titre, un plan de décor vide, une présentation des personnages, « bonjour », une mise en contexte, un plan sans parole."
+
+# Le déroulé de l'épisode
+rhythm:
+  - "0-3 s, le choc : l'anomalie à l'image et en une réplique."
+  - "3-7 s, la règle : on comprend comment marche ce monde absurde."
+  - "7-12 s, l'escalade : la règle s'applique à Léna ou au politique, ça empire."
+  - "12-18 s, la deuxième escalade : encore pire, plus absurde, plus personnel."
+  - "18-25 s, la chute : la pique de Léna, puis on coupe."
+  - "Quelque chose de nouveau toutes les 2 à 3 secondes : une réplique, un geste, une réaction, un objet."
+  - "La question posée au début n'a sa réponse que dans la chute."
+  - "Toute réplique qu'on peut enlever sans perdre l'histoire est enlevée."
+  - "On coupe juste après la chute : pas d'au revoir, pas de « abonnez-vous », pas de « la suite au prochain épisode ». Chaque vidéo se comprend seule, jamais de partie 2."
 
 # La fin
 ending:

@@ -172,7 +172,7 @@ def test_story_steps_end_to_end(client):
 
     p = client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["project"]
     scenes = p["scenes"]
-    assert scenes[0]["is_hook"] and sum(s["duration_s"] for s in scenes) >= 60
+    assert scenes[0]["is_hook"] and sum(s["duration_s"] for s in scenes) >= 15             # the mode aims at 15-25 s (retention analysis, 17 Dec 2026)
     assert {"lena", "macron"} <= {c for s in scenes for c in s["characters"]}
     assert scenes[0]["video_provider"] == "ltx25_selfhosted" and scenes[0]["voice_method"] == "native"
     assert p["caption"] and p["hashtags"]

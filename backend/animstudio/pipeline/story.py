@@ -212,6 +212,7 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
         "",
         f"Accroche (scène 1, {ctx.hook_range[0]:g} à {ctx.hook_range[1]:g} s) :",
         *[f"- {r}" for r in [*ctx.series.opening, *mode.hook.rules]],
+        *(["Déroulé de l'épisode :", *[f"- {r}" for r in ctx.series.rhythm]] if ctx.series.rhythm else []),
         "Fin :",
         *[f"- {r}" for r in [*ctx.series.ending, *mode.ending.rules]],
         "Dialogues :",
@@ -459,8 +460,9 @@ def hooks_task(ctx: StoryContext) -> str:
                " si elle a une réplique, c'est elle qui la dit, pas l'héroïne." if figures else "")
     return f"""## Ta tâche : accroche (étape 4)
 Propose exactement {ctx.mode.hook.variants} variantes différentes pour la scène d'ouverture
-({lo:g} à {hi:g} s), en respectant les règles d'accroche. Varie les ressorts (question, surprise,
-conflit, gag visuel) : la moitié des spectateurs doit rester après 3 secondes.{opening} Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
+({lo:g} à {hi:g} s), en respectant les règles d'accroche. Varie les mécaniques (règle absurde, puissant au
+quotidien, conflit déjà lancé, révélation) : la moitié des spectateurs doit rester après 3 secondes. La première
+image montre l'anomalie en mouvement, la première réplique la nomme.{opening} Une réplique vise {max(1, max_words - 2)} mots, {max_words} au plus (compte-les){" ; ici, pas de réplique (dialogues : aucun)" if ctx.no_dialogue else ""}."""
 
 
 _BRACKETED = re.compile(r"\[([A-Za-z0-9_\-]+)\]")

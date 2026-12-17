@@ -247,9 +247,11 @@ export interface Production {
 export interface Series {
   name: string;
   universe: string;
+  subject: string[];
   satire: string[];
   language: string[];
   opening: string[];
+  rhythm: string[];
   ending: string[];
 }
 
@@ -468,7 +470,13 @@ export interface Headline { id: number; source: string; title: string; summary: 
 export interface NewsIdea { title: string; headline_ids: number[]; news: string; angle: string; characters: string[]; new_characters: string[] }
 export interface NewsCharacter { name: string; public_figure: boolean; role: string; description: string; outfit: string;
   personality: string; voice_notes: string }
-export interface NewsScenario { thesis?: string; title: string; logline: string; script: string; cast: { slug: string; role: string }[];
+/** The scenario agent's work before the script (retention analysis): five hooks scored, the best kept. */
+export interface HookTry { mechanic: string; line: string; first_image: string; score: number }
+/** The critic's control before generation: 8 criteria scored 0 to 2, 12/16 to pass. */
+export interface ScenarioReview { total: number; passed: boolean; scores: { criterion: string; score: number; why: string }[];
+  fix: string; rewritten?: boolean }
+export interface NewsScenario { thesis?: string; situation?: string; hooks?: HookTry[]; hook?: string;
+  review?: ScenarioReview | null; title: string; logline: string; script: string; cast: { slug: string; role: string }[];
   new_characters: NewsCharacter[] }
 export interface NewsRun { day: string; fetched_at: string; mock: boolean; failed: string[]; excluded?: number; headlines: Headline[];
   ideas: NewsIdea[]; scenarios: Record<string, NewsScenario>; projects: Record<string, string> }

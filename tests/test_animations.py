@@ -281,9 +281,30 @@ def test_music_mode_cuts_the_songs_moment_as_long_as_the_video(context):
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=12", str(song)], check=True)
     scene = _scene(project_id=project.id, start_s=4.0, duration_s=3.08)
     context.storage.path(f"projects/{project.id}/scenes/{scene.id}").mkdir(parents=True)
-    key, clip_s = _song_moment(context, project, scene, 2)
-    assert key.endswith("/chanson_v2.wav") and clip_s >= 3.08 and (clip_s * 24 - 1) % 8 == 0
+    key, clip_s, pre = _song_moment(context, project, scene, 2)
+    # half a second of the song before the shot (Le Boulet scene 5, 17 Dec 2026: the lips set before the shot)
+    assert key.endswith("/chanson_v2.wav") and pre == 0.5 and clip_s >= 3.58 and (clip_s * 24 - 1) % 8 == 0
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
                           str(context.storage.path(key))], capture_output=True, text=True).stdout
     assert abs(float(out) - clip_s) < 0.03
+    assert _song_moment(context, project, scene.model_copy(update={"start_s": 0.2}), 3)[2] == 0.2   # song's start
     assert _song_moment(context, project.model_copy(update={"mode": "dessin_anime"}), scene, 2) is None
+
+
+@needs_ffmpeg
+def test_the_pre_roll_is_cut_off_and_the_song_laid_back_from_the_shots_start(tmp_path):
+    import subprocess
+    from animstudio.api.animations import _with_sound
+    from animstudio.core import media
+    video, song = tmp_path / "v.mp4", tmp_path / "song.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=64x112:rate=24",
+                    "-pix_fmt", "yuv420p", str(video)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=10", str(song)], check=True)
+    _with_sound(video, song, 4.0, 2.5, 0.5)
+    probe = lambda kind: float(subprocess.run(["ffprobe", "-v", "error", "-select_streams", kind, "-show_entries",
+                                               "stream=duration", "-of", "csv=p=0", str(video)],
+                                              capture_output=True, text=True).stdout.strip())
+    assert abs(probe("v:0") - 2.5) < 0.1 and abs(probe("a:0") - 2.5) < 0.1
+    # a chained shot starts where its pre-roll's song is: a frame before the end of the previous clip
+    assert media.frame_at(video, 2.0, tmp_path / "f.png").is_file()
+    assert media.frame_at(video, 9.0, tmp_path / "g.png").is_file()          # past the end: the last frame
