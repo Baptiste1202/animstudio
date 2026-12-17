@@ -216,7 +216,11 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
     stale = lyrics_stale(c, pid, lines)
     if stale and not rewrite:
         print("le pseudo-scénario a changé depuis les paroles : elles sont réécrites", flush=True)
-    if rewrite or stale or not song_file.is_file():
+    too_long = song_file.is_file() and \
+        music.seconds(music.fit_bars(music.Song.model_validate_json(song_file.read_text()))) > music.MAX_SONG_S + 0.5
+    if too_long and not rewrite:
+        print("les paroles dépassent une minute : elles sont réécrites", flush=True)
+    if rewrite or stale or too_long or not song_file.is_file():
         save_status(c, pid, step="paroles")
         if not lines:
             raise RuntimeError("aucune réplique à chanter : écris le scénario d'abord")
