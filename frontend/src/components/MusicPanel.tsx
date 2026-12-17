@@ -254,34 +254,3 @@ function Stars({ value, onRate }: { value?: number; onRate: (v: number | null) =
     </span>
   );
 }
-
-// The chosen song as the director hears it before cutting the clip (step Découpage): each moment, sung or not,
-// and the energy of the music
-export function Listening({ project }: { project: Project }) {
-  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
-  const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
-  const heard = useQuery({ queryKey: ["music-listen", project.id, project.music_chosen],
-                           queryFn: () => api.listenMusic(project.id), enabled: !!project.music_chosen });
-  const ENERGY: Record<string, string> = { calme: "calme", moyen: "moyenne", fort: "forte", pic: "pic" };
-  return (
-    <details>
-      <summary>Ce qu'entend le metteur en scène
-        {heard.data && <span className="muted"> : {heard.data.moments.length} moments, un plan chacun</span>}</summary>
-      {heard.error && <p className="error">{heard.error.message}</p>}
-      {heard.data && (
-        <table style={{ marginTop: 8 }}>
-          <thead><tr><th>Temps</th><th>Moment</th><th>Musique</th><th>Image prévue par le parolier</th></tr></thead>
-          <tbody>{heard.data.moments.map((x, i) => (
-            <tr key={i}>
-              <td className="num">{x.start.toFixed(1)}–{x.end.toFixed(1)} s</td>
-              <td>{x.sung ? <><b>{names[x.singer] ?? x.singer}</b> : « {x.text} »</>
-                          : <span className="muted">sans paroles ({x.kind}{x.part && ` ${x.part}`})</span>}</td>
-              <td><span className={`badge ${x.energy === "pic" || x.burst ? "badge-warn" : ""}`}>
-                {ENERGY[x.energy]}{x.rise && `, ${x.rise}`}{x.burst && ", explosion"}</span></td>
-              <td className="muted">{x.picture}</td>
-            </tr>))}</tbody>
-        </table>
-      )}
-    </details>
-  );
-}

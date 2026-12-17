@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import type { Bible, Character, HookVariant, Project, StoryStep } from "../types";
 import { preview } from "../media";
-import { Listening } from "../components/MusicPanel";
+import SongCut from "../components/SongCut";
 
 const STEP_LABELS: Record<StoryStep, string> = {
   analyze: "Analyser le scénario",
@@ -317,7 +317,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
                          primary={project.scenes.length === 0} />
             </div>
           ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
-          {project.music_chosen && <Listening project={project} />}
+          {project.music_chosen && <SongCut project={project} />}
         </div>
       ) : (
       <div className="card stack">
@@ -363,12 +363,18 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
       {project.scenes.length > 0 && (
         <div className="card">
           <table>
-            <thead><tr><th>Scène</th><th>Ce qui se passe</th><th>Personnages</th><th className="num">Durée</th><th /></tr></thead>
+            <thead><tr><th>Scène</th>{music && <><th className="num">Temps</th><th>Chanté</th></>}
+              <th>Ce qui se passe</th><th>Personnages</th><th className="num">Durée</th><th /></tr></thead>
             <tbody>
               {project.scenes.map((s) => (
                 <tr key={s.id} className="clickable" onClick={() => openScene(s.id)}>
-                  <td>{s.is_hook ? "Accroche" : s.order + 1}{s.validated ? " ✓" : ""}</td>
-                  <td>{s.summary}</td>
+                  <td>{music ? s.order + 1 : s.is_hook ? "Accroche" : s.order + 1}{s.validated ? " ✓" : ""}</td>
+                  {music && <>
+                    <td className="num">{s.start_s.toFixed(1)} s</td>
+                    <td>{s.dialogues.length
+                      ? s.dialogues.map((d, j) => <div key={j}><span className="muted">{d.character === "choeur" ? "Chœur" : name(d.character)} :</span> {d.line}</div>)
+                      : <span className="muted">musique seule</span>}</td></>}
+                  <td>{s.summary}{s.on_beat && <span className="badge" style={{ marginLeft: 6 }}>en rythme</span>}</td>
                   <td>{s.characters.map((c) => name(c)).join(", ") || "—"}</td>
                   <td className="num">{s.duration_s} s</td>
                   <td><button onClick={(e) => { e.stopPropagation(); openScene(s.id); }}>Ouvrir</button></td>

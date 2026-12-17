@@ -141,6 +141,22 @@ def choose_hook(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
 
 class BreakdownRun(Run):
     replace: bool = False      # required when scenes already exist
+    # music mode, after the author changed the cut: the shots whose moment did not change are kept as they are
+    # (images, videos), the director writes the others around them
+    keep_unchanged: bool = False
+
+
+def unchanged(scenes: list, moments: list[dict]) -> dict[int, object]:
+    """Music mode: the shots still matching a moment (same start, length and sung lines), by moment index."""
+    kept = {}
+    for i, m in enumerate(moments):
+        lines = [x["text"] for x in (m.get("lines") or ([{"text": m["text"]}] if m["sung"] else []))]
+        for s in scenes:
+            if (abs(s.start_s - m["start"]) < 0.06 and abs(s.duration_s - m["duration"]) < 0.06
+                    and [d.line for d in s.dialogues] == lines):
+                kept[i] = s
+                break
+    return kept
 
 
 @router.post("/breakdown")
@@ -154,7 +170,8 @@ def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx))
                 moments, heard = song.listening(c, project.id)
             except ValueError as e:
                 raise CatalogError(str(e)) from None
-            scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg, moments, heard)
+            kept = unchanged(project.scenes, moments) if body.keep_unchanged else {}
+            scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg, moments, heard, kept)
         else:
             scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)
         c.repo.replace_scenes(project.id, scenes)

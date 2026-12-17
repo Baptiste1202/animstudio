@@ -1083,3 +1083,26 @@ vrai levier, c'est le son. LTX-2.5 génère l'image en écoutant la piste qu'on 
 sera le passage de la chanson avec la batterie, et non la voix seule comme pour un épisode parlé, pour que les coups
 de tête tombent sur les temps. Les lèvres seront ensuite recalées sur la voix séparée de l'orchestre. Ce sera à
 vérifier sur un premier plan.
+
+### Le découpage du clip, écouté et recoupé par l'auteur (17 déc.)
+
+Sur Le Boulet, le découpage suivait bien la chanson : 35 moments, 35 plans, à la durée de la musique. Mais trois
+choses n'allaient pas.
+
+- **Les moments sans paroles n'avaient pas d'image.** HeartMuLa ne suit pas la structure écrite : il a fait une pause
+  de 13 s après le 2e refrain, puis une de 27 s au milieu du dernier couplet, et n'a jamais joué le solo ni le break
+  prévus. Le metteur en scène ne recevait donc aucune image du parolier pour ces moments, et il a inventé du
+  remplissage (« atmosphère quasi religieuse »). Désormais, une pause que le compositeur a créée reçoit l'image d'une
+  partie instrumentale qu'il n'a pas jouée : le solo (« Marine regarde le boulet comme un trophée ») pour la
+  première, le break (« le boulet s'écrase sur le sol ») pour la seconde.
+- **Les images du parolier étaient affadies.** « Marine fait tournoyer le boulet » est devenu « une main posée sur
+  la hanche, un geste vers le boulet ». La règle du metteur en scène dit maintenant que l'image prévue est imposée,
+  comme une indication de l'auteur : le premier plan qui la porte montre son action exacte.
+- **Le refrain chanté par le chœur (« Gang ») disparaissait des plans.** Le chœur ne fait pas partie du casting, et
+  ses lignes étaient retirées. Elles restent maintenant dans leur plan, comme une voix off : personne ne les chante
+  à l'image. Le tableau du découpage montre aussi ce qui est chanté sur chaque plan, et à quel moment.
+
+L'auteur peut écouter chaque moment seul et recouper la chanson lui-même : déplacer une coupure, couper un moment
+en deux, en fusionner deux. Chaque modification est prévisualisée sans rien enregistrer. Une fois le découpage
+validé, seuls les plans dont le moment a changé sont réécrits par le metteur en scène. Les autres gardent leurs
+images et leurs vidéos.

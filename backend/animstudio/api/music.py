@@ -117,9 +117,35 @@ def listen_to_chosen(project_id: str, c: AppContext = Depends(ctx)):
     """What the director hears in the chosen version: its moments, sung or not, and the music's energy."""
     try:
         moments, text = song.listening(c, project_id)
+        project = c.repo.get_project(project_id, with_scenes=False)
+        manual = song.cuts_file(c, project_id, project.music_chosen).is_file()
     except ValueError as e:
         raise CatalogError(str(e)) from None
-    return {"moments": moments, "text": text}
+    return {"moments": moments, "text": text, "manual": manual}
+
+
+class Cuts(BaseModel):
+    cuts: list[float] | None       # the start time of each moment; None: the automatic cut
+
+
+@router.post("/api/projects/{project_id}/music/cuts/preview")
+def preview_cuts(project_id: str, body: Cuts, c: AppContext = Depends(ctx)):
+    """The moments as this cut would make them, nothing saved (the author tries a cut before validating it)."""
+    try:
+        moments, text = song.listening(c, project_id, body.cuts)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return {"moments": moments, "text": text, "manual": body.cuts is not None}
+
+
+@router.put("/api/projects/{project_id}/music/cuts")
+def save_cuts(project_id: str, body: Cuts, c: AppContext = Depends(ctx)):
+    """The author's cut of the chosen version, used by the next cut into scenes."""
+    try:
+        song.save_cuts(c, project_id, body.cuts)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return listen_to_chosen(project_id, c)
 
 
 class Adopt(BaseModel):

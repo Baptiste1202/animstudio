@@ -121,9 +121,18 @@ def adopt(c: AppContext, pid: str, name: str) -> str:
     return info["adopted"]
 
 
-def listening(c: AppContext, pid: str) -> tuple[list[dict], str]:
-    """The chosen version as the director hears it: its moments (pipeline/listen.py) and their description.
-    Kept next to the version (ecoute_<version>.json) until the version changes."""
+LISTEN_VERSION = 2       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
+
+
+def cuts_file(c: AppContext, pid: str, chosen: str) -> Path:
+    """The author's own cut of a version (step Découpage): the start time of each moment."""
+    return folder(c, pid) / f"decoupe_{Path(chosen).stem}.json"
+
+
+def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple[list[dict], str]:
+    """The chosen version as the director hears it: its moments (pipeline/listen.py) and their description,
+    cut by the author when they did (or as `cuts` would cut it, to preview a cut not saved yet). The automatic
+    timeline is kept next to the version (ecoute_<version>.json) until the version changes."""
     project = c.repo.get_project(pid, with_scenes=False)
     if not project.music_chosen:
         raise ValueError("choisis d'abord la chanson de l'épisode (étape Chanson)")
@@ -134,7 +143,7 @@ def listening(c: AppContext, pid: str) -> tuple[list[dict], str]:
         raise ValueError(f"la version choisie n'existe plus : {project.music_chosen}")
     names = {m.slug: c.library.get(m.slug).name for m in project.cast}
     cache = root / f"ecoute_{audio.stem}.json"
-    stamp = [audio.stat().st_mtime, info_file.stat().st_mtime]
+    stamp = [audio.stat().st_mtime, info_file.stat().st_mtime, LISTEN_VERSION]
     if cache.is_file() and (kept := json.loads(cache.read_text()))["stamp"] == stamp:
         moments = kept["moments"]
     else:
@@ -143,7 +152,24 @@ def listening(c: AppContext, pid: str) -> tuple[list[dict], str]:
         song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
         moments = listen.timeline(song, info, audio, names)
         cache.write_text(json.dumps({"stamp": stamp, "moments": moments}, ensure_ascii=False, indent=1))
+    own = cuts_file(c, pid, project.music_chosen)
+    if cuts is None and own.is_file():
+        cuts = json.loads(own.read_text())["cuts"]
+    if cuts is not None:
+        moments = listen.recut(moments, cuts, audio)
     return moments, listen.describe(moments, names)
+
+
+def save_cuts(c: AppContext, pid: str, cuts: list[float] | None) -> None:
+    """The author's cut of the chosen version; None goes back to the automatic one."""
+    project = c.repo.get_project(pid, with_scenes=False)
+    if not project.music_chosen:
+        raise ValueError("choisis d'abord la chanson de l'épisode (étape Chanson)")
+    own = cuts_file(c, pid, project.music_chosen)
+    if cuts is None:
+        own.unlink(missing_ok=True)
+    else:
+        own.write_text(json.dumps({"cuts": sorted(round(float(x), 2) for x in cuts)}))
 
 
 def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:

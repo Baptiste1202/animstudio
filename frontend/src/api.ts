@@ -7,7 +7,7 @@ import type {
   LibraryStyle,
   NewsRun,
   AuthorIdea,
-  SongMoment,
+  SongHeard,
   ImageRole,
   ModeDefinition,
   Place,
@@ -83,7 +83,9 @@ export const api = {
     request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite, models }),
   rateMusic: (pid: string, name: string, stars: number | null) =>
     request<ProjectMusic>("PUT", `/api/projects/${pid}/music/ratings`, { name, stars }),
-  listenMusic: (pid: string) => request<{ moments: SongMoment[]; text: string }>("GET", `/api/projects/${pid}/music/listen`),
+  listenMusic: (pid: string) => request<SongHeard>("GET", `/api/projects/${pid}/music/listen`),
+  previewCuts: (pid: string, cuts: number[] | null) => request<SongHeard>("POST", `/api/projects/${pid}/music/cuts/preview`, { cuts }),
+  saveCuts: (pid: string, cuts: number[] | null) => request<SongHeard>("PUT", `/api/projects/${pid}/music/cuts`, { cuts }),
   adoptMusic: (pid: string, name: string) => request<ProjectMusic>("POST", `/api/projects/${pid}/music/adopt`, { name }),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
@@ -149,7 +151,7 @@ export const api = {
 
   storyBusy: (id: string) => request<{ step: string | null }>("GET", `/api/projects/${id}/story/busy`),
   storyEstimates: (id: string) => request<StoryEstimates>("GET", `/api/projects/${id}/story/estimates`),
-  storyRun: (id: string, step: StoryStep, body: { confirmed?: boolean; replace?: boolean } = {}) =>
+  storyRun: (id: string, step: StoryStep, body: { confirmed?: boolean; replace?: boolean; keep_unchanged?: boolean } = {}) =>
     request<StoryResult>("POST", `/api/projects/${id}/story/${step}`, body),
   directScene: (id: string, sceneId: string, confirmed = false) =>
     request<Direction>("POST", `/api/projects/${id}/story/direct/${sceneId}`, { confirmed }),

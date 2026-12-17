@@ -22,6 +22,7 @@ export default function DialogueLines({ project, lines, visible, duration, name,
         <div key={i} className="row">
           <select style={{ width: 170 }} value={l.character} onChange={(e) => set(i, { character: e.target.value })}>
             {project.cast.map((m) => <option key={m.slug} value={m.slug}>{name(m.slug)}</option>)}
+            {l.character === "choeur" && <option value="choeur">Chœur</option>}
           </select>
           {!visible.includes(l.character) && <span className="badge badge-muted" title="Pas coché parmi les personnages visibles : on entend sa voix, il n'est pas dessiné">hors champ</span>}
           <input style={{ flex: 1 }} value={l.line} onChange={(e) => set(i, { line: e.target.value })} />

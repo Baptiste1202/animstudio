@@ -753,13 +753,19 @@ def staging_problems(camera: str, animation: str, start: str, end: str, names: l
     return problems
 
 
+CHORUS = "choeur"      # the singer of a line sung by a group outside the cast (the lyricist's "Gang", a crowd)
+
+
 def sung(moments: list[dict], b: "BreakdownOut", slugs: list[str]) -> None:
-    """Music mode: each shot gets its moment's length and sung line (its singer's), whatever the agent wrote; the
-    song is the soundtrack (no ambience, no sound effects)."""
+    """Music mode: each shot gets its moment's length and sung line (its singer's, or the chorus's when a group
+    outside the cast sings it), whatever the agent wrote; the song is the soundtrack (no ambience, no sound effects)."""
     for s, m in zip(b.scenes, moments):
         s.duration_s = m["duration"]
-        s.dialogues = ([DialogueOut(character=m["singer"], line=m["text"], emotion="passionate")]
-                       if m["sung"] and m["singer"] in slugs else [])
+        # A chorus line stays in its shot (17 Dec 2026: the refrains of Le Boulet were dropped, the shots looked
+        # wordless): nobody of the cast lip-syncs it, the shot shows the group or the action
+        lines = (m.get("lines") or [{"singer": m["singer"], "text": m["text"]}]) if m["sung"] else []
+        s.dialogues = [DialogueOut(character=x["singer"] if x["singer"] in slugs else CHORUS, line=x["text"],
+                                   emotion="passionate") for x in lines]
         s.sfx, s.ambience = "", ""
 
 
@@ -919,10 +925,15 @@ est chanté, par qui, et l'énergie de la musique (mesurée sur le son : « pic 
 Écris exactement {len(moments)} plans, un par moment, dans le même ordre : la durée et les paroles de chaque plan sont
 celles de son moment (tu n'as pas à les écrire : `duration_s` et `dialogues` sont remplis d'après la chanson ;
 laisse `sfx` et `ambience` vides, la chanson est la bande-son).
+- L'image prévue par le parolier est imposée, comme une indication de l'auteur : le premier plan qui la porte la
+  montre telle qu'elle est écrite, avec son action exacte (« fait tournoyer le boulet » : on voit le boulet tournoyer,
+  pas une main posée dessus), dans `image_prompt` et `animation_prompt` ; les plans suivants de la même image la
+  prolongent ou la font réagir, sans la perdre. Tu ne l'adoucis pas, tu ne la remplaces pas.
 - Un moment chanté : le plan montre celui qui chante (dans `characters`), de face ou de trois quarts, bouche visible,
-  qui chante avec conviction ; son action et son décor viennent de l'image prévue par le parolier et de l'histoire.
-  Celui à qui il chante peut être à l'image et réagir. Une ligne chantée par le chœur (un personnage hors casting) :
-  un plan de groupe ou d'action, sans gros plan de figurants.
+  qui chante avec conviction ; son décor vient de l'image prévue par le parolier et de l'histoire.
+  Celui à qui il chante peut être à l'image et réagir. Une ligne chantée par le chœur (un personnage hors casting,
+  une voix off : personne ne la chante à l'image) : un plan d'action ou de réaction des personnages, bouche
+  fermée, sans gros plan de figurants.
 - Un moment sans paroles : un plan qui fait avancer l'histoire ou relance le gag (l'image prévue par le parolier
   quand il y en a une), jamais un plan vide ou une simple réaction. Un moment coupé en parties (1/2, 2/2) : une
   action par partie, qui s'enchaînent.
@@ -951,14 +962,20 @@ def _mock_music_breakdown(ctx: StoryContext, moments: list[dict]) -> BreakdownOu
     return b
 
 
-def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig,
-              moments: list[dict] | None = None, heard: str = "") -> tuple[list[Scene], str, list[str]]:
+def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig, moments: list[dict] | None = None, heard: str = "",
+              kept: dict[int, Scene] | None = None) -> tuple[list[Scene], str, list[str]]:
     """The episode cut into scenes. Music mode: `moments` is the chosen song as the director heard it
-    (pipeline/listen.py), one shot per moment, timed by the song."""
+    (pipeline/listen.py), one shot per moment, timed by the song; `kept`: the shots of the moments the author's
+    new cut did not change, kept as they are (by moment index)."""
+    kept = kept or {}
     if moments is None:
         task, mock = breakdown_task(ctx), (lambda: _mock_breakdown(ctx))
     else:
         task, mock = music_breakdown_task(ctx, moments, heard), (lambda: _mock_music_breakdown(ctx, moments))
+        if kept:
+            task += ("\n\nL'auteur a recoupé la chanson. Ces plans sont déjà tournés et restent tels quels : "
+                     "redonne-les sans rien changer, et écris les autres pour qu'ils s'enchaînent avec eux.\n"
+                     + "\n".join(f"- plan {i + 1} : {s.summary}" for i, s in sorted(kept.items())))
     out = llm.structured(output_model=BreakdownOut, system=ctx.mode.system_prompt,
                          user=brief(ctx, with_hook=moments is None) + "\n\n" + task, purpose="breakdown",
                          project_id=ctx.project.id, check=check_breakdown(ctx, moments), mock_answer=mock)
@@ -980,6 +997,9 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig,
                        for d in s.dialogues],
             **_video_defaults(cfg, bool(s.dialogues)),
         ))
+    for i, s in kept.items():
+        if i < len(scenes):
+            scenes[i] = s.model_copy(update={"order": i, "is_hook": i == 0})
     hashtags = [h.strip().lstrip("#") for h in out.hashtags if h.strip()]
     return scenes, out.caption.strip(), hashtags
 

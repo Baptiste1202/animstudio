@@ -368,3 +368,67 @@ def test_on_beat_shot_asks_the_video_model_to_move_to_the_beat():
     assert "moves to the beat" in on_beat_sentence(s, {})
     s2 = s.model_copy(update={"characters": ["lena", "bayrou"]})
     assert "lena and bayrou move to the beat" in on_beat_sentence(s2, {})
+
+
+def test_a_pause_the_composer_made_gets_the_picture_of_the_solo_it_did_not_play(monkeypatch):
+    import numpy as np
+    from animstudio.pipeline import listen
+    from animstudio.pipeline.music import Song, SongSection, SongLine
+    monkeypatch.setattr(listen, "loudness", lambda audio: np.zeros(200))
+    song = Song(title="t", tags="rock", bpm=120, sections=[
+        SongSection(kind="couplet", bars=2, lines=[SongLine(singer="lena", text="a"), SongLine(singer="gang", text="b")]),
+        SongSection(kind="refrain", bars=2, lines=[SongLine(singer="lena", text="c")]),
+        SongSection(kind="solo", bars=4, picture="le boulet tournoie")])
+    # the composer stops between the couplet and the refrain, and plays no solo at the end
+    info = {"seconds": 20.0, "lines": [{"i": 0, "start": 0.0, "end": 2.0}, {"i": 1, "start": 2.0, "end": 4.0},
+                                       {"i": 2, "start": 12.0, "end": 20.0}]}
+    moments = listen.timeline(song, info, None, {"lena": "Léna"})
+    bare = [m for m in moments if not m["sung"]]
+    assert bare and all(m["picture"] == "le boulet tournoie" and m["kind"] == "solo" for m in bare)
+
+    from animstudio.pipeline.story import BreakdownOut, sung, CHORUS, _mock_breakdown
+    sung_moments = [m for m in moments if m["sung"]]
+    assert sung_moments[1]["singer"] == "gang"
+
+
+def test_a_chorus_line_stays_in_its_shot():
+    from animstudio.pipeline.story import BreakdownOut, SceneOut, sung, CHORUS
+    shot = dict(summary="s", script_excerpt="", location="l", view="", characters=["lena"], duration_s=1,
+                continues_previous=False, image_prompt="i", end_image_prompt="", animation_prompt="a, no background music",
+                camera="c", dialogues=[], sfx="x", ambience="y")
+    b = BreakdownOut(scenes=[SceneOut(**shot), SceneOut(**shot)], caption="c", hashtags=[])
+    sung([{"duration": 2.0, "sung": True, "singer": "gang", "text": "le prix du sacrifice"},
+          {"duration": 3.0, "sung": False, "singer": "", "text": ""}], b, ["lena"])
+    assert [(d.character, d.line) for d in b.scenes[0].dialogues] == [(CHORUS, "le prix du sacrifice")]
+    assert b.scenes[1].dialogues == [] and b.scenes[0].sfx == ""
+
+
+def test_the_author_cuts_the_song_by_hand(monkeypatch):
+    import numpy as np
+    from animstudio.pipeline import listen
+    monkeypatch.setattr(listen, "loudness", lambda audio: np.zeros(200))
+    base = [{"start": 0.0, "end": 3.0, "kind": "couplet", "sung": True, "singer": "lena", "text": "a",
+             "lines": [{"singer": "lena", "text": "a"}], "picture": "p1", "part": ""},
+            {"start": 3.0, "end": 5.0, "kind": "couplet", "sung": True, "singer": "gang", "text": "b",
+             "lines": [{"singer": "gang", "text": "b"}], "picture": "p1", "part": ""},
+            {"start": 5.0, "end": 12.0, "kind": "solo", "sung": False, "singer": "", "text": "", "lines": [],
+             "picture": "le boulet tournoie", "part": ""}]
+    # the two lines merged in one shot, the solo split in two
+    moments = listen.recut(base, [0.0, 5.0, 8.5], None)
+    assert [(m["start"], m["end"]) for m in moments] == [(0.0, 5.0), (5.0, 8.5), (8.5, 12.0)]
+    assert [x["text"] for x in moments[0]["lines"]] == ["a", "b"] and moments[0]["sung"]
+    assert not moments[1]["sung"] and moments[2]["picture"] == "le boulet tournoie"
+    assert "Léna chante « a » puis gang chante « b »" in listen.describe(moments, {"lena": "Léna"})
+
+
+def test_a_new_cut_keeps_the_shots_of_the_moments_it_did_not_change():
+    from animstudio.api.story import unchanged
+    from animstudio.core.schemas import DialogueLine, Scene
+    old = [Scene(project_id="p", order=0, start_s=0.0, duration_s=3.0, dialogues=[DialogueLine(character="lena", line="a")]),
+           Scene(project_id="p", order=1, start_s=3.0, duration_s=2.0, dialogues=[DialogueLine(character="choeur", line="b")]),
+           Scene(project_id="p", order=2, start_s=5.0, duration_s=7.0)]
+    moments = [{"start": 0.0, "duration": 3.0, "sung": True, "text": "a", "lines": [{"singer": "lena", "text": "a"}]},
+               {"start": 3.0, "duration": 2.0, "sung": True, "text": "b", "lines": [{"singer": "gang", "text": "b"}]},
+               {"start": 5.0, "duration": 3.5, "sung": False, "text": "", "lines": []},
+               {"start": 8.5, "duration": 3.5, "sung": False, "text": "", "lines": []}]
+    assert {i: s.order for i, s in unchanged(old, moments).items()} == {0: 0, 1: 1}
