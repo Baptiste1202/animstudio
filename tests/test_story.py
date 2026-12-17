@@ -332,8 +332,8 @@ def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context)
                                              "script": "Léna, boulangère, tient tête au roi qui veut son pain."}).json()["id"]
     for slug in ("lena", "macron"):
         client.post(f"/api/projects/{pid}/cast", json={"slug": slug})
-    client.post(f"/api/projects/{pid}/story/analyze", json={})
-    client.post(f"/api/projects/{pid}/story/bible", json={})
+    p = client.post(f"/api/projects/{pid}/story/redo", json={}).json()["project"]
+    assert p["analysis"] and p["bible"]["locations"] and p["hook"]["variants"] == []    # the song opens the clip
     assert "choisis d'abord la chanson" in client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["detail"]
 
     # a version of 12 s: Macron sings 0.4-3 s, a 4 s break, Léna sings 7-11 s, the last second stays with her line

@@ -37,6 +37,7 @@ export default function MusicPanel({ project }: { project: Project }) {
   const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite, ticked),
                                 onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
+  const adopt = useMutation({ mutationFn: (name: string) => api.adoptMusic(project.id, name), onSuccess: set });
   const [versionsOpen, setVersionsOpen] = useState(() => remember("music-versions-open") !== "0");
   useEffect(() => { remember("music-versions-open", versionsOpen ? "1" : "0"); }, [versionsOpen]);
   const rate = useMutation({ mutationFn: ({ name, stars }: { name: string; stars: number | null }) =>
@@ -104,6 +105,7 @@ export default function MusicPanel({ project }: { project: Project }) {
       {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
       {compose.error && <p className="error">{compose.error.message}</p>}
       {choose.error && <p className="error">{choose.error.message}</p>}
+      {adopt.error && <p className="error">{adopt.error.message}</p>}
 
       {rated.length > 0 && (
         <details className="stack" open>
@@ -190,6 +192,12 @@ export default function MusicPanel({ project }: { project: Project }) {
                     title={t.missing.length ? "Lignes mal comprises par Whisper :\n" + t.missing.join("\n") : "Toutes les lignes sont comprises"}>
                 paroles comprises {Math.round(t.heard_share * 100)} %</span>
               {stars(t.name)}
+              {t.adopted
+                ? <span className="muted">{m!.chosen === t.adopted ? "✓ chanson de l'épisode" : "devenue une version"}
+                    {" "}({t.adopted.replace("proposition_", "version ").replace(".flac", "")})</span>
+                : <button disabled={adopt.isPending || running} onClick={() => adopt.mutate(t.name)}
+                          title="Cet essai devient une version de la chanson (ses lignes sont placées, une minute environ) et la chanson de l'épisode">
+                    {adopt.isPending && adopt.variables === t.name ? "Placement des lignes…" : "Choisir cette chanson"}</button>}
             </div>))}
         </div>
       )}

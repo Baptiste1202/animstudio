@@ -152,10 +152,15 @@ function StepScript({ project, onChange, saving, goTo }: {
         <div className="row" style={{ flexWrap: "wrap" }}>
           <button className="primary" disabled={dirty || locked} title="Le scénario n'est pas modifié"
                   onClick={() => {
-                    if (confirm("Refaire l'analyse, la bible et les accroches à partir de ce scénario (il n'est pas modifié). "
-                      + "Ensuite, à l'étape Découpage : choisis l'accroche et découpe en scènes. Continuer ?")) redo.mutate();
+                    if (confirm(project.mode === "musique"
+                      ? "Refaire l'analyse et la bible à partir de ce scénario (il n'est pas modifié). Ensuite, à l'étape "
+                        + "Chanson : compose et choisis la chanson, puis découpe le clip dessus. Continuer ?"
+                      : "Refaire l'analyse, la bible et les accroches à partir de ce scénario (il n'est pas modifié). "
+                        + "Ensuite, à l'étape Découpage : choisis l'accroche et découpe en scènes. Continuer ?")) redo.mutate();
                   }}>
-            {redo.isPending ? "Analyse, bible et accroches… (quelques minutes)" : "Refaire l'histoire avec ce scénario"}</button>
+            {redo.isPending ? (project.mode === "musique" ? "Analyse et bible… (quelques minutes)"
+                                                          : "Analyse, bible et accroches… (quelques minutes)")
+                            : "Refaire l'histoire avec ce scénario"}</button>
           {origin.data && (
             <button disabled={locked || dirty} title={`Idée « ${origin.data.title} » de la revue du ${origin.data.day}`}
                     onClick={() => {

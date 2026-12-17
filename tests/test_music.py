@@ -1,3 +1,4 @@
+from tests.conftest import needs_ffmpeg
 from animstudio.pipeline.music import (Song, SongLine, SongSection, ace_lyrics, end_cut, scenario_lines, seconds,
                                       song_problems, start_cut)
 
@@ -143,3 +144,30 @@ def test_the_author_rates_versions_voices_and_trials_from_0_to_5_stars(client, c
         {"proposition_1.flac": 4, "proposition_1_rvc.flac": 0}
     assert client.put(url, json={"name": "heartmula_s1.flac", "stars": 6}).status_code == 400
     assert client.put(url, json={"name": "../chanson.json", "stars": 3}).status_code == 400
+
+
+@needs_ffmpeg
+def test_a_composers_trial_becomes_a_version_and_the_episodes_song(client, context, monkeypatch):
+    import json as _json
+    import subprocess
+    from animstudio.pipeline import clip_check, music
+    pid = client.post("/api/projects", json={"title": "Chanson", "mode": "musique"}).json()["id"]
+    root = context.storage.path(f"projects/{pid}/musique")
+    (root / "essais").mkdir(parents=True)
+    song = _song(SongSection(kind="couplet", bars=4, lines=[SongLine(singer="lena", text="Ton pain est à moi")]))
+    (root / "chanson.json").write_text(song.model_dump_json())
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=12",
+                    str(root / "essais" / "heartmula_rl_s1_brut.mp3")], check=True)
+    (root / "essais" / "heartmula_rl_s1.flac").write_bytes(b"a")
+    (root / "essais" / "heartmula_rl_s1.json").write_text(_json.dumps(
+        {"model": "heartmula_rl", "seed": 1, "lyrics": music.ace_lyrics(music.fit_bars(song), {})}))
+    words = [["Ton", 1.0, 1.4], ["pain", 1.4, 1.8], ["est", 1.8, 2.0], ["à", 2.0, 2.1], ["moi", 2.1, 2.6]]
+    monkeypatch.setattr(clip_check, "transcribe_words", lambda wavs: [{"text": "Ton pain est à moi", "words": words,
+                                                                        "first": 1.0, "last": 2.6}])
+    r = client.post(f"/api/projects/{pid}/music/adopt", json={"name": "heartmula_rl_s1.flac"}).json()
+    assert r["chosen"] == "proposition_1.flac"
+    v = r["proposals"][0]
+    assert v["model"] == "heartmula_rl" and v["lines"][0]["text"] == "Ton pain est à moi" and v["song"]
+    assert r["trials"][0]["adopted"] == "proposition_1.flac"
+    again = client.post(f"/api/projects/{pid}/music/adopt", json={"name": "heartmula_rl_s1.flac"}).json()
+    assert len(again["proposals"]) == 1                   # chosen twice: still one version

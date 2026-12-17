@@ -84,6 +84,7 @@ export const api = {
   rateMusic: (pid: string, name: string, stars: number | null) =>
     request<ProjectMusic>("PUT", `/api/projects/${pid}/music/ratings`, { name, stars }),
   listenMusic: (pid: string) => request<{ moments: SongMoment[]; text: string }>("GET", `/api/projects/${pid}/music/listen`),
+  adoptMusic: (pid: string, name: string) => request<ProjectMusic>("POST", `/api/projects/${pid}/music/adopt`, { name }),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
   gpuStop: () => request<GpuStatus>("POST", "/api/gpu/stop"),

@@ -504,7 +504,7 @@ export interface SongMoment { start: number; end: number; duration: number; kind
   text: string; picture: string; part: string; energy: "calme" | "moyen" | "fort" | "pic"; energy_db: number;
   rise: string; burst: boolean }
 export interface SongTrial { name: string; key: string; model: string; seed: number; cfg?: number; shift?: number;
-  timbre?: string | null; tags?: string;
+  timbre?: string | null; tags?: string; adopted?: string;
   compute_s: number; seconds: number;
   heard_share: number; missing: string[]; first_word_s: number | null; lyrics_set?: string }
 export interface ProjectMusic {

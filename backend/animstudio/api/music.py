@@ -120,3 +120,19 @@ def listen_to_chosen(project_id: str, c: AppContext = Depends(ctx)):
     except ValueError as e:
         raise CatalogError(str(e)) from None
     return {"moments": moments, "text": text}
+
+
+class Adopt(BaseModel):
+    name: str                      # a bench composition's file name (essais/)
+
+
+@router.post("/api/projects/{project_id}/music/adopt")
+def adopt(project_id: str, body: Adopt, c: AppContext = Depends(ctx)):
+    """A composer's trial becomes a version (cut, its lines placed) and the episode's song."""
+    if _status(c, project_id).get("state") == "running":
+        raise CatalogError("une chanson est en cours de composition : attends qu'elle finisse")
+    try:
+        name = song.adopt(c, project_id, body.name)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return choose(project_id, Choose(name=name), c)

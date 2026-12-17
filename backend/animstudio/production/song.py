@@ -90,6 +90,36 @@ def rate(c: AppContext, pid: str, name: str, stars: int | None) -> dict[str, int
     return notes
 
 
+def adopt(c: AppContext, pid: str, name: str) -> str:
+    """A bench composition (Essais d'autres modèles) becomes a version of the episode's song, cut and placed like
+    the others (its lines found word by word), so it can be chosen. Returns the version's file name."""
+    trial_dir = folder(c, pid) / "essais"
+    info_file = (trial_dir / name).with_suffix(".json")
+    if "/" in name or not info_file.is_file():
+        raise ValueError(f"essai inconnu : {name}")
+    info = json.loads(info_file.read_text())
+    if info.get("adopted"):
+        return info["adopted"]
+    stem = Path(name).stem
+    raw = next((f for f in trial_dir.glob(f"{stem}_brut.*") if f.is_file()), None)
+    if raw is None:
+        raise ValueError(f"la composition brute de cet essai n'existe plus : {name}")
+    current = folder(c, pid) / "chanson.json"
+    song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
+    if song is None:
+        raise ValueError("les paroles de cet essai ne sont plus celles de la chanson : il ne peut pas devenir une version")
+    out = folder(c, pid)
+    k = 1 + max((int(p.stem.split("_")[1]) for p in out.glob("proposition_*.json")), default=0)
+    kept = out / f"proposition_{k}_brut{raw.suffix}"
+    shutil.copy2(raw, kept)
+    cut(c, pid, k, kept, song, {"n": k, "seed": info.get("seed"), "model": info.get("model", ""), "tags": info.get("tags", ""),
+                                "bpm": song.bpm, "lyrics": info.get("lyrics", ""), "compute_s": info.get("compute_s", 0),
+                                "from_trial": name, "made_at": datetime.now().isoformat(timespec="seconds")})
+    info["adopted"] = f"proposition_{k}.flac"
+    info_file.write_text(json.dumps(info, ensure_ascii=False, indent=1))
+    return info["adopted"]
+
+
 def listening(c: AppContext, pid: str) -> tuple[list[dict], str]:
     """The chosen version as the director hears it: its moments (pipeline/listen.py) and their description.
     Kept next to the version (ecoute_<version>.json) until the version changes."""
@@ -119,7 +149,7 @@ def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:
     """The lines to sing: the scenes' once the episode is cut, else the pseudo-script's (a news scenario)."""
     project = c.repo.get_project(pid)
     names = {m.slug: c.library.get(m.slug).name for m in project.cast}
-    lines = voices.lines_of(project)
+    lines = [] if project.mode == "musique" else voices.lines_of(project)   # music mode: the scenes follow the song
     if lines:
         summary = {s.order + 1: s.summary for s in project.scenes}
         return [{**x, "action": summary.get(x["scene"], "")} for x in lines], names

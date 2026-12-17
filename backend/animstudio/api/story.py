@@ -105,10 +105,12 @@ def hooks(project_id: str, body: Run, c: AppContext = Depends(ctx)):
 def redo(project_id: str, body: Run, c: AppContext = Depends(ctx)):
     """The story again from the current pseudo-script, which is kept as is: analysis, bible and hook variants.
     The author then picks a hook and cuts into scenes (step 4). Held as one run: nothing slips in between."""
-    with story_lock.working(project_id, "analyse, bible et accroches"):
+    music = c.repo.get_project(project_id, with_scenes=False).mode == "musique"
+    with story_lock.working(project_id, "analyse et bible" if music else "analyse, bible et accroches"):
         analyze(project_id, body, c)
-        bible(project_id, body, c)
-        return hooks(project_id, body, c)
+        out = bible(project_id, body, c)
+        # music mode: no hook variants, the song opens the clip (its first moment)
+        return out if music else hooks(project_id, body, c)
 
 
 @router.get("/busy")
