@@ -25,9 +25,10 @@ function useCharacters() {
 }
 
 /** Button running one agent step (local LLM), with the scene replacement confirmation. */
-function RunButton({ project, step, again, primary = true, disabled = false, onDone }: {
+function RunButton({ project, step, again, primary = true, disabled = false, onDone, label: named }: {
   project: Project;
   step: StoryStep;
+  label?: string;
   again?: boolean;
   primary?: boolean;
   disabled?: boolean;
@@ -49,7 +50,7 @@ function RunButton({ project, step, again, primary = true, disabled = false, onD
       onDone?.();
     },
   });
-  const label = again ? `Refaire : ${STEP_LABELS[step].toLowerCase()}` : STEP_LABELS[step];
+  const label = named ?? (again ? `Refaire : ${STEP_LABELS[step].toLowerCase()}` : STEP_LABELS[step]);
   return (
     <span className="row">
       <button className={primary ? "primary" : ""} disabled={disabled || run.isPending} onClick={() => run.mutate()}>
@@ -313,11 +314,12 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
               <span>Chanson choisie : <b>{project.music_chosen.replace("proposition_", "version ").replace(/\.\w+$/, "")}</b></span>
               <audio controls preload="none" src={`/media/projects/${project.id}/musique/${project.music_chosen}`}
                      style={{ height: 32, flex: 1, minWidth: 260 }} />
-              <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
-                         primary={project.scenes.length === 0} />
             </div>
           ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
-          {project.music_chosen && <SongCut project={project} />}
+          {project.music_chosen && (
+            <SongCut project={project} create={
+              <RunButton project={project} step="breakdown" primary={project.scenes.length === 0}
+                         label={project.scenes.length ? "Recréer toutes les scènes" : "Créer les scènes"} />} />)}
         </div>
       ) : (
       <div className="card stack">

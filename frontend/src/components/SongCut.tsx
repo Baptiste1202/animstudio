@@ -18,7 +18,36 @@ function shotOf(m: SongMoment, scenes: Scene[]): Scene | undefined {
     && s.dialogues.length === lines.length && s.dialogues.every((d, i) => d.line === lines[i]));
 }
 
-export default function SongCut({ project }: { project: Project }) {
+// One moment of the chosen song, played alone (step Scènes: the music of the shot)
+export function SongSegment({ project, start, end }: { project: Project; start: number; end: number }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [on, setOn] = useState(false);
+  const [at, setAt] = useState(start);
+  if (!project.music_chosen) return null;
+  const toggle = () => {
+    const a = audio.current;
+    if (!a) return;
+    if (on) { a.pause(); return; }
+    a.currentTime = start;
+    setOn(true);
+    void a.play();
+  };
+  const fmt = (s: number) => s.toFixed(1).replace(".", ",");
+  return (
+    <span className="row" style={{ alignItems: "center", gap: 8 }}>
+      <audio ref={audio} preload="none" src={`/media/projects/${project.id}/musique/${project.music_chosen}`}
+             onTimeUpdate={(e) => { setAt(e.currentTarget.currentTime);
+                                    if (e.currentTarget.currentTime >= end) e.currentTarget.pause(); }}
+             onPause={() => { setOn(false); setAt(start); }} />
+      <button onClick={toggle} title="Le moment de la chanson sur lequel ce plan est monté">
+        {on ? "■ Arrêter" : "▶ Écouter le moment"}</button>
+      <progress value={Math.max(0, at - start)} max={end - start} style={{ width: 120 }} />
+      <span className="muted">{fmt(start)}–{fmt(end)} s de la chanson</span>
+    </span>
+  );
+}
+
+export default function SongCut({ project, create }: { project: Project; create?: React.ReactNode }) {
   const qc = useQueryClient();
   const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
   const cast = new Set(project.cast.map((m) => m.slug));
@@ -136,6 +165,11 @@ export default function SongCut({ project }: { project: Project }) {
             </tr>);
         })}</tbody>
       </table>
+      {create && (draft === null
+        ? <div className="row" style={{ alignItems: "center" }}>{create}
+            <span className="muted">un plan par moment ; le metteur en scène écrit chacun d'après ce qu'on y entend et l'image
+              prévue par le parolier</span></div>
+        : <p className="muted">Valide ou annule d'abord ce découpage, puis crée les scènes.</p>)}
     </div>
   );
 }

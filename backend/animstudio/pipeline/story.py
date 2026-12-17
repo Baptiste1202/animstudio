@@ -641,7 +641,9 @@ def breakdown_task(ctx: StoryContext) -> str:
     découvre la pièce, quelqu'un qui entre ou apparaît à la porte. Elle garde tous les personnages
     de l'image de départ et n'est jamais plus serrée qu'elle : un gros plan est une scène à part,
     avec une coupe. Décris ce dernier cadrage dans end_image_prompt et nomme les personnages
-    visibles. Sinon laisse-le vide.
+    visibles. Sinon laisse-le vide. Seule exception, la révélation : la caméra part d'un gros plan sur
+    un objet et remonte lentement jusqu'au visage de celui qui le porte (même serrage, deux images) :
+    l'image de départ ne montre que l'objet, l'image de fin le visage, le personnage nommé.
   - Plans enchaînés : quand l'action continue dans le même lieu (la caméra suit un personnage qui
     traverse la pièce, le nouveau venu qui s'avance), mets continues_previous à vrai : la scène démarre
     sur la dernière image de la précédente, sans coupure et sans image à dessiner (laisse image_prompt

@@ -239,7 +239,8 @@ class FollowOut(BaseModel):
     image_prompt: str = Field(description="Image de départ, en anglais, recopiée mot pour mot si elle convient "
                                           "encore ; vide si elle l'était")
     end_image_prompt: str = Field("", description="Image de fin, en anglais, recopiée mot pour mot si elle convient "
-                                                  "encore ; vide si elle l'était")
+                                                  "encore ; vide si elle l'était, sauf quand la scène découvre un "
+                                                  "cadrage absent de l'image de départ (voir la consigne)")
     animation_prompt: str = Field(description="Jeu des personnages et caméra, en anglais ; se termine par "
                                               "'no background music'")
     camera: str = Field(description="Valeur de plan et un seul mouvement de caméra, en anglais, quelques mots")
@@ -284,7 +285,12 @@ def follow_request(ctx: StoryContext, scene: Scene, before: str) -> str:
               ("Réécris ce qui raconte encore l'ancienne version ; " if before else
                "Vérifie que ces prompts racontent bien la scène ; corrige seulement ce qui ne colle pas ; ")
               + "recopie mot pour mot le reste. Les répliques ne vont pas dans les prompts. Le prompt d'animation "
-                "dit qui fait quoi, dans l'ordre, avec des gestes naturels, et se termine par 'no background music'."]
+                "dit qui fait quoi, dans l'ordre, avec des gestes naturels, et se termine par 'no background music'.",
+              "Quand la scène découvre pendant le plan un cadrage que l'image de départ ne montre pas (la caméra part "
+              "d'un gros plan sur un objet et remonte jusqu'au visage de celui qui le porte, ou découvre quelqu'un), "
+              "il faut deux images : image_prompt est le cadrage de départ (l'objet seul, le visage hors du cadre) et "
+              "end_image_prompt le cadrage d'arrivée (le visage, le personnage nommé), au même serrage. Sans image "
+              "de fin, le modèle vidéo invente ce visage et le personnage n'est plus ressemblant."]
     return "\n".join(lines)
 
 
@@ -299,8 +305,9 @@ def follow_story(llm: LLMClient, ctx: StoryContext, scene: Scene, before: str) -
         problems = direction(out)
         d.image_prompt, d.animation_prompt, d.end_image_prompt, d.camera = (
             out.image_prompt, out.animation_prompt, out.end_image_prompt, out.camera)
-        if bool(d.end_image_prompt.strip()) != bool(scene.end_image_prompt.strip()):
-            problems.append(f"end_image_prompt doit rester {'rempli' if scene.end_image_prompt.strip() else 'vide'}")
+        # an end image may appear (a reveal the author wrote), never vanish: the author or the breakdown set it
+        if scene.end_image_prompt.strip() and not d.end_image_prompt.strip():
+            problems.append("end_image_prompt doit rester rempli")
         return problems
 
     def mock() -> FollowOut:

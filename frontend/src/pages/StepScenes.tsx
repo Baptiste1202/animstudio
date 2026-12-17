@@ -17,6 +17,7 @@ import VoicePanel from "../components/VoicePanel";
 import { preview } from "../media";
 import { remember } from "../prefs";
 import type { Project, Scene, VideoOptions } from "../types";
+import { SongSegment } from "../components/SongCut";
 
 type Tab = "plan" | "image" | "video" | "voice";
 const TABS: [Tab, string][] = [["plan", "Plan"], ["image", "Image"], ["video", "Animation"], ["voice", "Voix"]];
@@ -189,6 +190,7 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
         <SceneActions project={project} scene={s} />
       </div>
       <p className="muted" style={{ margin: 0 }}>{s.summary}</p>
+      {project.mode === "musique" && <SongSegment project={project} start={s.start_s} end={s.start_s + s.duration_s} />}
 
       <div className="scene-media">
         <figure>
