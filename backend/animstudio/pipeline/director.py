@@ -170,9 +170,11 @@ IMAGE_STAGING_SYSTEM = """Tu es le metteur en scène d'un dessin animé vertical
 scène vient d'être dessinée : tu la regardes et tu réécris le prompt d'animation pour qu'il se joue à partir de cette
 image exacte. Le modèle vidéo part de l'image : un personnage ne peut pas toucher un objet trop loin de lui, ni montrer
 un visage caché, ni tenir un accessoire qu'il n'a pas. Tu gardes le sens de la scène, les répliques et les
-personnages ; si l'action prévue est impossible depuis l'image, tu la remplaces par l'action jouable la plus proche
-qui raconte la même chose (trop loin du comptoir pour le frapper avec la baguette : elle pointe la baguette vers la
-foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
+personnages. L'action principale de « Ce qui se passe » est celle de l'auteur : l'animation la montre telle quelle,
+et tu ne la remplaces jamais par une autre plus facile (« tournoyer au-dessus de la tête » n'est pas « brandir ») ; si
+l'image l'empêche (mains prises, objet absent, mauvais cadrage), fits_story à false, tu dis dans les remarques ce que
+l'image doit montrer, et tu écris quand même l'action. Seuls les détails s'adaptent à l'image (trop loin du comptoir
+pour le frapper avec la baguette : elle pointe la baguette vers la foule). Un selfie (bras tendu, téléphone hors champ) se joue caméra à la main, face à elle, sans couper le cadrage.
 Hors selfie, un objet d'aujourd'hui dessiné par erreur (téléphone, écran, ordinateur) est une image ratée, pas un
 accessoire : tu le dis (fits_story à false) et tu ne bâtis pas le jeu dessus (un geste prévu dans le vide reste
 dans le vide). De même pour un personnage dessiné deux fois ou une personne qui n'est pas prévue à l'image :
@@ -187,6 +189,10 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
     lines = [f"## Scène {scene.order + 1} ({scene.duration_s:g} s)", f"Ce qui se passe : {scene.summary}",
              f"Personnages prévus à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}."]
     lines += [f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues]
+    if getattr(ctx.project, "mode", "") == "musique" and scene.on_beat:
+        lines.append("Plan « en rythme » : les personnages dansent sur la musique pendant tout le plan (balancement des "
+                     "hanches et des épaules, tête qui hoche sur chaque temps, bras qui suivent) ; l'animation décrit cette "
+                     "danse, jamais une pose immobile ou figée.")
     if getattr(ctx.project, "mode", "") == "musique" and scene.dialogues and not scene.lips_off:
         # 17 Dec 2026, Le Boulet scene 1: "her lips firmly set" kept Marine's mouth shut over her line
         lines.append("Clip musical : ces répliques sont chantées, la chanson est la bande-son du plan. Celui qui chante "

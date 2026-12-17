@@ -1190,3 +1190,25 @@ déjà découpé sur une autre. Chaque chanson, version ou essai, a maintenant d
 - « nouveau projet », qui crée un projet avec la même histoire (pseudo-scénario, casting, bible, réglages), sans
   les plans. La chanson y est déjà choisie, avec ses paroles et les images prévues par le parolier : on passe
   directement au découpage.
+
+### Les consignes de l'auteur passent avant les agents (17 déc.)
+
+Quatre fois dans la même après-midi, un agent a adouci ou retourné ce que l'auteur avait écrit :
+- **Le découpage sur la chanson** suivait les images du parolier, pas le plan minuté que l'auteur avait écrit dans
+  son pseudo-scénario (« 0:19 Léna se lève dans le public… »). Désormais, chaque moment de la chanson prend
+  l'indication de son temps, et le metteur en scène la suit. Une dernière indication sans heure de fin dure tant
+  que le chant ne change pas.
+- **L'idée sur les marchés de Noël** était un raisonnement par l'absurde (« si on avait un problème d'extrême
+  droite, on protégerait les mosquées »). Le modèle l'a lue au premier degré et a fait défendre l'inverse à
+  Bardella. L'agent écrit maintenant d'abord sa lecture de l'idée, affichée à l'auteur au-dessus du scénario. La
+  thèse est portée par le personnage « qui a raison ».
+- **La scène 8 de Le Boulet** : « fait tournoyer le boulet au-dessus de sa tête » est devenu « tient le boulet »
+  dans l'image, puis « le brandit » dans l'animation, parce que le chat lui prenait un bras. L'image d'une action
+  la montre désormais engagée. L'agent du mouvement ne remplace plus l'action principale : si l'image l'empêche,
+  il le signale et écrit quand même l'action.
+- **« En rythme »** ajoutait une phrase en fin de prompt, après « se tient droite comme un monument ». La danse
+  passe maintenant en tête du prompt, en mots clairs, et l'agent du mouvement la décrit.
+
+Le personnage de Marine imposait aussi son chat et ses menottes dans chaque image, parce que sa tenue les
+décrivait « toujours ». Ses images de référence ont été nettoyées. Le chat reste un trait connu du personnage,
+utilisable quand une scène s'y prête.

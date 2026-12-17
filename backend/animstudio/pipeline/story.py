@@ -600,7 +600,10 @@ def breakdown_task(ctx: StoryContext) -> str:
   quand c'est possible) ; une entrée se voit depuis l'axe qui montre la porte ; on varie les axes plutôt que de
   rester sur un seul.
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
-  référence sont fournies au modèle). Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
+  référence sont fournies au modèle). Un plan qui porte une action (un geste, un objet manié) la montre déjà engagée,
+  dans sa pose la plus parlante, avec les mains libres pour elle (« fait tournoyer le boulet au-dessus de sa tête » :
+  le boulet tenu par sa chaîne, en l'air au-dessus de sa tête, les deux mains sur la chaîne) ; jamais une pose
+  d'attente où l'objet est seulement tenu. Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
   (quelques mots, entre guillemets dans le prompt).
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
 - Rythme des réseaux : un plan porte une réplique courte ou une action, puis on coupe. De préférence un
@@ -812,7 +815,8 @@ def check_breakdown(ctx: StoryContext, moments: list[dict] | None = None):
             dlo, dhi = (hlo, hhi) if i == 1 else (lo, hi)
             if moments is not None:
                 m = moments[i - 1]
-                if m["sung"] and m["singer"] in ctx.slugs and m["singer"] not in s.characters:
+                # the singer is on screen, unless the author's direction shows something else (an insert)
+                if m["sung"] and m["singer"] in ctx.slugs and m["singer"] not in s.characters and not m.get("direction"):
                     problems.append(f"plan {i} : {names.get(m['singer'], m['singer'])} chante, il est à l'image "
                                     "(dans characters), bouche visible")
             elif not dlo - 0.01 <= s.duration_s <= dhi + 0.01:
@@ -930,7 +934,12 @@ est chanté, par qui, et l'énergie de la musique (mesurée sur le son : « pic 
 Écris exactement {len(moments)} plans, un par moment, dans le même ordre : la durée et les paroles de chaque plan sont
 celles de son moment (tu n'as pas à les écrire : `duration_s` et `dialogues` sont remplis d'après la chanson ;
 laisse `sfx` et `ambience` vides, la chanson est la bande-son).
-- L'image prévue par le parolier est imposée, comme une indication de l'auteur : le premier plan qui la porte la
+- Une indication de l'auteur (son pseudo-scénario, minuté sur la chanson) passe avant tout le reste, et remplace
+  l'image prévue par le parolier : les plans de son intervalle la montrent telle qu'elle est écrite (cadre, lumière,
+  lieu, qui fait quoi, qui est à l'image), ses actions réparties dans l'ordre sur ces plans. Un personnage qu'elle met
+  à l'image y est, même s'il ne chante pas ; un insert qu'elle demande sur un autre que celui qui chante : celui qui
+  chante est alors hors champ. Si elle ne précise pas tout, complète dans son esprit.
+- L'image prévue par le parolier (quand l'auteur n'a rien indiqué) est imposée, comme une indication de l'auteur : le premier plan qui la porte la
   montre telle qu'elle est écrite, avec son action exacte (« fait tournoyer le boulet » : on voit le boulet tournoyer,
   pas une main posée dessus), dans `image_prompt` et `animation_prompt` ; les plans suivants de la même image la
   prolongent ou la font réagir, sans la perdre. Tu ne l'adoucis pas, tu ne la remplaces pas.

@@ -235,6 +235,7 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
         cuts = json.loads(own.read_text())["cuts"]
     if cuts is not None:
         moments = listen.recut(moments, cuts, audio)
+    moments = listen.direct(moments, listen.author_directions(project.script))   # the author's shot list, timed
     return moments, listen.describe(moments, names)
 
 

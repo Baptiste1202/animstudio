@@ -159,6 +159,15 @@ def test_chained_scene_starts_on_previous_last_frame(live, context):
     assert all(s["video_status"] == "ready" for s in (a, b, c)), [s["video_error"] for s in p["scenes"]]
     assert b["image_path"].endswith(f"{s2.id}/image_v1.png") and b["versions"][0]["provider"] == "dernière image"
     assert "scène 1" in b["versions"][0]["note"] and c["image_path"]
+    # the author takes the last frame as it is (no drift check): animating again keeps it, it is already fresh
+    r = live.post(f"/api/projects/{pid}/videos/scenes/{s2.id}/last-frame")
+    assert r.status_code == 200, r.text
+    b = next(s for s in r.json()["scenes"] if s["id"] == s2.id)
+    assert b["image_path"].endswith("image_v2.png") and b["versions"][-1]["note"] == "fin de la vidéo de la scène 1"
+    live.post(f"/api/projects/{pid}/videos/generate", json={"resolution": "480p", "scene_ids": [s2.id]})
+    p = _wait_videos(live, pid)
+    assert next(s for s in p["scenes"] if s["id"] == s2.id)["image_path"].endswith("image_v2.png")
+    assert live.post(f"/api/projects/{pid}/videos/scenes/{lone.id}/last-frame").status_code == 400
 
 
 @needs_ffmpeg

@@ -7,6 +7,8 @@ export default function ScenarioProposal({ sc, skip, setSkip, locked }: {
 }) {
   return (
     <>
+      {sc.thesis && <p className="notice" style={{ margin: 0 }} title="Ce que l'agent a compris de ton idée avant d'écrire : si c'est à l'envers, dis-le dans les consignes">
+        Lecture de ton idée : {sc.thesis}</p>}
       <p><strong>{sc.title}</strong> — {sc.logline}</p>
       <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{sc.script}</pre>
       {sc.cast.length > 0 && (

@@ -237,3 +237,38 @@ def test_a_song_the_author_likes_starts_a_new_project(client, context):
     assert m["song"]["sections"][0]["picture"] == "Léna pétrit" and not m["lyrics_stale"]
     assert [v["name"] for v in m["proposals"]] == ["proposition_1.flac"] and m["ratings"] == {"proposition_1.flac": 5}
     assert client.post(f"/api/projects/{pid}/music/new-project", json={"name": "../x.flac"}).status_code == 400
+
+
+def test_the_authors_shot_list_timed_on_the_song_replaces_the_lyricists_pictures():
+    from animstudio.pipeline.listen import author_directions, describe, direct
+    script = """  0 - 0:13
+ marine sur scène, assise sur un tabouret haut
+ gros plan sur son visage
+
+ 0:13-0:19
+ plan elargis, elle se leve
+
+ 0:31 - 0:43
+ marine danse avec le public
+ on voit les musiciens
+ 1:06
+ bardella entre dans le champ"""
+    d = author_directions(script)
+    assert [(x["start"], x["end"]) for x in d] == [(0, 13), (13, 19), (31, 43), (66, 10_000.0)]
+    assert d[0]["text"] == "marine sur scène, assise sur un tabouret haut ; gros plan sur son visage"
+    d = d[1:]
+    assert d[1]["text"] == "marine danse avec le public ; on voit les musiciens"
+    assert author_directions("LÉNA : Mon pain.\n(elle pétrit)") == []
+    base = dict(sung=True, singer="lena", text="x", kind="couplet", part="", energy="fort", rise="", burst=False,
+                picture="le parolier")
+    moments = direct([{**base, "start": 12.0, "end": 18.0, "duration": 6.0}, {**base, "start": 20.0, "end": 30.0, "duration": 10.0},
+                      {**base, "start": 40.0, "end": 47.0, "duration": 7.0}], d)
+    assert [m["direction"] for m in moments] == ["plan elargis, elle se leve", "",
+                                                 "marine danse avec le public ; on voit les musiciens"]
+    text = describe(moments, {"lena": "Léna"})
+    assert "indication de l'auteur : plan elargis" in text and text.count("image prévue : le parolier") == 1
+    # the last direction, without an end, lasts while the singing stays as it was: the solo, not the lines after
+    solo = {**base, "sung": False}
+    tail = direct([{**solo, "start": 64.0, "end": 70.0, "duration": 6.0}, {**solo, "start": 70.0, "end": 80.0, "duration": 10.0},
+                   {**base, "start": 80.0, "end": 84.0, "duration": 4.0}], d)
+    assert [m["direction"] for m in tail] == ["bardella entre dans le champ"] * 2 + [""]

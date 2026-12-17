@@ -374,9 +374,9 @@ def test_on_beat_shot_asks_the_video_model_to_move_to_the_beat():
     from animstudio.core.schemas import Scene
     from animstudio.pipeline.animation import on_beat_sentence
     s = Scene(project_id="p", order=0, characters=["lena"], on_beat=True)
-    assert "moves to the beat" in on_beat_sentence(s, {})
+    assert "dances to the music" in on_beat_sentence(s, {})
     s2 = s.model_copy(update={"characters": ["lena", "bayrou"]})
-    assert "lena and bayrou move to the beat" in on_beat_sentence(s2, {})
+    assert "lena and bayrou dance to the music" in on_beat_sentence(s2, {})
 
 
 def test_a_pause_the_composer_made_gets_the_picture_of_the_solo_it_did_not_play(monkeypatch):
@@ -455,7 +455,7 @@ def test_no_lip_movement_makes_the_lines_a_voice_off_but_the_dance_stays():
     style = SimpleNamespace(video_suffix_ltx="")
     text = ltx_prompt(project, s, {}, style, audio=True)
     assert "lips moving" not in text and "the voice of marine is heard" in text
-    assert "mouth closed, lips still" in text and "moves to the beat" in text
+    assert "mouth closed, lips still" in text and "dances to the music" in text
 
 
 def test_lines_the_composer_sings_again_are_found_in_the_silences(monkeypatch):

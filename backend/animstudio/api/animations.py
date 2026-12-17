@@ -240,8 +240,9 @@ def _drifted(c: AppContext, project: Project, scene: Scene, prev: Scene, frame_k
     return None
 
 
-def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
-    """Chained scene: its start image becomes the last frame of the previous scene's current video."""
+def _take_last_frame(c: AppContext, project_id: str, scene: Scene, check: bool = True) -> Scene:
+    """Chained scene: its start image becomes the last frame of the previous scene's current video (`check`: unless
+    a face drifted at its end, see _drifted; the author can take the frame as it is)."""
     project = c.repo.get_project(project_id)
     prev = _previous(project, scene)
     if prev is None or not prev.video_path:
@@ -250,7 +251,7 @@ def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
     key = f"projects/{project_id}/scenes/{scene.id}/image_v{n}.png"
     media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
     note = f"fin de la vidéo de la scène {prev.order + 1}"
-    if drawn := _drifted(c, project, scene, prev, key):
+    if check and (drawn := _drifted(c, project, scene, prev, key)):
         c.storage.path(key).write_bytes(c.storage.path(drawn).read_bytes())
         note = (f"le visage avait dérivé à la fin de la scène {prev.order + 1} : on repart de son image dessinée")
     scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image", note=note))
@@ -297,11 +298,31 @@ def _with_sound(video: Path, sound: Path) -> None:
     tmp.replace(video)
 
 
+def _fresh_frame(c: AppContext, project_id: str, scene: Scene) -> bool:
+    """The scene's start image is already the last frame of the previous scene's current video."""
+    prev = _previous(c.repo.get_project(project_id), scene)
+    current = next((v for v in scene.versions if v.kind == "image" and v.path == scene.image_path), None)
+    made = next((v.created_at for v in (prev.versions if prev else []) if v.kind == "video" and v.path == prev.video_path), None)
+    return (prev is not None and current is not None and made is not None and current.provider == "dernière image"
+            and current.note.split(" · ")[0] == f"fin de la vidéo de la scène {prev.order + 1}"   # retouched or not
+            and current.created_at >= made)
+
+
+@router.post("/scenes/{scene_id}/last-frame")
+def take_last_frame(project_id: str, scene_id: str, c: AppContext = Depends(ctx)):
+    """A chained scene starts from the previous video's last frame as it is (no drift check): kept at animation."""
+    scene = c.repo.get_scene(scene_id)
+    if scene.project_id != project_id or not _chained(scene):
+        raise CatalogError("cette scène ne démarre pas sur la fin de la précédente (case « plan continu »)")
+    _take_last_frame(c, project_id, scene, check=False)
+    return get_project(project_id, c)
+
+
 async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: str) -> None:
     try:
         project = c.repo.get_project(project_id, with_scenes=False)
         scene = c.repo.get_scene(scene_id)
-        if _chained(scene):
+        if _chained(scene) and not _fresh_frame(c, project_id, scene):
             scene = await asyncio.to_thread(_take_last_frame, c, project_id, scene)
             await fix_chained_frame(c, c.repo.get_project(project_id), scene)
         req = _request(c, project, scene, resolution)

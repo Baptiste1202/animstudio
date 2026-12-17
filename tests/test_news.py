@@ -165,3 +165,14 @@ def test_a_looping_ending_comes_back_to_the_opening_politician(cfg):
     assert "revient sur Marine Le Pen" in problems and "ne dit pas au revoir" in problems
     plot = loop.model_copy(update={"script": loop.script.replace("Un détail !", "Une manœuvre des mondialistes !")})
     assert any("cliché complotiste" in p for p in check(plot))
+
+
+def test_an_authors_idea_is_read_as_an_argument_and_carried_by_who_is_right(cfg):
+    from animstudio.core.schemas import Character
+    from animstudio.pipeline.news import ScenarioOut, author_idea, scenario_request
+    chars = [Character(slug="jordan-bardella", name="Jordan Bardella"), Character(slug="lena", name="Léna")]
+    idea = author_idea("si le pays avait un problème d'extrême droite, il protégerait les mosquées", chars)
+    text = scenario_request(cfg, idea, [], chars, 60, stance="jordan-bardella")
+    assert "raisonnement par l'absurde" in text and "Cette thèse est celle de Jordan Bardella" in text
+    assert "Cette thèse est celle de" not in scenario_request(cfg, idea, [], chars, 60)
+    assert list(ScenarioOut.model_fields)[0] == "thesis"      # written first: the reading comes before the script

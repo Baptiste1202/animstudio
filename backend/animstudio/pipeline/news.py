@@ -296,6 +296,8 @@ class NewCharacterOut(BaseModel):
 
 
 class ScenarioOut(BaseModel):
+    thesis: str = Field(default="", description="Avant d'écrire, en une ou deux phrases : ce que l'idée de l'auteur affirme "
+                                                "(dans son sens, pas l'inverse), qui la porte dans l'épisode et ce qu'elle dénonce")
     title: str
     logline: str = Field(description="L'épisode en une phrase")
     script: str = Field(description="Pseudo-scénario en français : une ligne par moment, « Temps | Plan | Action | "
@@ -324,7 +326,12 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
         f"## L'idée retenue\nTitre : {idea.title or 'à trouver'}\n"
         + (f"Fait réel : {idea.news}\nAngle : {idea.angle}\n" if idea.news else
-           f"Idée de l'auteur, à étoffer sans trahir son intention : {idea.angle}\n")
+           f"Idée de l'auteur, à étoffer sans trahir son intention : {idea.angle}\n"
+           "Lis-la comme un argument, dans le sens où l'auteur l'écrit, et résume-la dans thesis avant d'écrire. Une "
+           "phrase en « si X, on ferait Y » est souvent un raisonnement par l'absurde : comme on fait l'inverse de Y, "
+           "l'auteur affirme que X est faux. "
+           + (f"Cette thèse est celle de {right} : il la porte telle quelle et ne défend jamais la position qu'elle "
+              "dénonce.\n" if right else "\n"))
         + f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
         + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else "")
         + (f"\nPersonnalités réelles (l'une d'elles ouvre l'épisode) : {', '.join(real)}" if (real := real_people(idea, chars)[0]) else "")

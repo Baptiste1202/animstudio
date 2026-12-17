@@ -39,8 +39,8 @@ def on_beat_sentence(scene: Scene, characters: dict[str, Character]) -> str:
     names = [characters[s].name if s in characters else s for s in scene.characters]
     who = " and ".join(names)
     one = len(names) == 1
-    return (f"{who} {'moves' if one else 'move'} to the beat all along, "
-            f"{'their head nodding' if one else 'heads nodding'} in rhythm, shoulders and body swaying with each beat.")
+    return (f"{who} {'dances' if one else 'dance'} to the music all along, never standing still: a steady bounce on "
+            "every beat, head nodding in rhythm, shoulders and hips swaying from side to side, arms moving with the music.")
 
 
 def video_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style,
@@ -127,6 +127,8 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
     sung = getattr(project, "mode", "") == "musique"
     parts = []
     motion = _clean(_without(scene.animation_prompt, ("music", "subtitle", "caption", "text")))
+    if scene.on_beat and scene.characters:      # first: the dance is the shot's main motion
+        parts.append(on_beat_sentence(scene, characters))
     if motion:
         parts.append(motion + ".")
     if scene.camera.strip():
@@ -162,8 +164,6 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
     if lines and silent:
         parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed"
                      + (", lips still, while moving and acting" if scene.lips_off else "") + ".")
-    if scene.on_beat and scene.characters:
-        parts.append(on_beat_sentence(scene, characters))
     if scene.characters:
         parts.append("Every face keeps the look of the first frame, with natural"
                      + (" expressions." if sung else ", relaxed expressions and calm eyes."))

@@ -128,7 +128,8 @@ export default function SongCut({ project, openScene, goTo }: {
         <button className="link" onClick={() => goTo(6)}>changer de chanson</button>
       </div>
       <p className="muted" style={{ margin: 0 }}>Écoute chaque moment avec ▶. Le metteur en scène écrit le plan de chaque
-        moment d'après ce qu'on y entend et l'image prévue par le parolier.</p>
+        moment d'après ce qu'on y entend et l'image prévue : la tienne si ton pseudo-scénario donne des temps de la
+        chanson (« 0:19 Léna se lève… »), sinon celle du parolier.</p>
 
       {/* the one thing to do next */}
       <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
@@ -165,7 +166,7 @@ export default function SongCut({ project, openScene, goTo }: {
 
       <table>
         <thead><tr><th /><th className="num">Début</th><th className="num">Durée</th><th>Chanté</th><th>Musique</th>
-          <th>Image prévue par le parolier</th><th>Le plan</th>{editing && <th />}</tr></thead>
+          <th title="Ton indication du pseudo-scénario minutée sur la chanson (« 0:19 … ») quand il y en a une, sinon l'image prévue par le parolier">Image prévue</th><th>Le plan</th>{editing && <th />}</tr></thead>
         <tbody>{moments.map((m, i) => {
           const shot = shotOf(m, scenes);
           return (
@@ -187,7 +188,8 @@ export default function SongCut({ project, openScene, goTo }: {
                   : <span className="muted">sans paroles{m.kind && ` (${m.kind})`}</span>}</td>
               <td><span className={`badge ${m.energy === "pic" || m.burst ? "badge-warn" : ""}`}>
                 {ENERGY[m.energy]}{m.rise && `, ${m.rise}`}{m.burst && ", explosion"}</span></td>
-              <td className="muted">{m.picture}</td>
+              <td>{m.direction ? <span><span className="badge">auteur</span> {m.direction}</span>
+                               : <span className="muted">{m.picture}</span>}</td>
               <td>{shot ? (
                 <span>
                   <button className="link" onClick={() => openScene(shot.id)} title="Ouvrir ce plan (étape Scènes)">

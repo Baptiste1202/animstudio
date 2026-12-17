@@ -237,6 +237,54 @@ def energize(moments: list[dict], audio: Path) -> list[dict]:
     return moments
 
 
+# A line of the pseudo-script that starts with a time of the song: « 0:19 », « 0:31 - 0:43 », « 1:06 : … »
+TIMECODE = re.compile(r"^\s*(\d{1,2}):(\d{2})(?:\s*(?:-|–|à)\s*(\d{1,2}):(\d{2}))?\s*[:\-–]?\s*(.*)$")
+# « 0 - 0:13 »: a start in whole minutes only with an end after it
+SPAN_FROM_MINUTE = re.compile(r"^\s*(\d{1,2})()\s*(?:-|–|à)\s*(\d{1,2}):(\d{2})\s*[:\-–]?\s*(.*)$")
+
+
+def author_directions(script: str) -> list[dict]:
+    """The author's shot list in the pseudo-script (Le Boulet, tirage 1, 17 Dec 2026): a line that starts with a
+    time of the song opens a direction, the lines below are its text, until the next time (or the end it gives).
+    [] when the pseudo-script has no times: the lyricist's pictures are kept."""
+    out = []
+    for raw in script.splitlines():
+        if m := TIMECODE.match(raw) or SPAN_FROM_MINUTE.match(raw):
+            end = int(m[3]) * 60 + int(m[4]) if m[3] else None
+            out.append({"start": int(m[1]) * 60 + int(m[2] or 0), "end": end,
+                        "text": [m[5].strip()] if m[5].strip() else []})
+        elif out and raw.strip():
+            out[-1]["text"].append(raw.strip())
+    for i, d in enumerate(out):
+        # without an end: until the next time; the last one, until the singing changes (see direct)
+        after = out[i + 1]["start"] if i + 1 < len(out) else None
+        d["open"] = d["end"] is None and after is None
+        d["end"] = min(x for x in (d["end"] if d["end"] and d["end"] > d["start"] else None, after, 10_000.0) if x is not None)
+        d["text"] = " ; ".join(d["text"])
+    return [d for d in out if d["text"]]
+
+
+def direct(moments: list[dict], directions: list[dict]) -> list[dict]:
+    """Each moment takes the author's direction it shares the most time with (the lyricist's picture stays in
+    `picture`, the director follows `direction`). The last direction, given without an end (« 1:16 Mélenchon à
+    la batterie », then nothing for the minute left), lasts while the singing stays as it was where it starts: a
+    solo until the voice comes back, sung lines until they stop."""
+    directions = [dict(d) for d in directions]
+    for d in directions:
+        if d.get("open"):
+            at = next((i for i, m in enumerate(moments) if m["end"] > d["start"]), None)
+            if at is not None:
+                j = at
+                while j + 1 < len(moments) and moments[j + 1]["sung"] == moments[at]["sung"]:
+                    j += 1
+                d["end"] = moments[j]["end"]
+    for m in moments:
+        share = {i: min(m["end"], d["end"]) - max(m["start"], d["start"]) for i, d in enumerate(directions)}
+        best = max(share, key=share.get, default=None)
+        m["direction"] = directions[best]["text"] if best is not None and share[best] > 0 else ""
+    return moments
+
+
 def describe(moments: list[dict], names: dict[str, str]) -> str:
     """The timeline as the director reads it, one moment per row."""
     rows = []
@@ -246,7 +294,8 @@ def describe(moments: list[dict], names: dict[str, str]) -> str:
                 else f"sans paroles ({m['kind']}{' ' + m['part'] if m['part'] else ''})")
         feel = m["energy"] + (f", {m['rise']}" if m["rise"] else "") + (", explosion" if m["burst"] else "")
         rows.append(f"{n}. {m['start']:.1f}–{m['end']:.1f} s ({m['duration']:.1f} s) · {what} · énergie {feel}"
-                    + (f" · image prévue : {m['picture']}" if m["picture"] else ""))
+                    + (f" · indication de l'auteur : {m['direction']}" if m.get("direction")
+                       else f" · image prévue : {m['picture']}" if m["picture"] else ""))
     return "\n".join(rows)
 
 

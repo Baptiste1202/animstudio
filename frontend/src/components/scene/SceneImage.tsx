@@ -37,6 +37,7 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
   });
   const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
   const pick = useMutation({ mutationFn: (n: number) => api.setCurrentImage(project.id, s.id, n), onSuccess: set });
+  const lastFrame = useMutation({ mutationFn: () => api.takeLastFrame(project.id, s.id), onSuccess: set });
   const running = s.image_status === "running";
   const images = s.versions.filter((v) => v.kind === "image" && v.path);
   // Camera axes of the scene's place that have a plate in the project's style
@@ -46,18 +47,43 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
 
   if (chained) {
     const chain = chainedStart(project, s);
+    const current = s.versions.find((v) => v.kind === "image" && v.path === s.image_path);
+    // the drift check went back to the previous scene's drawn image (a face it judged changed at the end of the
+    // video, Le Boulet scene 2: a close-up taken for a drift): the author can start from the last frame anyway
+    const redrawn = current?.note.startsWith("le visage avait dérivé");
     return (
       <div className="stack">
         <p className="notice">Plan continu : cette scène démarre sur la dernière image de la vidéo de la scène {s.order}
           {chain?.prev?.video_path ? "" : " (pas encore animée)"}. Rien à générer ici ; décoche « Enchaînée » en haut
           pour lui donner sa propre image.</p>
+        {redrawn && <p className="notice">À la dernière animation, le visage a semblé changer à la fin de la scène {s.order} :
+          elle est repartie de l'image dessinée de la scène {s.order}, pas de sa dernière image.</p>}
+        {chain?.prev?.video_path && (redrawn || !chain.fresh) && (
+          <div className="row">
+            <button className={redrawn ? "primary" : ""} disabled={lastFrame.isPending || running}
+                    onClick={() => lastFrame.mutate()}
+                    title="L'image de départ devient la dernière image de la vidéo actuelle de la scène précédente, telle quelle ; l'animation la garde">
+              Repartir de la dernière image de la scène {s.order}</button>
+            {lastFrame.error && <span className="error">{lastFrame.error.message}</span>}
+          </div>)}
+        {s.image_path && <img className="scene-image" src={thumb(`/media/${s.image_path}`, 640)} alt="" style={{ maxWidth: 260 }} />}
         <EndImage project={project} scene={s} gen={gen} active={active} />
       </div>
     );
   }
 
+  // an image set aside (its prompt changed): taken back in one click, at the top
+  const aside = !s.image_path ? [...images].reverse()[0] : undefined;
   return (
     <div className="stack">
+      {aside && (
+        <div className="panel row" style={{ alignItems: "center", gap: 12 }}>
+          <img src={thumb(`/media/${aside.path}`, 320)} alt="" style={{ width: 90, opacity: 0.6 }} />
+          <span className="muted" style={{ flex: 1 }}>L'image v{aside.n} a été mise de côté (son prompt a changé). Tu peux la
+            reprendre telle quelle, ou en générer une nouvelle.</span>
+          <button className="primary" disabled={pick.isPending || running} onClick={() => pick.mutate(aside.n)}>
+            Reprendre cette image</button>
+        </div>)}
       {views.length > 0 && (
         <label className="field" style={{ maxWidth: 420 }}>Axe de caméra ({s.location})
           <select value={views.some((v) => v.id === s.view) ? s.view : views[0].id} disabled={running}
@@ -93,9 +119,6 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
           ? <p className="error">{preview.error.message}</p> : <span className="muted">Calcul…</span>}
       </div>
 
-      {!s.image_path && images.length > 0 && (
-        <p className="notice">L'image a été mise de côté quand son prompt a changé (mise à jour des prompts) : clique-la
-          dans les versions pour la reprendre, ou génère-en une nouvelle.</p>)}
       {(images.length > 1 || (images.length > 0 && !s.image_path)) &&
         <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
       <MoreImageActions project={project} scene={s} />

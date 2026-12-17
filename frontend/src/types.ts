@@ -468,7 +468,7 @@ export interface Headline { id: number; source: string; title: string; summary: 
 export interface NewsIdea { title: string; headline_ids: number[]; news: string; angle: string; characters: string[]; new_characters: string[] }
 export interface NewsCharacter { name: string; public_figure: boolean; role: string; description: string; outfit: string;
   personality: string; voice_notes: string }
-export interface NewsScenario { title: string; logline: string; script: string; cast: { slug: string; role: string }[];
+export interface NewsScenario { thesis?: string; title: string; logline: string; script: string; cast: { slug: string; role: string }[];
   new_characters: NewsCharacter[] }
 export interface NewsRun { day: string; fetched_at: string; mock: boolean; failed: string[]; excluded?: number; headlines: Headline[];
   ideas: NewsIdea[]; scenarios: Record<string, NewsScenario>; projects: Record<string, string> }
@@ -505,7 +505,7 @@ export interface SongVersion { n: number; name: string; key: string; seed: numbe
 /** A composition of the same lyrics by another ACE-Step model (test bench, scripts/music_bench.py). */
 // A moment of the chosen song as the director hears it (pipeline/listen.py)
 export interface SongMoment { start: number; end: number; duration: number; kind: string; sung: boolean; singer: string;
-  text: string; picture: string; part: string; energy: "calme" | "moyen" | "fort" | "pic"; energy_db: number;
+  text: string; picture: string; direction?: string; part: string; energy: "calme" | "moyen" | "fort" | "pic"; energy_db: number;
   rise: string; burst: boolean ; lines?: { singer: string; text: string }[]; again?: boolean }
 /** The chosen song as the director hears it, cut automatically or by the author (step Découpage). */
 export interface SongHeard { moments: SongMoment[]; text: string; manual: boolean }

@@ -90,6 +90,8 @@ export const api = {
   saveCuts: (pid: string, cuts: number[] | null) => request<SongHeard>("PUT", `/api/projects/${pid}/music/cuts`, { cuts }),
   projectFromSong: (pid: string, name: string) =>
     request<{ id: string; title: string }>("POST", `/api/projects/${pid}/music/new-project`, { name }),
+  takeLastFrame: (pid: string, sceneId: string) =>
+    request<Project>("POST", `/api/projects/${pid}/videos/scenes/${sceneId}/last-frame`),
   adoptMusic: (pid: string, name: string) => request<ProjectMusic>("POST", `/api/projects/${pid}/music/adopt`, { name }),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
