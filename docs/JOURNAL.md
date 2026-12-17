@@ -1296,3 +1296,19 @@ et dans la bible de la série (page Série) :
 
 Les sous-titres et la légende restent à la main de l'auteur. La durée visée du mode dessin animé passe de 60 s à 20 s
 (15 à 25 s), comme le recommande l'analyse, et reste modifiable.
+
+### Le clip se monte depuis l'app (17 déc., nuit)
+
+En mode Musique, l'onglet Export disait que la fabrication du clip n'était « pas encore branchée ». Il suffisait
+pourtant de mettre les plans bout à bout : chaque plan est déjà animé sur son moment de la chanson. Il restait trois
+précautions à prendre :
+- chaque plan garde exactement les images de sa place sur la chanson, comptées sur les images du film, pour que les
+  arrondis ne s'additionnent pas d'un plan à l'autre ;
+- un plan sans vidéo, ou sorti du montage, tient l'image du plan précédent au lieu de disparaître : sinon tous les
+  plans suivants arriveraient en avance sur leurs paroles ;
+- la chanson est posée une seule fois, entière, sous l'image, au lieu d'être recollée à partir du son de chaque plan
+  (des morceaux de son recollés finissent par traîner derrière les lèvres, on l'avait vu sur le film de Lisnard).
+
+L'onglet Export a maintenant un bouton « Monter le clip ». Premier montage : Le Boulet de la République, 96,75 s,
+monté en 2 min 20 sur le processeur pendant que la carte continuait d'animer. Sur les 34 plans, le son du clip
+retombe sur la chanson du film à 0 ms près.

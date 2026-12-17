@@ -98,10 +98,7 @@ export default function ProjectPage() {
       {current === 3 && <StepBible project={p} goTo={setStep} />}
       {current === 4 && <StepBreakdown project={p} openScene={openScene} goTo={setStep} />}
       {current === 5 && <StepScenes project={p} sceneId={params.get("scene")} onSelect={openScene} />}
-      {current === 7 && music && (
-        <p className="card notice">Mode Musique : la fabrication du clip (les plans animés sur la chanson, montés sur toute
-          la musique) n'est pas encore branchée. Les étapes Chanson, Découpage et Scènes préparent tout ce qu'il lui faut.</p>)}
-      {current === 7 && !music && <StepExport project={p} />}
+      {current === 7 && <StepExport project={p} music={music} />}
       {current === 7 && <ProjectGallery projectId={p.id} />}
       {current === 6 && music && <MusicPanel project={p} goTo={setStep} />}
       {current === 1 && <DangerZone project={p} />}

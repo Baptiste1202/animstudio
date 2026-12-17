@@ -205,6 +205,8 @@ export const api = {
       "POST", `/api/projects/${id}/videos/generate`, body),
   setCurrentVideo: (id: string, sceneId: string, version: number) =>
     request<Project>("PUT", `/api/projects/${id}/videos/scenes/${sceneId}/current`, { version }),
+  musicFilm: (id: string) =>
+    request<{ seconds: number; held: number[]; url: string }>("POST", `/api/projects/${id}/export/music-film`),
   exportSummary: (id: string, includeUnvalidated: boolean) =>
     request<{ files: { scene_id: string; order: number; name: string; validated: boolean; url: string }[];
               missing: number[]; size_mb: number;

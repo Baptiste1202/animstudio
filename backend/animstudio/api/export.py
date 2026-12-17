@@ -22,6 +22,7 @@ from animstudio.context import AppContext
 from animstudio.core import media
 from animstudio.core.catalog import CatalogError
 from animstudio.core.schemas import Project, Scene, slugify
+from animstudio.production import music_film
 
 router = APIRouter(prefix="/api/projects/{project_id}/export", tags=["export"])
 
@@ -131,6 +132,16 @@ def summary(project_id: str, include_unvalidated: bool = Query(False), c: AppCon
             "size_mb": round(sum(c.storage.path(s.video_path).stat().st_size for s in chosen
                                  if c.storage.path(s.video_path).is_file()) / 1e6, 1),
             "film": _film(c, project)}
+
+
+@router.post("/music-film")
+def build_music_film(project_id: str, c: AppContext = Depends(ctx)):
+    """Music mode: every shot laid on its moment of the song, the whole song underneath (production/music_film.py).
+    A couple of minutes of encoding, on the processor: the card keeps generating meanwhile."""
+    try:
+        return music_film.build(c, c.repo.get_project(project_id))
+    except ValueError as e:
+        raise CatalogError(str(e)) from e
 
 
 @router.get("/clips.zip")

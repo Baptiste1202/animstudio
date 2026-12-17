@@ -1,5 +1,5 @@
 // Step 7 (for now): download the edited film when there is one, and the clips in film order to edit elsewhere.
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../api";
 import type { Project } from "../types";
@@ -7,7 +7,34 @@ import { CaptionCard } from "./StorySteps";
 import ProductionPanel from "../components/ProductionPanel";
 import MontagePanel from "../components/MontagePanel";
 
-export function StepExport({ project }: { project: Project }) {
+/** Music mode: the shots joined on the song's timeline, the whole song underneath (production/music_film.py). */
+function MusicFilmCard({ project }: { project: Project }) {
+  const qc = useQueryClient();
+  const build = useMutation({
+    mutationFn: () => api.musicFilm(project.id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["export", project.id] }),
+  });
+  const notReady = project.scenes.filter((s) => s.video_status !== "ready").map((s) => s.order + 1);
+  return (
+    <div className="card stack">
+      <h3 style={{ margin: 0 }}>Monter le clip</h3>
+      <p className="muted">Chaque plan est posé sur son moment de la chanson, et la chanson entière passe dessous. Un plan
+        sans vidéo ou hors montage garde l'image du plan précédent, pour que les suivants restent calés sur leurs
+        paroles. Le montage prend environ deux minutes.</p>
+      {notReady.length > 0 && <span className="badge badge-warn">Pas prêtes : scène(s) {notReady.join(", ")} (leur
+        vidéo actuelle est prise si elle existe)</span>}
+      <div className="row">
+        <button className="primary" disabled={build.isPending} onClick={() => build.mutate()}>
+          {build.isPending ? "Montage en cours…" : "Monter le clip"}</button>
+        {build.data && <span>Clip monté : {build.data.seconds} s{build.data.held.length > 0 &&
+          ` · image tenue sur la scène ${build.data.held.join(", ")}`}</span>}
+      </div>
+      {build.error && <p className="error">{build.error.message}</p>}
+    </div>
+  );
+}
+
+export function StepExport({ project, music = false }: { project: Project; music?: boolean }) {
   const [all, setAll] = useState(false);
   const validatedKey = project.scenes.map((s) => `${s.id}:${s.video_validated}:${s.video_path}`).join();
   const summary = useQuery({
@@ -20,13 +47,15 @@ export function StepExport({ project }: { project: Project }) {
 
   return (
     <div className="stack">
-      <ProductionPanel projectId={project.id} />
-      <MontagePanel project={project} />
+      {music ? <MusicFilmCard project={project} /> : <>
+        <ProductionPanel projectId={project.id} />
+        <MontagePanel project={project} />
+      </>}
       <div className="card stack">
         <h3 style={{ margin: 0 }}>Télécharger le film</h3>
         {film.length > 0 ? (
           <>
-            <p className="muted">Le film monté (voix, sons, accéléré), monté le{" "}
+            <p className="muted">{music ? "Le clip monté sur la chanson" : "Le film monté (voix, sons, accéléré)"}, monté le{" "}
               {new Date(film[0].updated_at * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}.</p>
             <div className="row">
               {film.map((f) => (
@@ -38,7 +67,7 @@ export function StepExport({ project }: { project: Project }) {
           </>
         ) : (
           <p className="muted">Pas encore de film monté pour ce projet : il apparaît ici une fois le montage
-            final fait (étape « Film » de la fabrication ci-dessus).</p>
+            final fait ({music ? "bouton « Monter le clip » ci-dessus" : "étape « Film » de la fabrication ci-dessus"}).</p>
         )}
       </div>
       <div className="card stack">
@@ -72,8 +101,8 @@ export function StepExport({ project }: { project: Project }) {
         </div>
       )}
       <CaptionCard project={project} />
-      <p className="muted">Plus tard dans cette étape : voix et lèvres des scènes Wan, bruitages, montage automatique,
-        sous-titres incrustés et mention IA.</p>
+      {!music && <p className="muted">Plus tard dans cette étape : voix et lèvres des scènes Wan, bruitages, montage automatique,
+        sous-titres incrustés et mention IA.</p>}
     </div>
   );
 }
