@@ -12,6 +12,7 @@ const STEP_LABELS: Record<StoryStep, string> = {
   bible: "Proposer la bible",
   hooks: "Proposer les accroches",
   breakdown: "Découper en scènes",
+  // music mode: the same step, on the song
   redo: "Refaire l'histoire avec ce scénario",
 };
 
@@ -306,7 +307,15 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
           <p className="muted">Le metteur en scène écoute la version choisie (étape Chanson) : un plan par ligne chantée
             et par moment sans paroles, à la durée de la musique. Les moments sans paroles reçoivent une action qui fait
             avancer l'histoire ; plus la musique est forte, plus le plan est spectaculaire.</p>
-          {!project.music_chosen && <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
+          {project.music_chosen ? (
+            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <span>Chanson choisie : <b>{project.music_chosen.replace("proposition_", "version ").replace(/\.\w+$/, "")}</b></span>
+              <audio controls preload="none" src={`/media/projects/${project.id}/musique/${project.music_chosen}`}
+                     style={{ height: 32, flex: 1, minWidth: 260 }} />
+              <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
+                         primary={project.scenes.length === 0} />
+            </div>
+          ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
         </div>
       ) : (
       <div className="card stack">

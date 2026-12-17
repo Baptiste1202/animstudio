@@ -3,6 +3,7 @@
 // the clip will then be cut on it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
 import { remember } from "../prefs";
 import type { Project, ProjectMusic } from "../types";
@@ -170,6 +171,9 @@ export default function MusicPanel({ project }: { project: Project }) {
       )}
 
       {m?.chosen && <Listening projectId={project.id} chosen={m.chosen} names={names} />}
+      {m?.chosen && project.mode === "musique" && (
+        <p className="notice">Chanson choisie. Étape suivante : <Link to="?etape=4">Découpage</Link>, où tu la réécoutes
+          avant de lancer le découpage du clip.</p>)}
 
       {(m?.trials?.length ?? 0) > 0 && (
         <div className="stack">

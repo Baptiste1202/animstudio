@@ -203,7 +203,14 @@ def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict
     heard = heard or clip_check.transcribe_words([raw])[0]
     first, last, placed = music.sung_span(song, heard["words"])
     a = music.start_cut(first, song.bpm)
-    b = min(music.end_cut(last, song, audio_seconds(raw)), a + music.MAX_SONG_S)   # a minute at most
+    b = music.end_cut(last, song, audio_seconds(raw))
+    bar = 4 * 60 / song.bpm
+    if b - a > music.MAX_SONG_S + 0.5:
+        # a minute at most (author, 17 Dec 2026): the song ends one bar after its last whole line in the minute,
+        # not in the middle of a line or of a solo
+        ends = [x["end"] for x in placed if x["end"] + bar <= a + music.MAX_SONG_S]
+        b = round(max(ends) + bar, 3) if ends else a + music.MAX_SONG_S
+    placed = [{**x, "end": min(x["end"], b)} for x in placed if x["start"] < b - 0.3]
     dst = out / f"proposition_{k}.flac"
     trim(raw, dst, a, b)
     share, missing = music.lyrics_heard(song, heard["text"])
@@ -221,7 +228,10 @@ def recut(c: AppContext, pid: str, k: int) -> dict:
     raw = next(out.glob(f"proposition_{k}_brut.*"))
     old = out / f"proposition_{k}.json"
     info = json.loads(old.read_text()) if old.is_file() else {"n": k, "seed": k}
-    song = music.Song.model_validate_json((out / "chanson.json").read_text())
+    current = out / "chanson.json"
+    song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
+    if song is None:
+        raise ValueError(f"version {k} : ses paroles ne sont plus connues, elle ne peut pas être recoupée")
     return cut(c, pid, k, raw, song, info)
 
 

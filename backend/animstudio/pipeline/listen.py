@@ -53,7 +53,8 @@ def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str]) 
     sections = song.sections if song else []
     flat = [(k, s, l) for k, s in enumerate(sections) for l in s.lines]     # sung line -> its section
     total = float(info["seconds"])
-    lines = sorted(info.get("lines", []), key=lambda x: x["start"])
+    lines = [{**x, "end": min(x["end"], total)} for x in sorted(info.get("lines", []), key=lambda x: x["start"])
+             if x["start"] < total - 0.3]                   # never past the version's end (cut at a minute)
     moments: list[dict] = []
 
     def section_of(i: int | None) -> int | None:
