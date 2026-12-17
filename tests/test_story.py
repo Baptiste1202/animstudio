@@ -22,7 +22,7 @@ def _ctx(root, cast_slugs=("lena", "macron"), speed=1.2, **settings):
 def _scene(**kw):
     base = dict(summary="s", script_excerpt="", location="Boulangerie", characters=["lena"], duration_s=8,
                 image_prompt="img", animation_prompt="anim", camera="static", dialogues=[], sfx="",
-                continues_previous=False, ambience="", end_image_prompt="", view="")
+                continues_previous=False, ambience="", end_image_prompt="", view="", outfits=[])
     return story.SceneOut(**{**base, **kw})
 
 
@@ -404,7 +404,7 @@ def test_a_chorus_line_stays_in_its_shot():
     from animstudio.pipeline.story import BreakdownOut, SceneOut, sung, CHORUS
     shot = dict(summary="s", script_excerpt="", location="l", view="", characters=["lena"], duration_s=1,
                 continues_previous=False, image_prompt="i", end_image_prompt="", animation_prompt="a, no background music",
-                camera="c", dialogues=[], sfx="x", ambience="y")
+                camera="c", dialogues=[], outfits=[], sfx="x", ambience="y")
     b = BreakdownOut(scenes=[SceneOut(**shot), SceneOut(**shot)], caption="c", hashtags=[])
     sung([{"duration": 2.0, "sung": True, "singer": "gang", "text": "le prix du sacrifice"},
           {"duration": 3.0, "sung": False, "singer": "", "text": ""}], b, ["lena"])
@@ -520,3 +520,39 @@ def test_every_agent_that_writes_a_motion_asks_for_explicit_movements():
     assert "{MOTION_DETAIL}" not in story.breakdown_task.__code__.co_consts.__str__()   # formatted, not literal
     assert "une action simple par personnage" not in story.breakdown_task.__code__.co_consts.__str__()
     assert "une animation vague" in director.IMAGE_STAGING_SYSTEM
+
+
+def test_a_character_keeps_one_costume_through_an_era():
+    """17 Dec 2026, a clip through six eras: the shots of one direction of the author wear its first costume."""
+    from animstudio.pipeline.story import OutfitOut, same_costumes
+    sailor, gaul = "matelot à la proue", "gaulois qui taille un menhir"
+    scenes = [_scene(characters=["bap", "lea"], outfits=[OutfitOut(character="[bap]", outfit="navy pea coat"),
+                                                          OutfitOut(character="lea", outfit="striped sailor top")]),
+              _scene(characters=["bap"], outfits=[OutfitOut(character="bap", outfit="a blue coat")]),
+              _scene(characters=["lea"], outfits=[]),
+              _scene(characters=["bap"], outfits=[OutfitOut(character="bap", outfit="Gaulish tunic"),
+                                                   OutfitOut(character="lea", outfit="not on screen")])]
+    moments = [{"direction": sailor}, {"direction": sailor}, {"direction": sailor}, {"direction": gaul}]
+    worn = same_costumes(scenes, moments, ["bap", "lea"])
+    assert worn == [{"bap": "navy pea coat", "lea": "striped sailor top"}, {"bap": "navy pea coat"},
+                    {"lea": "striped sailor top"}, {"bap": "Gaulish tunic"}]
+    assert same_costumes(scenes[:2], None, ["bap", "lea"])[1] == {"bap": "a blue coat"}
+
+
+def test_a_film_outside_the_series_gets_no_series_bible(client):
+    from animstudio.api import story as story_api
+    pid = client.post("/api/projects", json={"title": "Clip perso"}).json()["id"]
+    app = client.app.state.ctx
+    assert story_api._context(app, app.repo.get_project(pid)).series.universe       # in the series by default
+    p = client.patch(f"/api/projects/{pid}", json={"settings": {"in_series": False}}).json()
+    assert p["settings"]["in_series"] is False
+    c = story_api._context(app, app.repo.get_project(pid))
+    assert not c.series.universe and "## La série" not in story.brief(c)
+
+
+def test_the_music_breakdown_asks_for_the_loop_only_when_the_project_loops(root):
+    moments = [{"start": 0.0, "end": 4.0, "duration": 4.0, "sung": False, "singer": "", "text": "", "kind": "intro",
+                "picture": "", "part": "", "energy": "", "lines": []}]
+    looping = story.music_breakdown_task(_ctx(root, loop=True), moments, "x")
+    once = story.music_breakdown_task(_ctx(root, loop=False), moments, "x")
+    assert "tourne en boucle" in looping and "tourne en boucle" not in once and "outfits" in once

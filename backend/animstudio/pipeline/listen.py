@@ -266,6 +266,47 @@ def _onsets(audio: str, mtime: float) -> np.ndarray:
     return np.maximum(0.0, np.diff(env, prepend=env[:1]))
 
 
+TEMPO_RANGE = (76.0, 160.0)     # a window's tempo outside it is folded in by octaves (a ballad's eighth notes)
+
+
+@lru_cache(maxsize=8)
+def _tempo(audio: str, mtime: float) -> float:
+    on = _onsets(audio, mtime)
+    if len(on) < 300 or float(on.std()) < 0.05:     # no beat to hear (a held tone, silence): 0.12 to 0.25 in songs
+        return 0.0
+    seen = []
+    for a in range(0, max(1, len(on) - 2500), 1500) if len(on) > 2500 else [0]:
+        x = on[a:a + 2500] - on[a:a + 2500].mean()
+        ac = np.correlate(x, x, "full")[len(x) - 1:]
+        lo, hi = 30, min(110, len(ac) - 2)              # 55 to 200 bpm
+        if hi <= lo + 2:
+            continue
+        k = lo + int(np.argmax(ac[lo:hi]))
+        y0, y1, y2 = ac[k - 1], ac[k], ac[k + 1]
+        den = y0 - 2 * y1 + y2
+        bpm = 6000 / (k + (0.5 * (y0 - y2) / den if den else 0.0))
+        while bpm > TEMPO_RANGE[1]:
+            bpm /= 2
+        while bpm < TEMPO_RANGE[0]:
+            bpm *= 2
+        seen.append(bpm)
+    if not seen:
+        return 0.0
+    # refined on the whole song: the tempo near the median whose beats, 16 in a row, line up best
+    x = on - on.mean()
+    ac = np.correlate(x, x, "full")[len(x) - 1:]
+    lag = np.arange(len(ac))
+    near = np.arange(0.96, 1.04, 0.0005) * float(np.median(seen))
+    fit = [float(np.interp(np.arange(1, 17) * 6000 / b, lag, ac).mean()) for b in near]
+    return round(float(near[int(np.argmax(fit))]), 1)
+
+
+def tempo(audio: Path) -> float:
+    """The song's tempo as it plays (bpm, 0 when unknown): the beat that repeats in each 25 s stretch, the median.
+    17 Dec 2026: HeartMuLa's tirage 1 of Le Boulet plays 156 bpm, asked for 129; Vianney's « D'or et d'étain » 83."""
+    return _tempo(str(audio), audio.stat().st_mtime)
+
+
 def bar_phase(audio: Path, bar: float) -> float:
     """Where the bars start (seconds, under one bar): the beat grid that falls on the most note onsets, then the one
     of its four beats that falls on the strongest ones (the downbeat)."""
@@ -288,8 +329,9 @@ def bar_cuts(moments: list[dict], bar: float, phase: float, directions: list[dic
     before their first word, each of the author's times on its nearest bar, and between them the shots as close to
     BEST_SHOT_S as whole bars allow (2 or 4 bars preferred), never cutting inside a sung line."""
     total = moments[-1]["end"] if moments else 0.0
-    points = [0.0] + [round(phase + k * bar, 2) for k in range(int(total / bar) + 2)
-                      if 0.5 < phase + k * bar < total - 0.5] + [round(total, 2)]
+    first = round(moments[0]["start"], 2) if moments else 0.0
+    points = [first] + [round(phase + k * bar, 2) for k in range(int(total / bar) + 2)
+                        if first + 0.5 < phase + k * bar < total - 0.5] + [round(total, 2)]
     sung = [m for m in moments if m["sung"]]
     beats = [phase + k * bar / 4 for k in range(-4, int(4 * total / bar) + 8)]
 
@@ -310,12 +352,12 @@ def bar_cuts(moments: list[dict], bar: float, phase: float, directions: list[dic
         if last is not None and who(m) != who(last):
             cues.append(entrance(m["start"]))
         last = m
-    points = sorted(set(points) | {c for c in cues if 0 < c < total})
+    points = sorted(set(points) | {c for c in cues if first < c < total})
     must = {0, len(points) - 1}
     turns = {points.index(c) for c in cues if c in points}
     must |= turns
     for d in directions:            # the author's times, in whole seconds: a new singer within a bar is the one meant
-        if 0 < d["start"] < total - 0.5 and not any(abs(points[i] - d["start"]) <= bar for i in turns):
+        if first < d["start"] < total - 0.5 and not any(abs(points[i] - d["start"]) <= bar for i in turns):
             must.add(min(range(len(points)), key=lambda i: abs(points[i] - d["start"])))
 
     def cost(i: int, j: int) -> float:
@@ -352,7 +394,8 @@ def recut(base: list[dict], cuts: list[float], audio: Path) -> list[dict]:
     least: a line cut in two is sung in both), its kind and picture are its first line's, else the moment without
     words it overlaps most."""
     total = base[-1]["end"] if base else 0.0
-    starts = sorted({round(min(max(float(x), 0.0), total), 2) for x in cuts} | {0.0})
+    first = round(base[0]["start"], 2) if base else 0.0           # the clip's start (« 0:25 début »)
+    starts = sorted({round(min(max(float(x), first), total), 2) for x in cuts} | {first})
     starts = [x for x in starts if x < total - 0.3]
     moments = []
     for a, b in zip(starts, starts[1:] + [total]):
@@ -403,6 +446,7 @@ SPAN_FROM_MINUTE = re.compile(r"^\s*(\d{1,2})()\s*(?:-|–|à)\s*(\d{1,2}):(\d{2
 
 
 END_WORDS = re.compile(r"^\s*fin\b", re.I)    # « 1:25 fin », « 1:25 Fin du clip »
+START_WORDS = re.compile(r"^\s*d[ée]but\b", re.I)    # « 0:25 début »: the song's intro is not in the clip
 
 
 def clip_end(script: str) -> float | None:
@@ -412,6 +456,44 @@ def clip_end(script: str) -> float | None:
         if (m := TIMECODE.match(raw)) and END_WORDS.match(m[5]):
             return float(int(m[1]) * 60 + int(m[2] or 0))
     return None
+
+
+def clip_start(script: str) -> float | None:
+    """Where the author starts the clip in the pseudo-script (« 0:25 début », 17 Dec 2026: the 25 s of intro of
+    Vianney's song left out), None when they do not."""
+    for raw in script.splitlines():
+        if (m := TIMECODE.match(raw)) and START_WORDS.match(m[5]):
+            return float(int(m[1]) * 60 + int(m[2] or 0))
+    return None
+
+
+def since(moments: list[dict], start: float) -> list[dict]:
+    """The timeline from `start`: the moments before it dropped, the one it falls in shortened."""
+    out = [dict(m) for m in moments if m["end"] > start + 0.3]
+    if out:
+        out[0]["start"] = round(max(out[0]["start"], start), 2)
+    return out
+
+
+def phrases(words: list[list], gap: float = 0.6, longest: int = 12) -> list[dict]:
+    """The sung lines of a song nobody wrote here (a file the author imports): Whisper's words joined into phrases,
+    a new one after a pause, a punctuation mark, or `longest` words. [{"text", "start", "end"}]."""
+    joined: list[list] = []
+    for w, a, b in words:                              # "C" + "'est": one word, as written
+        if joined and w.strip()[:1] in "'’" and w.strip():
+            joined[-1] = [joined[-1][0] + w.strip(), joined[-1][1], b]
+        elif w.strip():
+            joined.append([w.strip(), a, b])
+    out, cur = [], []
+    for w, a, b in ((w, max(a, b - ONSET_S), b) for w, a, b in joined):
+        if cur and (a - cur[-1][2] >= gap or len(cur) >= longest or cur[-1][0].endswith((".", ",", "?", "!", ";"))):
+            out.append(cur)
+            cur = []
+        cur.append((w, a, b))
+    if cur:
+        out.append(cur)
+    return [{"text": " ".join(w for w, _, _ in p).strip(), "start": round(p[0][1], 2), "end": round(p[-1][2], 2)}
+            for p in out if " ".join(w for w, _, _ in p).strip()]
 
 
 def until(moments: list[dict], end: float) -> list[dict]:
@@ -434,7 +516,7 @@ def author_directions(script: str) -> list[dict]:
                         "text": [m[5].strip()] if m[5].strip() else []})
         elif out and raw.strip():
             out[-1]["text"].append(raw.strip())
-    out = [d for d in out if not (d["text"] and END_WORDS.match(d["text"][0]))]     # « 1:25 fin »: see clip_end
+    out = [d for d in out if not (d["text"] and (END_WORDS.match(d["text"][0]) or START_WORDS.match(d["text"][0])))]
     for i, d in enumerate(out):
         # without an end: until the next time; the last one, until the singing changes (see direct)
         after = out[i + 1]["start"] if i + 1 < len(out) else None

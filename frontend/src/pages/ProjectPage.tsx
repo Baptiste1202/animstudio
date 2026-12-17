@@ -273,6 +273,9 @@ function SettingsCard({ project, mode, styles, onChange, setSetting }: {
         <label className="check" title="La dernière scène revient sur le personnage de la première et son dernier plan finit sur l'image de départ de la scène 1 : le film repart sans coupure sur TikTok.">
           <input type="checkbox" checked={s.loop}
           onChange={(e) => setSetting("loop", e.target.checked)} />Épisode en boucle (dernière image = première)</label>
+        <label className="check" title="Décoché : un film à part (un clip perso…) ; les agents ne reçoivent pas la bible de la série (Léna, la satire, 1789).">
+          <input type="checkbox" checked={s.in_series ?? true}
+          onChange={(e) => setSetting("in_series", e.target.checked)} />Épisode de la série</label>
         <label className="check"><input type="checkbox" checked={s.ai_label}
           onChange={(e) => setSetting("ai_label", e.target.checked)} />Rappel : cocher « Contenu généré par IA » sur TikTok</label>
       </div>

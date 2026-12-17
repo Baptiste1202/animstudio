@@ -97,10 +97,12 @@ def build(c: AppContext, project: Project) -> dict:
     picture = work / "image.mp4"
     _ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", str(picture))
     total = sum(n for _, n in slots(project, song_s)) / FPS
+    begin = slots(project, song_s)[0][0] / FPS          # « 0:25 début »: the song from the first shot's moment
     out = work / FILM
-    fade = f",afade=t=out:st={total - FADE_S:.3f}:d={FADE_S}" if total < song_s - 0.5 else ""   # « 1:25 fin »
-    _ffmpeg("-i", str(picture), "-i", str(song), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", f"apad{fade}",
-            "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", str(out))
+    fade = f",afade=t=out:st={total - FADE_S:.3f}:d={FADE_S}" if begin + total < song_s - 0.5 else ""   # « 1:25 fin »
+    fade = (",afade=t=in:d=0.05" if begin > 0 else "") + fade
+    _ffmpeg("-i", str(picture), "-ss", f"{begin:.3f}", "-i", str(song), "-map", "0:v", "-map", "1:a", "-c:v", "copy",
+            "-af", f"apad{fade}", "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", str(out))
     key = f"projects/{project.id}/film/{FILM}"
     c.storage.copy_in(out, key)
     c.storage.delete(f"projects/{project.id}/film/episode_sous_titres.mp4")  # a story film's, not this song's

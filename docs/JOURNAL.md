@@ -1370,3 +1370,27 @@ Sur le tirage 1 du Boulet (129 bpm) : 29 plans de 2,8 à 8,4 s au lieu de 42 mom
 - Le correctif : au montage, le clip note quelle vidéo il a prise pour chaque plan. L'onglet Export compare cette note
   aux choix actuels. Si un plan a changé de version, ou est sorti ou rentré dans le montage, il affiche « Ce film date
   d'avant vos derniers choix (plans …) » et demande de le remonter.
+
+### Un clip sur une vraie chanson, à travers les époques (17 déc., soir)
+
+Le projet : un clip de l'auteur et de sa compagne, pour Noël, sur « D'or et d'étain » de Vianney. Le couple traverse
+six époques : marins, Gaulois, poilu de 14-18, cow-boy et cavalière, boîte de nuit des années 80, et un concert entre
+chaque époque. L'app ne savait faire que ses propres chansons. Ce qui a été ajouté :
+
+- **Importer une chanson** (onglet Chanson, « Une chanson qui existe déjà »). Le fichier devient la chanson de
+  l'épisode, entière, sur son horloge à elle : les temps du pseudo-scénario sont ceux que l'auteur entend. Whisper
+  reconnaît les paroles et les découpe en phrases. On choisit qui les chante à l'image.
+- **Le tempo mesuré sur le son**, pour toutes les chansons. On calcule l'autocorrélation des attaques, fenêtre par
+  fenêtre, on prend la médiane, puis on l'affine sur toute la chanson. Résultats sur des tempos connus : 83, 128 et
+  160 bpm retrouvés. **Découverte** : le tirage 1 de HeartMuLa joue à 156 bpm alors qu'on lui avait demandé 129. Ses
+  coupes « sur les mesures » tombaient donc sur une grille fausse.
+- **« 0:25 début »** dans le pseudo-scénario laisse l'intro de côté, comme « 1:25 fin » arrête le clip. Le début est
+  calé sur la mesure, ou sur la mesure d'avant si une phrase chantée serait coupée. Le montage reprend la chanson à
+  ce moment.
+- **Une tenue par plan** : le découpage donne la tenue de chaque personnage quand le pseudo-scénario l'habille. Pour
+  qu'elle ne change pas d'un plan à l'autre, tous les plans d'une même indication de l'auteur reprennent la tenue du
+  premier.
+- **Un film hors série** (case « Épisode de la série » décochée) : les agents ne reçoivent plus la bible de Dans le
+  pétrin (Léna, satire, 1789). La boucle n'est plus demandée au découpage d'un clip qui ne boucle pas.
+- **Un style « Réaliste — toutes époques »** (vrais visages, costumes de l'époque du plan) et un rythme « Romantique
+  (ballade) » pour le mode musique.

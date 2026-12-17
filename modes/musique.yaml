@@ -18,6 +18,14 @@ rhythms:
     dialogues: "sung lines, one per shot, timed by the song"
     transitions: "hard cut on the beat"
     music_bpm: [110, 140]
+  romantique:
+    name: "Romantique (ballade)"
+    scene_duration_s: [3, 7.5]
+    camera: "romantic music-video cinematography: close-ups on faces and hands, slow dolly-ins, slow arcs around the couple, golden-hour backlight, soft lens flares, shallow depth of field; static or slow while a line is sung"
+    motion: "tender, unhurried movements: looks held, a hand taken, a smile that grows; the singer sings with feeling, eyes closed on the strongest words"
+    dialogues: "sung lines, timed by the song"
+    transitions: "hard cut on the bar"
+    music_bpm: [60, 100]
 
 dialogue:
   rules+:
@@ -26,5 +34,6 @@ dialogue:
 
 staging:
   rules+:
-    - "Mode musique : on vise le spectaculaire et l'épique, comme un clip de rock : contre-plongées, lumière à contre-jour, vent dans les cheveux et les capes, ralentis, poussière, étincelles, drapeaux. Plus la musique est forte, plus le plan est grand ; sur une explosion de la musique, le plan le plus spectaculaire du clip. Sur un moment calme, un plan plus serré et plus intime."
+    - "Mode musique, rythme épique : on vise le spectaculaire et l'épique, comme un clip de rock : contre-plongées, lumière à contre-jour, vent dans les cheveux et les capes, ralentis, poussière, étincelles, drapeaux. Plus la musique est forte, plus le plan est grand ; sur une explosion de la musique, le plan le plus spectaculaire du clip. Sur un moment calme, un plan plus serré et plus intime."
+    - "Mode musique, rythme romantique (une ballade) : l'émotion avant le spectacle. Des gros plans sur les visages, les regards et les mains, une lumière dorée de fin de journée ou de bougie, un décor juste pour l'époque ; le plan s'élargit sur les refrains et les moments forts, se resserre sur les mots doux. Le couple se regarde, se touche, se sourit : la tendresse se voit dans un geste précis."
     - "Mode musique : la caméra reste lente même quand c'est épique (le modèle vidéo saccade les mouvements rapides) : la grandeur vient du cadrage, de la lumière et du ralenti, pas de la vitesse."

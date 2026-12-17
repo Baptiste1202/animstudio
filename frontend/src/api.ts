@@ -94,6 +94,12 @@ export const api = {
     request<Project>("POST", `/api/projects/${pid}/videos/scenes/${sceneId}/last-frame`),
   redrawFaces: (pid: string, sceneId: string, characters: string[] = []) =>
     request<Project>("POST", `/api/projects/${pid}/videos/scenes/${sceneId}/redraw-faces`, { characters }),
+  importMusic: (pid: string, file: File, singer: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("singer", singer);
+    return request<ProjectMusic>("POST", `/api/projects/${pid}/music/import`, form);
+  },
   adoptMusic: (pid: string, name: string) => request<ProjectMusic>("POST", `/api/projects/${pid}/music/adopt`, { name }),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),

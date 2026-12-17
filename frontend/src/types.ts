@@ -66,6 +66,7 @@ export interface ProjectSettings {
   ai_label: boolean;
   sfx: boolean;
   loop: boolean;
+  in_series?: boolean;
 }
 
 export interface CastMember {

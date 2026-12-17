@@ -381,3 +381,77 @@ def test_a_line_the_scene_gives_to_someone_on_screen_is_not_muted():
     assert off_screen(moments, cast, shot, 70.1) == [(66.4, 70.1)]
     sung = shot.model_copy(update={"dialogues": [DialogueLine(character="jordan-bardella", line="C'est courageux.")]})
     assert off_screen(moments, cast, sung, 70.1) == []
+
+
+def _clicks(path, bpm, seconds=60.0, rate=8000):
+    import wave
+    import numpy as np
+    x = np.zeros(int(rate * seconds), np.float32)
+    beat = 60 / bpm
+    for k in range(int(seconds / beat)):
+        at = int((0.2 + k * beat) * rate)
+        x[at:at + 300] = np.sin(np.arange(300) / 3)[: len(x[at:at + 300])] * (0.9 if k % 4 == 0 else 0.6)
+        half = int((0.2 + (k + 0.5) * beat) * rate)                 # eighth notes, softer: not the beat
+        x[half:half + 200] = np.sin(np.arange(200) / 3)[: len(x[half:half + 200])] * 0.2
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes((x * 32000).astype(np.int16).tobytes())
+    return path
+
+
+@needs_ffmpeg
+def test_the_tempo_is_measured_on_the_song(tmp_path):
+    """17 Dec 2026: HeartMuLa's tirage 1 plays 156 bpm, asked for 129; a ballad's eighth notes are not its beat."""
+    from animstudio.pipeline import listen
+    assert abs(listen.tempo(_clicks(tmp_path / "ballade.wav", 83)) - 83) <= 1
+    assert abs(listen.tempo(_clicks(tmp_path / "rock.wav", 128)) - 128) <= 2
+
+
+def test_the_author_starts_the_clip_with_debut():
+    from animstudio.pipeline import listen
+    script = "enlever l'intro\n0:25 début\n0:25 - 0:36\nmarin / marine\n1:51 fin\n"
+    assert listen.clip_start(script) == 25.0 and listen.clip_start("0:25 marins") is None
+    assert [d["text"] for d in listen.author_directions(script)] == ["marin / marine"]
+    moments = [{"start": 0.0, "end": 23.0}, {"start": 23.0, "end": 30.0}, {"start": 30.0, "end": 40.0}]
+    assert listen.since(moments, 24.1) == [{"start": 24.1, "end": 30.0}, {"start": 30.0, "end": 40.0}]
+    # the bar cuts and a hand cut start there, not at 0
+    def m(a, b, singer="", text=""):
+        return {"start": a, "end": b, "sung": bool(singer), "singer": singer, "text": text,
+                "lines": [{"singer": singer, "text": text}] if singer else []}
+    late = [m(24.1, 30.0, "bap", "c'est pas rien nous deux"), m(30.0, 40.0)]
+    cuts = listen.bar_cuts(late, 2.0, 0.1, [])
+    assert cuts[0] == 24.1 and all(c >= 24.1 for c in cuts)
+
+
+def test_the_phrases_of_an_imported_song():
+    from animstudio.pipeline import listen
+    words = [["C", 23.6, 23.7], ["'est", 23.7, 23.9], ["pas", 23.9, 24.2], ["rien", 24.2, 24.6], ["nous", 24.6, 25.0],
+             ["deux,", 25.0, 25.6], ["c'est", 25.9, 26.2], ["l'Atlantique", 26.2, 27.0], ["Malgré", 51.8, 52.2],
+             ["tout", 52.2, 52.6]]
+    lines = listen.phrases(words)
+    assert [x["text"] for x in lines] == ["C'est pas rien nous deux,", "c'est l'Atlantique", "Malgré tout"]
+    assert lines[0]["start"] == 23.6 and lines[2]["start"] == 51.8
+    assert listen.tempo.__doc__ and listen.phrases([]) == []
+
+
+@needs_ffmpeg
+def test_a_song_file_becomes_the_projects_song(client, context, monkeypatch, tmp_path):
+    """17 Dec 2026: Vianney's song for a clip of the author and his partner, whole, sung on screen by the author."""
+    import json as _json
+    from animstudio.production import song
+    pid = client.post("/api/projects", json={"title": "Clip", "mode": "musique"}).json()["id"]
+    client.post("/api/characters", json={"name": "Bap"})
+    client.post(f"/api/projects/{pid}/cast", json={"slug": "bap"})
+    heard = {"text": "C'est pas rien nous deux, Malgré tout",
+             "words": [["C'est", 2.0, 2.3], ["pas", 2.3, 2.6], ["rien", 2.6, 3.0], ["nous", 3.0, 3.3], ["deux,", 3.3, 3.9],
+                       ["Malgré", 12.0, 12.4], ["tout", 12.4, 12.9]]}
+    monkeypatch.setattr(song.clip_check, "transcribe_words", lambda wavs: [heard for _ in wavs])
+    f = _clicks(tmp_path / "Vianney - chanson.wav", 83, seconds=20.0)
+    url = f"/api/projects/{pid}/music/import"
+    assert client.post(url, files={"file": (f.name, f.read_bytes())}, data={"singer": "inconnu"}).status_code == 400
+    r = client.post(url, files={"file": (f.name, f.read_bytes())}, data={"singer": "bap"})
+    assert r.status_code == 200, r.text
+    info = _json.loads((context.storage.path(f"projects/{pid}/musique") / "proposition_1.json").read_text())
+    assert info["model"] == "import" and abs(info["bpm"] - 83) <= 1 and info["cut_s"][0] == 0.0
+    assert [x["text"] for x in info["lines"]] == ["C'est pas rien nous deux,", "Malgré tout"]
+    assert info["lines"][0]["singer"] == "Bap" and info["song"]["sections"][1]["lines"][0]["singer"] == "bap"
+    assert client.get(f"/api/projects/{pid}").json()["music_chosen"] == "proposition_1.flac"

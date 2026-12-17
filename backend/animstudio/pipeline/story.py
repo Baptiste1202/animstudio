@@ -537,6 +537,11 @@ class DialogueOut(BaseModel):
     emotion: str = Field(description="Émotion en un mot anglais (neutral, angry, happy, sad, surprised...)")
 
 
+class OutfitOut(BaseModel):
+    character: str = Field(description="Identifiant du personnage")
+    outfit: str = Field(description="Sa tenue dans ce plan, en anglais : vêtements, coiffure, accessoires, couleurs")
+
+
 class SceneOut(BaseModel):
     summary: str = Field(description="Ce qui se passe, en français, une ou deux phrases")
     script_excerpt: str = Field(description="Passage du pseudo-scénario couvert par la scène (peut être vide)")
@@ -559,6 +564,10 @@ class SceneOut(BaseModel):
                                               "'no background music'")
     camera: str = Field(description="Valeur de plan et mouvement de caméra, en anglais, quelques mots (ex. 'medium close-up, slow push-in on Léna') ; jamais de plan large quand quelqu'un parle")
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
+    outfits: list[OutfitOut] = Field(description="La tenue de chaque personnage à l'image quand le pseudo-scénario "
+                                                 "l'habille autrement que sa fiche (une époque, un déguisement), le "
+                                                 "même texte mot pour mot sur tous les plans de la même tenue ; "
+                                                 "liste vide quand chacun porte la sienne")
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
     on_beat: bool = Field(False, description="Mode musique : vrai si les personnages bougent en rythme (tête qui "
@@ -918,7 +927,7 @@ def _mock_breakdown(ctx: StoryContext) -> BreakdownOut:
             duration_s=d, continues_previous=False, end_image_prompt="",
             image_prompt=f"medium shot of {', '.join(who) or 'a village'}, morning light",
             animation_prompt="gentle push-in, natural movements, no background music", camera="medium shot, slow push-in",
-            dialogues=talk, sfx="door creak" if ctx.project.settings.sfx else "",
+            dialogues=talk, outfits=[], sfx="door creak" if ctx.project.settings.sfx else "",
             ambience="birds, distant crowd" if ctx.project.settings.sfx else ""))
     return BreakdownOut(scenes=scenes, caption="(simulation) Une histoire courte.", hashtags=["animation", "cartoon"])
 
@@ -934,6 +943,11 @@ def _video_defaults(cfg: AppConfig, talking: bool) -> dict:
         return {"video_provider": "seedance15_pro", "voice_method": "native", "lipsync_method": "native"}
     default = "wan22_selfhosted" if "wan22_selfhosted" in video else next(iter(video), "wan22_selfhosted")
     return {"video_provider": default, "voice_method": "tts", "lipsync_method": "none"}
+
+
+LOOP_CLIP = (" Le clip tourne en boucle, comme la chanson : le dernier plan\n  finit sur l'image de départ du "
+             "premier (même lieu, même cadre, même personnage, même pose), pour qu'au retour de la\n  boucle la coupe "
+             "ne se voie pas.")
 
 
 def music_breakdown_task(ctx: StoryContext, moments: list[dict], heard: str) -> str:
@@ -978,11 +992,32 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
 - L'histoire du pseudo-scénario reste lisible : le spectateur comprend qui veut quoi et le gag, d'un plan à l'autre.
 - Chaque personnage du casting ({cast}) apparaît au moins une fois ; `characters` ne contient que des identifiants
   du casting ; `location` reprend le nom exact d'un lieu de la bible, `view` un de ses axes quand il en a.
-- Le premier plan accroche dès la première image. Le clip tourne en boucle, comme la chanson : le dernier plan
-  finit sur l'image de départ du premier (même lieu, même cadre, même personnage, même pose), pour qu'au retour de la
-  boucle la coupe ne se voie pas.
+- Le premier plan accroche dès la première image.{LOOP_CLIP if ctx.project.settings.loop else ""}
+- Quand l'auteur habille ses personnages (une époque, un déguisement, une tenue de scène), `outfits` donne la
+  tenue de chaque personnage à l'image, en anglais et précise (vêtements, matières, couleurs, coiffure,
+  accessoires) : celle que l'auteur décrit, sinon une tenue juste pour l'époque, qui se reconnaît au premier coup
+  d'œil ; tous les plans de la même époque reprennent le même texte mot pour mot.
 - Les règles d'image, de raccord et de mise en scène ci-dessus valent toujours (pas de dos, pas de figurants en gros
   plan, pas de mouvement rapide, des gestes explicites et détaillés). Donne aussi la légende TikTok et les hashtags."""
+
+
+def same_costumes(scenes: list[SceneOut], moments: list[dict] | None, slugs: list[str]) -> list[dict[str, str]]:
+    """Each shot's costumes (slug -> outfit, the characters on screen only). In music mode the shots of one
+    direction of the author are one era: a character wears there the costume of its first shot that gives one, so
+    it never changes from one shot to the next (17 Dec 2026: a clip through six eras)."""
+    worn = [{_bare(o.character): o.outfit.strip() for o in s.outfits
+             if _bare(o.character) in slugs and _bare(o.character) in s.characters and o.outfit.strip()}
+            for s in scenes]
+    if moments is not None:
+        first: dict[tuple[str, str], str] = {}
+        for i, s in enumerate(scenes):
+            era = moments[i].get("direction", "") if i < len(moments) else ""
+            for slug in s.characters:
+                if era and (era, slug) in first:
+                    worn[i][slug] = first[(era, slug)]
+                elif era and slug in worn[i]:
+                    first[(era, slug)] = worn[i][slug]
+    return worn
 
 
 def _mock_music_breakdown(ctx: StoryContext, moments: list[dict]) -> BreakdownOut:
@@ -1014,6 +1049,7 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig, moments: list[d
     if moments is not None:
         sung(moments, out, ctx.slugs)         # the mock and a check that stopped early go through it too
     ambience = {loc.name.strip().lower(): loc.ambience for loc in ctx.project.bible.locations}
+    costumes = same_costumes(out.scenes, moments, ctx.slugs)
     scenes = []
     for i, s in enumerate(out.scenes):
         scenes.append(Scene(
@@ -1027,6 +1063,7 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig, moments: list[d
             camera=s.camera.strip(), sfx=s.sfx.strip(), card=s.card.strip(), on_beat=moments is not None and s.on_beat,
             dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)
                        for d in s.dialogues],
+            outfits=costumes[i],
             **_video_defaults(cfg, bool(s.dialogues)),
         ))
     for i, s in kept.items():

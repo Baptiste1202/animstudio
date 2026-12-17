@@ -38,6 +38,15 @@ styles:
     video_suffix_ltx: "Photorealistic period drama film, natural human motion, the faces stay exactly the same, the lighting and colors of the first frame kept as they are"
     negative: "cartoon, illustration, painting, drawing, anime, 3D render, CGI, plastic skin, airbrushed skin, caricature, exaggerated features, modern clothing, modern objects, neon colors, blurry, morphing face, extra fingers, deformed hands, text, watermark"
 
+  - id: realiste_film
+    name: "Réaliste — film de cinéma, toutes époques"
+    live_action: true
+    # 17 Dec 2026, a clip of the author and his partner through the eras: their real faces, each shot's era in its costumes
+    image_suffix: "photorealistic cinematic film still, real people with natural skin texture and pores, faces exactly as in the reference photos, costumes, hair, props and setting accurate to the era of the shot, real locations and real materials, natural motivated lighting, 35mm lens, shallow depth of field, subtle film grain, warm cinematic color grading"
+    video_suffix: "photorealistic cinematic film footage, natural human motion and facial acting, real fabrics moving naturally, the lighting and colors of the first frame kept as they are, stable faces"
+    video_suffix_ltx: "Photorealistic cinematic film, natural human motion, the faces stay exactly the same, the lighting and colors of the first frame kept as they are"
+    negative: "cartoon, illustration, painting, drawing, anime, 3D render, CGI, plastic skin, airbrushed skin, caricature, exaggerated features, anachronistic objects, blurry, morphing face, extra fingers, deformed hands, text, watermark"
+
   - id: aquarelle_2d
     name: "2D aquarelle"
     image_suffix: "watercolor illustration, soft washes, paper texture, delicate ink lines, pastel palette"

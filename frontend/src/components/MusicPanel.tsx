@@ -13,7 +13,7 @@ import { remember } from "../prefs";
 import type { Project, ProjectMusic, SongVersion } from "../types";
 
 // Short names of every composer a version or a test was made by (the app's and the bench's)
-const COMPOSER: Record<string, string> = { heartmula_rl: "HeartMuLa 3B RL", heartmula_rl3b: "HeartMuLa 3B RL",
+const COMPOSER: Record<string, string> = { import: "importée", heartmula_rl: "HeartMuLa 3B RL", heartmula_rl3b: "HeartMuLa 3B RL",
   heartmula: "HeartMuLa 3B", turbo: "ACE-Step turbo", xl_turbo: "ACE-Step XL turbo", xl_sft: "ACE-Step XL SFT",
   levo: "LeVo 2" };
 const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2", rvc: "RVC" };
@@ -85,7 +85,9 @@ export default function MusicPanel({ project, goTo }: { project: Project; goTo: 
                  onProject={() => confirm(`Créer un nouveau projet avec cette chanson (${label}) ? Il reprend le pseudo-scénario, `
                    + "le casting et la bible de ce projet, sans les plans ; la chanson y est déjà choisie : tu passes "
                    + "directement au découpage.") && fromSong.mutate(name)} />);
-  const error = [lyrics, compose, choose, rate, fromSong].find((x) => x.error)?.error;
+  const [singer, setSinger] = useState("");
+  const brought = useMutation({ mutationFn: (file: File) => api.importMusic(project.id, file, singer), onSuccess: set });
+  const error = [lyrics, compose, choose, rate, fromSong, brought].find((x) => x.error)?.error;
 
   return (
     <div className="stack">
@@ -101,6 +103,25 @@ export default function MusicPanel({ project, goTo }: { project: Project; goTo: 
         {" "}<span className="muted">(la page se met à jour toute seule)</span></p>}
       {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
       {error && <p className="error">{error.message}</p>}
+
+      {/* or a song the author brings */}
+      <div className="card stack">
+        <h3 style={{ margin: 0 }}>Une chanson qui existe déjà</h3>
+        <span className="muted">Importe un fichier (mp3, wav, flac…) : il devient la chanson de l'épisode, entière. Les
+          paroles sont reconnues à l'écoute et le tempo mesuré (une minute environ). Tes temps du pseudo-scénario sont
+          ceux du fichier ; « 0:25 début » laisse l'intro de côté.</span>
+        <label className="row" style={{ alignItems: "center", gap: 8 }}>Chantée à l'image par
+          <select value={singer} onChange={(e) => setSinger(e.target.value)} disabled={brought.isPending}>
+            <option value="">— choisir —</option>
+            {project.cast.map((c) => <option key={c.slug} value={c.slug}>{names[c.slug] ?? c.slug}</option>)}
+          </select></label>
+        <label className="row" style={{ alignItems: "center", gap: 8 }}>
+          <input type="file" accept="audio/*" disabled={!singer || running || brought.isPending}
+                 onChange={(e) => { const f = e.target.files?.[0]; if (f) brought.mutate(f); e.target.value = ""; }} />
+          {brought.isPending && <span className="muted">écoute de la chanson…</span>}
+          {!singer && <span className="muted">choisis d'abord qui la chante (le casting du projet)</span>}
+        </label>
+      </div>
 
       {/* 1. the lyrics */}
       <div className="card stack">

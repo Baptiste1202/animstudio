@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel
 
 from animstudio.api.deps import ctx
@@ -181,6 +184,25 @@ def project_from_song(project_id: str, body: FromSong, c: AppContext = Depends(c
     except ValueError as e:
         raise CatalogError(str(e)) from None
     return {"id": p.id, "title": p.title}
+
+
+@router.post("/api/projects/{project_id}/music/import")
+def import_song(project_id: str, file: UploadFile = File(...), singer: str = Form(...),
+                c: AppContext = Depends(ctx)):
+    """A song the author brings (mp3, wav, flac…) becomes a version and the episode's song: Whisper hears its
+    lines, sung on screen by `singer`, its tempo is measured (a minute on the processor)."""
+    if _status(c, project_id).get("state") == "running":
+        raise CatalogError("une chanson est en cours de composition : attends qu'elle finisse")
+    name = Path(file.filename or "chanson.mp3").name
+    with tempfile.TemporaryDirectory() as tmp:
+        src = Path(tmp) / name
+        with src.open("wb") as f:
+            shutil.copyfileobj(file.file, f)
+        try:
+            version = song.import_song(c, project_id, src, Path(name).stem, singer)
+        except (ValueError, subprocess.CalledProcessError) as e:
+            raise CatalogError(f"import impossible : {e}") from None
+    return choose(project_id, Choose(name=version), c)
 
 
 class Adopt(BaseModel):

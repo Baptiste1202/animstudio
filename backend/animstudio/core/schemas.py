@@ -173,6 +173,9 @@ class ProjectSettings(BaseModel):
     # The episode loops on TikTok: the last shot lands on the first shot's start image and the edit keeps both,
     # so the film starts again with no visible cut. Off for the episodes made before the rule (mode defaults: on)
     loop: bool = False
+    # Part of the series (Dans le pétrin): its bible reaches every agent. Off for a film of its own (17 Dec 2026: a
+    # clip for the author's partner, no Léna, no satire)
+    in_series: bool = True
 
 
 class CastMember(BaseModel):

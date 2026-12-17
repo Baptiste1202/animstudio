@@ -14,7 +14,7 @@ from animstudio.api.deps import ctx
 from animstudio.api.projects import get_project
 from animstudio.context import AppContext
 from animstudio.core import story_lock
-from animstudio.core.series import load_series
+from animstudio.core.series import Series, load_series
 from animstudio.core.budget import guard
 from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.repository import HookSceneProtected
@@ -37,7 +37,7 @@ def _context(c: AppContext, project: Project) -> story.StoryContext:
         char = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
         cast.append((m, char))
     return story.StoryContext(project=project, mode=mode, style=style, cast=cast, places=c.places.list(),
-                              series=load_series(c.cfg.root))
+                              series=load_series(c.cfg.root) if project.settings.in_series else Series())
 
 
 STEP_NAMES = {"analyze": "analyse", "bible": "bible", "hooks": "accroches", "breakdown": "découpage"}

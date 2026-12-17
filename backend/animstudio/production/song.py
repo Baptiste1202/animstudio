@@ -121,6 +121,59 @@ def adopt(c: AppContext, pid: str, name: str) -> str:
     return info["adopted"]
 
 
+IMPORTED_SECTION_GAP_S = 3.0     # a longer silence between two phrases of an imported song starts a new section
+
+
+def import_song(c: AppContext, pid: str, src: Path, title: str, singer: str) -> str:
+    """A song file the author brings (17 Dec 2026: Vianney's « D'or et d'étain » for a clip of the author and his
+    partner) becomes a version of the project's song, whole and on its own clock (the author's times in the
+    pseudo-script are the song's: « 0:25 début » leaves the intro out). Whisper hears its lines, sung by `singer`
+    (a cast slug: the one who mouths them on screen); its tempo is measured. Returns the version's file name."""
+    project = c.repo.get_project(pid, with_scenes=False)
+    names = {m.slug: c.library.get(m.slug).name for m in project.cast}
+    if singer not in names:
+        raise ValueError(f"« {singer} » n'est pas au casting : ajoute d'abord celui qui chante")
+    out = folder(c, pid)
+    out.mkdir(parents=True, exist_ok=True)
+    k = 1 + max((int(p.stem.split("_")[1]) for p in out.glob("proposition_*.json")), default=0)
+    raw = out / f"proposition_{k}_brut{src.suffix.lower() or '.mp3'}"
+    shutil.copy2(src, raw)
+    dst = out / f"proposition_{k}.flac"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-ar", "44100", "-ac", "2", str(dst)], check=True)
+    heard = clip_check.transcribe_words([dst])[0]
+    lines = listen.phrases(heard["words"])
+    bpm = listen.tempo(dst) or 100.0
+    bar = 240 / bpm
+    sections, prev_end = [], None
+    for ln in lines:
+        if not sections or ln["start"] - prev_end >= IMPORTED_SECTION_GAP_S:
+            sections.append(music.SongSection(kind="couplet", bars=1, lines=[]))
+        sections[-1].lines.append(music.SongLine(singer=singer, text=ln["text"]))
+        prev_end = ln["end"]
+    for s, group in zip(sections, _groups(lines)):
+        s.bars = max(1, round((group[-1]["end"] - group[0]["start"]) / bar))
+    total = audio_seconds(dst)
+    song_ = music.Song(title=title, tags="", bpm=round(bpm), sections=sections)
+    info = {"n": k, "seed": None, "model": "import", "tags": "", "bpm": round(bpm), "lyrics": "",
+            "imported": src.name, "made_at": datetime.now().isoformat(timespec="seconds"), "heard": heard["text"],
+            "heard_share": 1.0, "missing": [], "first_word_s": lines[0]["start"] if lines else None,
+            "cut_s": [0.0, round(total, 3)], "raw": raw.name, "seconds": round(total, 1), "song": song_.model_dump(),
+            "lines": [{"i": i, "singer": names[singer], "text": ln["text"], "start": ln["start"], "end": ln["end"],
+                       "score": 1.0} for i, ln in enumerate(lines)]}
+    (out / f"proposition_{k}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
+    return dst.name
+
+
+def _groups(lines: list[dict]) -> list[list[dict]]:
+    """The phrases of an imported song by section (see IMPORTED_SECTION_GAP_S)."""
+    out = []
+    for ln in lines:
+        if not out or ln["start"] - out[-1][-1]["end"] >= IMPORTED_SECTION_GAP_S:
+            out.append([])
+        out[-1].append(ln)
+    return out
+
+
 def new_project(c: AppContext, pid: str, name: str):
     """A song the author likes (a version, or a bench trial) becomes the song of a new project: this project's
     story (pseudo-script, cast, bible, settings), without its shots, with the song as its only version, chosen.
@@ -238,7 +291,19 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
     directions = listen.author_directions(project.script)                        # the author's shot list, timed
     if cuts is None and own.is_file():
         cuts = json.loads(own.read_text())["cuts"]
-    bpm = json.loads(info_file.read_text()).get("bpm")
+    # the tempo heard, not the one asked for (17 Dec 2026: HeartMuLa played 156 bpm asked for 129)
+    bpm = listen.tempo(audio) or json.loads(info_file.read_text()).get("bpm")
+    if (start := listen.clip_start(project.script)) is not None:
+        # the author starts the clip there (« 0:25 début »): on the nearest bar, or the bar before a line it would cut
+        if bpm:
+            bar = 240 / float(bpm)
+            phase = listen.bar_phase(audio, bar)
+            start = phase + round((start - phase) / bar) * bar
+            inside = [x for x in json.loads(info_file.read_text()).get("lines", [])
+                      if x["start"] + listen.INSIDE_S < start < x["end"]]
+            if inside:
+                start = phase + math.floor((inside[0]["start"] - phase) / bar + 0.05) * bar
+        moments = listen.since(moments, max(0.0, start))
     if (end := listen.clip_end(project.script)) is not None:
         # the author ends the clip there (« 1:25 fin »): on the nearest bar
         if bpm:
