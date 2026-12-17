@@ -402,6 +402,26 @@ TIMECODE = re.compile(r"^\s*(\d{1,2}):(\d{2})(?:\s*(?:-|–|à)\s*(\d{1,2}):(\d{
 SPAN_FROM_MINUTE = re.compile(r"^\s*(\d{1,2})()\s*(?:-|–|à)\s*(\d{1,2}):(\d{2})\s*[:\-–]?\s*(.*)$")
 
 
+END_WORDS = re.compile(r"^\s*fin\b", re.I)    # « 1:25 fin », « 1:25 Fin du clip »
+
+
+def clip_end(script: str) -> float | None:
+    """Where the author ends the clip in the pseudo-script (« 1:25 fin », 17 Dec 2026: the song goes on to 2:14,
+    the clip stops at 1:25), None when they do not."""
+    for raw in script.splitlines():
+        if (m := TIMECODE.match(raw)) and END_WORDS.match(m[5]):
+            return float(int(m[1]) * 60 + int(m[2] or 0))
+    return None
+
+
+def until(moments: list[dict], end: float) -> list[dict]:
+    """The timeline stopped at `end`: the moments after it dropped, the one it falls in shortened."""
+    out = [dict(m) for m in moments if m["start"] < end - 0.3]
+    if out:
+        out[-1]["end"] = round(end, 2)
+    return out
+
+
 def author_directions(script: str) -> list[dict]:
     """The author's shot list in the pseudo-script (Le Boulet, tirage 1, 17 Dec 2026): a line that starts with a
     time of the song opens a direction, the lines below are its text, until the next time (or the end it gives).
@@ -414,6 +434,7 @@ def author_directions(script: str) -> list[dict]:
                         "text": [m[5].strip()] if m[5].strip() else []})
         elif out and raw.strip():
             out[-1]["text"].append(raw.strip())
+    out = [d for d in out if not (d["text"] and END_WORDS.match(d["text"][0]))]     # « 1:25 fin »: see clip_end
     for i, d in enumerate(out):
         # without an end: until the next time; the last one, until the singing changes (see direct)
         after = out[i + 1]["start"] if i + 1 < len(out) else None

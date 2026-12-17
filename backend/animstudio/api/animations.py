@@ -359,14 +359,17 @@ PRE_ROLL_S = 0.5        # a sung shot is made from this much of the song before 
 def off_screen(moments: list[dict], cast: set[str], scene: Scene, until: float) -> list[tuple[float, float]]:
     """Seconds of the song, from the shot's start to `until`, where a member of the cast who is not in the shot
     sings: muted in the sound LTX animates on (Le Boulet, 17 Dec 2026: Marine mouthed Léna's lines). A line sung by
-    someone in the shot, or by a group outside the cast (the chorus), is kept."""
+    someone in the shot, or by a group outside the cast (the chorus), is kept; so is a line the scene gives to someone
+    in the shot (the author made Bardella sing Léna's « C'est courageux », 17 Dec 2026)."""
     on = set(scene.characters)
+    given = {d.line.strip() for d in scene.dialogues if d.character in on}
     out = []
     for m in moments:
         if not m.get("sung"):
             continue
-        singers = {x["singer"] for x in (m.get("lines") or [{"singer": m["singer"]}])}
-        if singers & on or not singers & cast:
+        lines = m.get("lines") or [{"singer": m["singer"], "text": m.get("text", "")}]
+        singers = {x["singer"] for x in lines}
+        if singers & on or not singers & cast or all(x.get("text", "").strip() in given for x in lines):
             continue
         a, b = max(scene.start_s, m["start"]), min(until, m["end"])
         if b > a:

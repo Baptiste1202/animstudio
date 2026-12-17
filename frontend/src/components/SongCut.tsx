@@ -129,7 +129,8 @@ export default function SongCut({ project, openScene, goTo }: {
       </div>
       <p className="muted" style={{ margin: 0 }}>Écoute chaque moment avec ▶. Le metteur en scène écrit le plan de chaque
         moment d'après ce qu'on y entend et l'image prévue : la tienne si ton pseudo-scénario donne des temps de la
-        chanson (« 0:19 Léna se lève… »), sinon celle du parolier.</p>
+        chanson (« 0:19 Léna se lève… »), sinon celle du parolier. Une ligne « 1:25 fin » arrête le clip à 1:25, sur la
+        mesure la plus proche. Les coupes tombent sur les mesures de la musique.</p>
 
       {/* the one thing to do next */}
       <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>

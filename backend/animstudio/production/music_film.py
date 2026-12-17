@@ -19,6 +19,8 @@ FPS = 24
 FRAME = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1"
 ENCODE = ["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 FILM = "episode.mp4"
+TO_END_S = 4.0          # a last shot ending this close to the song's end runs to it; else the music fades out
+FADE_S = 1.5
 
 
 def _ffmpeg(*args: str) -> None:
@@ -37,7 +39,7 @@ def slots(project: Project, song_s: float) -> list[tuple[int, int]]:
     for i, s in enumerate(project.scenes):
         a = round(s.start_s * FPS)
         b = round((s.start_s + s.duration_s) * FPS)
-        if i == len(project.scenes) - 1:
+        if i == len(project.scenes) - 1 and song_s - (s.start_s + s.duration_s) <= TO_END_S:
             b = max(b, round(song_s * FPS))
         out.append((a, max(1, b - a)))
     return out
@@ -82,7 +84,8 @@ def build(c: AppContext, project: Project) -> dict:
     _ffmpeg("-f", "concat", "-safe", "0", "-i", str(lst), "-c:v", "copy", str(picture))
     total = sum(n for _, n in slots(project, song_s)) / FPS
     out = work / FILM
-    _ffmpeg("-i", str(picture), "-i", str(song), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", "apad",
+    fade = f",afade=t=out:st={total - FADE_S:.3f}:d={FADE_S}" if total < song_s - 0.5 else ""   # « 1:25 fin »
+    _ffmpeg("-i", str(picture), "-i", str(song), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-af", f"apad{fade}",
             "-c:a", "aac", "-b:a", "192k", "-t", f"{total:.3f}", str(out))
     key = f"projects/{project.id}/film/{FILM}"
     c.storage.copy_in(out, key)

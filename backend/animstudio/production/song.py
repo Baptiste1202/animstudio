@@ -239,6 +239,13 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
     if cuts is None and own.is_file():
         cuts = json.loads(own.read_text())["cuts"]
     bpm = json.loads(info_file.read_text()).get("bpm")
+    if (end := listen.clip_end(project.script)) is not None:
+        # the author ends the clip there (« 1:25 fin »): on the nearest bar
+        if bpm:
+            bar = 240 / float(bpm)
+            phase = listen.bar_phase(audio, bar)
+            end = phase + round((end - phase) / bar) * bar
+        moments = listen.until(moments, end)
     if cuts is None and bpm:
         # cut on the bars, unless the author cut by hand (17 Dec 2026)
         bar = 240 / float(bpm)

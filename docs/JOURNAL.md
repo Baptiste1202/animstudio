@@ -1351,3 +1351,12 @@ Le découpage automatique coupe maintenant sur les mesures :
 - chaque horaire de la liste de plans de l'auteur devient une coupe, recalée sur la mesure la plus proche.
 
 Sur le tirage 1 du Boulet (129 bpm) : 29 plans de 2,8 à 8,4 s au lieu de 42 moments de 0,6 à 5 s.
+
+### Finir le clip avant la chanson, et faire chanter quelqu'un d'autre (17 déc., nuit)
+
+- La chanson du tirage 1 dure 2:14, l'auteur arrête le clip à 1:25. Une ligne « 1:25 fin » dans le pseudo-scénario
+  arrête le découpage sur la mesure la plus proche. Le montage s'arrête avec le dernier plan, et la musique part en
+  fondu sur 1,5 s.
+- L'auteur fait chanter à Bardella une ligne de la voix de Léna (« C'est courageux »). La règle d'hier soir coupait
+  dans le son envoyé à LTX les paroles d'un personnage absent du plan. Une réplique que la scène donne à quelqu'un
+  qui est à l'image est maintenant gardée : c'est l'auteur qui décide qui chante.

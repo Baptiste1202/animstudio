@@ -360,3 +360,24 @@ def test_the_bars_are_found_on_the_downbeats(tmp_path):
     with wave.open(str(f), "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes((x * 32000).astype(np.int16).tobytes())
     assert abs(listen.bar_phase(f, bar) - first) <= 0.02
+
+
+def test_the_author_ends_the_clip_with_fin():
+    from animstudio.pipeline import listen
+    script = "0:00-0:07 Marine sur scène\n1:21-1:25 Bardella en solo\n1:25 fin\n"
+    assert listen.clip_end(script) == 85.0 and listen.clip_end("0:00 Marine") is None
+    assert [d["text"] for d in listen.author_directions(script)] == ["Marine sur scène", "Bardella en solo"]
+    moments = [{"start": 0.0, "end": 80.0}, {"start": 80.0, "end": 88.0}, {"start": 88.0, "end": 134.0}]
+    assert listen.until(moments, 85.0) == [{"start": 0.0, "end": 80.0}, {"start": 80.0, "end": 85.0}]
+
+
+def test_a_line_the_scene_gives_to_someone_on_screen_is_not_muted():
+    from animstudio.api.animations import off_screen
+    from animstudio.core.schemas import DialogueLine, Scene
+    moments = [{"start": 66.4, "end": 70.1, "sung": True, "singer": "lena",
+                "lines": [{"singer": "lena", "text": "C'est courageux."}]}]
+    shot = Scene(project_id="p", order=13, start_s=66.4, duration_s=3.7, characters=["jordan-bardella", "marine-lepen"])
+    cast = {"lena", "jordan-bardella", "marine-lepen"}
+    assert off_screen(moments, cast, shot, 70.1) == [(66.4, 70.1)]
+    sung = shot.model_copy(update={"dialogues": [DialogueLine(character="jordan-bardella", line="C'est courageux.")]})
+    assert off_screen(moments, cast, sung, 70.1) == []

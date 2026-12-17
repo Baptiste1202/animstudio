@@ -37,6 +37,10 @@ def test_the_shots_are_laid_on_the_song_and_a_missing_one_holds_the_previous_pic
     audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=duration",
                             "-of", "csv=p=0", str(film)], capture_output=True, text=True).stdout.strip()
     assert abs(float(audio) - 5.5) < 0.05
+    # the clip ended before the song (« 1:25 fin »): the last shot keeps its length, the music fades out
+    short = project.model_copy(update={"scenes": scenes[:2]})
+    assert music_film.slots(short, 5.5) == [(0, 48), (48, 84)]      # 2 s left: the last shot runs to the end
+    assert music_film.slots(short, 9.0) == [(0, 48), (48, 36)]      # 5.5 s left: the clip stops with its shot
     other = project.model_copy(update={"mode": "dessin_anime"})
     try:
         music_film.build(context, other)
