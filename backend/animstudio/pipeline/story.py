@@ -231,6 +231,10 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
             parts.append(f"Apparence : {c.description}.")
         if c.outfit:
             parts.append(f"Tenue : {c.outfit}.")
+        if c.wardrobe:
+            parts.append("Garde-robe (pour l'habiller ainsi dans un plan, donne le nom exact dans `outfits`) : "
+                         + " ; ".join(f"« {o.name} »" + (f" ({o.description.strip().rstrip('.')})" if o.description.strip()
+                                                         else "") for o in c.wardrobe) + ".")
         if c.colors:
             parts.append(f"Couleurs : {', '.join(c.colors)}.")
         if c.personality:
@@ -995,8 +999,9 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
 - Le premier plan accroche dès la première image.{LOOP_CLIP if ctx.project.settings.loop else ""}
 - Quand l'auteur habille ses personnages (une époque, un déguisement, une tenue de scène), `outfits` donne la
   tenue de chaque personnage à l'image, en anglais et précise (vêtements, matières, couleurs, coiffure,
-  accessoires) : celle que l'auteur décrit, sinon une tenue juste pour l'époque, qui se reconnaît au premier coup
-  d'œil ; tous les plans de la même époque reprennent le même texte mot pour mot.
+  accessoires) : le nom exact d'une tenue de sa garde-robe quand l'une correspond, sinon celle que l'auteur décrit,
+  sinon une tenue juste pour l'époque, qui se reconnaît au premier coup d'œil ; tous les plans de la même époque
+  reprennent le même texte mot pour mot.
 - Les règles d'image, de raccord et de mise en scène ci-dessus valent toujours (pas de dos, pas de figurants en gros
   plan, pas de mouvement rapide, des gestes explicites et détaillés). Donne aussi la légende TikTok et les hashtags."""
 

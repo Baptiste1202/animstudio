@@ -1394,3 +1394,24 @@ chaque époque. L'app ne savait faire que ses propres chansons. Ce qui a été a
   pétrin (Léna, satire, 1789). La boucle n'est plus demandée au découpage d'un clip qui ne boucle pas.
 - **Un style « Réaliste — toutes époques »** (vrais visages, costumes de l'époque du plan) et un rythme « Romantique
   (ballade) » pour le mode musique.
+
+### Une garde-robe par personnage, des lieux dessinés (17 déc., nuit)
+
+Pour le clip des six époques, deux trous dans l'app.
+
+- **Les tenues** : une fiche n'avait qu'une tenue, et un plan ne pouvait habiller quelqu'un autrement que par du
+  texte. Le modèle d'image ne prend que quelques images de référence, et le costume dérivait d'un plan à l'autre. Une
+  fiche a maintenant une **garde-robe** : chaque tenue a un nom, une description et une image du personnage qui la
+  porte, dessinée par FLUX à partir de ses photos. Un plan qui nomme la tenue envoie cette image en premier : elle
+  porte à la fois le visage et le costume. Le découpage voit la garde-robe et donne le nom exact de la tenue.
+- **Les lieux** : un lieu de la bibliothèque n'avait d'image que si on en envoyait une. Personne n'a de photo d'un
+  village gaulois ou d'une tranchée de 1915. Le bouton « Dessiner ce lieu » dessine le lieu vide d'après sa
+  description, dans le style choisi. Tous les plans d'une époque partagent ainsi le même décor, et la scène de concert
+  de 0:50 est la même qu'à 1:51.
+- **Un raté à retenir** : mes mises à jour du serveur ont coupé les images 6 à 18 de l'épisode 11. Mon contrôle
+  « l'app est libre » ne regardait que la file GPU. Or une série d'images y envoie ses travaux un par un, donc la
+  file paraît vide entre deux images. Le contrôle regarde maintenant aussi l'état des scènes de tous les projets,
+  deux fois à 30 s d'écart.
+- **Un clip qui ne commence pas à 0:00** : le clip de Vianney démarre à 0:23,8, après l'intro de la chanson. Or chaque
+  modification d'un plan recalculait les débuts à partir de 0:00, et toucher une durée aurait décalé tous les plans de
+  24 s sur la chanson. Le premier plan garde maintenant son début, et les suivants s'enchaînent à partir de lui.

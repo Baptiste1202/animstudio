@@ -47,3 +47,13 @@ def test_brief_mentions_places_and_foreign_voice(root):
     text = brief(ctx, with_places=True)
     assert "Parle anglais américain" in text and "[rue] Rue : narrow street (notes : peut changer)" in text
     assert "Parle" not in text.split("[lena]")[1].split("\n")[0]       # French voice: nothing added
+
+
+def test_a_place_is_drawn_from_its_description(client, context):
+    client.post("/api/places", json={"name": "Tranchée"})
+    url = "/api/places/tranchee/draw"
+    assert client.post(url, json={"style_id": "realiste_film"}).status_code == 400            # no description yet
+    client.put("/api/places/tranchee", json={"description": "a muddy WWI trench"})
+    r = client.post(url, json={"style_id": "realiste_film"})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["images"]) == 1 and context.costs.entries()[-1].step == "image:place"

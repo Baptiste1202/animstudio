@@ -52,9 +52,17 @@ export interface Character {
   source_urls: string[];
   style_images: Record<string, string[]>;   // final images of the other styles, kept aside
   style: string;                            // the style the library is shown in (active)
+  wardrobe?: Outfit[];                      // costumes the shots may give them
+  wardrobe_urls?: Record<string, string[]>[];
   source: "import" | "generated";
   tags: string[];
   version: number;
+}
+
+export interface Outfit {
+  name: string;                             // as the shots name it (« poilu »)
+  description: string;                      // in English, for the prompts
+  images: Record<string, string[]>;         // style id -> the character wearing it
 }
 
 export interface ProjectSettings {

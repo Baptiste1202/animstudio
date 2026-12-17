@@ -84,13 +84,16 @@ def _prompt_and_refs(c: AppContext, project: Project, scene: Scene, provider_id:
 
 
 def _assets(c: AppContext, project: Project) -> SceneAssets:
-    chars = {}
+    chars, costumes = {}, {}
     for m in project.cast:
         char = c.library.load_snapshot(m.snapshot_dir) if m.snapshot_dir else c.library.get(m.slug)
         # The images of the project's style: kept aside when the library was in another style
         names = char.style_images.get(project.style) or char.reference_images
         keys = [f"{m.snapshot_dir}/images/{n}" if m.snapshot_dir else c.library.image_key(m.slug, n) for n in names]
         chars[m.slug] = (char, keys)
+        base = f"{m.snapshot_dir}/images/" if m.snapshot_dir else c.library.image_key(m.slug, "_")[:-1]
+        costumes[m.slug] = {o.name.strip().lower(): [base + n for n in o.images.get(project.style, [])]
+                            for o in char.wardrobe if o.images.get(project.style)}
     places, plates = {}, {}
     for loc in project.bible.locations:
         if loc.place:
@@ -126,7 +129,7 @@ def _assets(c: AppContext, project: Project) -> SceneAssets:
         chars[slug] = (char, own[:1] + extra + own[1:])
         frames.update(extra)
     return SceneAssets(characters=chars, place_images=places, board=board, style=style, digests=digests, frames=frames,
-                       plates=plates)
+                       plates=plates, costumes=costumes)
 
 
 async def fix_faces(c: AppContext, provider_id: str, assets: SceneAssets, slugs: list[str], key: str) -> list[str]:

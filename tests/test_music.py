@@ -457,3 +457,13 @@ def test_a_song_file_becomes_the_projects_song(client, context, monkeypatch, tmp
     assert [x["text"] for x in info["lines"]] == ["C'est pas rien nous deux,", "Malgré tout"]
     assert info["lines"][0]["singer"] == "Bap" and info["song"]["sections"][1]["lines"][0]["singer"] == "bap"
     assert client.get(f"/api/projects/{pid}").json()["music_chosen"] == "proposition_1.flac"
+
+
+def test_a_clip_that_starts_after_the_intro_keeps_its_start_when_a_duration_changes():
+    from animstudio.core.repository import with_timecodes
+    from animstudio.core.schemas import Scene
+    shots = [Scene(project_id="p", order=i, duration_s=d, start_s=s) for i, (d, s) in enumerate([(5.8, 23.78), (5.8, 29.57)])]
+    shots[0].duration_s = 6.0
+    assert [x.start_s for x in with_timecodes(shots)] == [23.78, 29.78]
+    story = [Scene(project_id="p", order=i, duration_s=3.0) for i in range(2)]
+    assert [x.start_s for x in with_timecodes(story)] == [0.0, 3.0]

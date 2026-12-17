@@ -35,6 +35,12 @@ VIEWS = {
         "Head-and-shoulders portrait of this person, facing the camera, neutral expression, dark warm background, "
         "dramatic rim light",
     ),
+    "costume": SheetView(
+        "Tenue (en pied)",
+        "Full-body image of this person standing, three-quarter view toward the camera, relaxed natural pose, arms "
+        "loose, plain light grey background, soft even light, the whole outfit visible from head to toe, the face "
+        "clearly visible and lit",
+    ),
     "expressions": SheetView(
         "Planche d'expressions (8 visages)",
         "Expression sheet of this person: eight head-and-shoulders drawings in two rows (neutral, skeptical, angry "

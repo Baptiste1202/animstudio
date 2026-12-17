@@ -273,6 +273,9 @@ export const api = {
   deleteCharacterImage: (slug: string, name: string) =>
     request<Character>("DELETE", `/api/characters/${slug}/images/${name}`),
 
+  drawOutfit: (slug: string, index: number, style_id: string) =>
+    request<Character>("POST", `/api/characters/${slug}/wardrobe/${index}/draw`, { style_id }),
+  drawPlace: (slug: string, style_id: string) => request<Place>("POST", `/api/places/${slug}/draw`, { style_id }),
   places: () => request<Place[]>("GET", "/api/places"),
   createPlace: (body: { name: string; description?: string; notes?: string }) =>
     request<Place>("POST", "/api/places", body),

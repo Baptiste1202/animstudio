@@ -20,7 +20,7 @@ from animstudio.core.budget import BudgetCheck, ConfirmationRequired
 from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.schemas import Voice, VoiceSample, voice_sample
 from animstudio.pipeline import clip_check
-from animstudio.pipeline.character_sheet import VIEWS, build_prompt, pick_references
+from animstudio.pipeline.character_sheet import MAX_SUBJECT_REFS, VIEWS, build_prompt, pick_references
 from animstudio.production.voices import production_running, run_worker
 from animstudio.providers import specs
 from animstudio.providers.local_comfy import free_comfyui, unload_ollama
@@ -36,6 +36,8 @@ def _out(c: AppContext, char) -> dict:
     data = char.model_dump(mode="json")
     data["image_urls"] = [f"/media/{c.library.image_key(char.slug, n)}" for n in char.reference_images]
     data["source_urls"] = [f"/media/{c.library.image_key(char.slug, n)}" for n in char.source_images]
+    data["wardrobe_urls"] = [{s: [f"/media/{c.library.image_key(char.slug, n)}" for n in ns] for s, ns in o.images.items()}
+                             for o in char.wardrobe]
     data["style"] = c.library.active_style()
     return data
 
@@ -222,6 +224,45 @@ async def stylize(slug: str, body: Stylize, c: AppContext = Depends(ctx)):
     return {"character": _out(c, char), "cost_usd": res.cost_usd, "mock": c.cfg.mock, "prompt": prompt,
             "references": {"subject": len(subject), "style": len(style_refs)}, "model": pcfg.label,
             "quality": body.quality}
+
+
+OUTFIT_MODEL = "flux3_klein_local"     # local, free; the scenes' model, the most faithful to the faces
+OUTFIT_SIZE = (1024, 1536)
+
+
+class OutfitDraw(BaseModel):
+    style_id: str
+
+
+@router.post("/{slug}/wardrobe/{index}/draw")
+async def draw_outfit(slug: str, index: int, body: OutfitDraw, c: AppContext = Depends(ctx)):
+    """The character wearing one of their costumes (full length), drawn from their own images in the style: it
+    goes first among their references in the shots that give them this costume."""
+    char = c.library.get(slug)
+    if not 0 <= index < len(char.wardrobe):
+        raise CatalogError("tenue inconnue")
+    item = char.wardrobe[index]
+    if not item.description.strip():
+        raise CatalogError("décris d'abord la tenue")
+    style = next((s for s in load_styles(c.root) if s.id == body.style_id), None)
+    if style is None:
+        raise CatalogError(f"style inconnu : {body.style_id}")
+    names = char.style_images.get(style.id) or (char.reference_images if c.library.active_style() == style.id else [])
+    if not names:
+        raise CatalogError(f"{char.name} n'a pas encore d'image dans le style « {style.name} » : ajoute ses photos "
+                           "ou dessine sa fiche d'abord")
+    subject = [c.library.image_key(slug, n) for n in names[:MAX_SUBJECT_REFS]]
+    prompt = build_prompt(char.model_copy(update={"outfit": item.description.strip()}), style, "costume",
+                          len(subject), 0)
+    provider = c.providers.get("image", OUTFIT_MODEL)
+    async with gpu_queue.gpu_job_async(f"{char.name} · tenue « {item.name} » · {style.name}"):
+        res = await provider.generate(prompt, f"tmp/stylize/{uuid4().hex}.png", references=subject, size=OUTFIT_SIZE,
+                                      negative_prompt=style.negative, style=style.id)
+    ProviderRegistry.record(c.costs, res, "image:outfit", note=f"{char.name} · {item.name} · {style.id}")
+    char = c.library.add_outfit_image(slug, item.name, f"tenue{PurePosixPath(res.key).suffix}",
+                                      c.storage.read_bytes(res.key), style.id)
+    c.storage.delete(res.key)
+    return _out(c, char)
 
 
 # --- voice samples: what the episode voices are cloned from (Qwen3-TTS) --------------------------------------

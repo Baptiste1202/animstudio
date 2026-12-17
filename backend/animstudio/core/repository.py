@@ -142,8 +142,11 @@ class Repository:
 
 
 def with_timecodes(scenes: list[Scene]) -> list[Scene]:
-    t = 0.0
-    for sc in sorted(scenes, key=lambda x: x.order):
+    """Each scene starts where the one before ends; the first keeps its start (a music clip that starts at 0:23.8,
+    after the song's intro, 17 Dec 2026: a duration edited sent every shot 24 s early on the song)."""
+    ordered = sorted(scenes, key=lambda x: x.order)
+    t = ordered[0].start_s if ordered and ordered[0].start_s > 0 else 0.0
+    for sc in ordered:
         sc.start_s = round(t, 3)
         t += sc.duration_s
     return scenes

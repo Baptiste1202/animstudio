@@ -177,7 +177,7 @@ def test_source_vs_final_images(client):
 @needs_ffmpeg
 def test_stylize_in_mock_mode(client, context):
     views = client.get("/api/characters/sheet-views").json()
-    assert {v["id"] for v in views["views"]} == {"turnaround", "portrait", "expressions"}
+    assert {v["id"] for v in views["views"]} == {"turnaround", "portrait", "expressions", "costume"}
     assert views["default_model"] == "qwen_edit_selfhosted" and views["estimate_usd"] == 0 and views["mock"] is True
     client.post("/api/characters", json={"name": "Emmanuel Macron", "outfit": "costume sombre"})
     assert client.post("/api/characters/emmanuel-macron/stylize",
@@ -252,3 +252,23 @@ def test_a_project_is_made_in_the_story_or_the_music_mode_and_can_switch(client)
     p = client.patch(f"/api/projects/{p['id']}", json={"mode": "dessin_anime"}).json()
     assert p["mode"] == "dessin_anime" and p["settings"]["rhythm"] == "nerveux"
     assert client.patch(f"/api/projects/{p['id']}", json={"mode": "inconnu"}).status_code == 400
+
+
+def test_a_character_wears_a_costume_of_their_wardrobe(client, context):
+    """17 Dec 2026, a clip through six eras: the character drawn in each costume from their own photos."""
+    client.post("/api/characters", json={"name": "Bap"})
+    client.post("/api/characters/bap/images?role=final&style=realiste_film",
+                files=[("files", ("b.jpg", b"B", "image/jpeg"))])
+    client.put("/api/characters/bap", json={"wardrobe": [{"name": "poilu", "description": ""}]})
+    url = "/api/characters/bap/wardrobe/0/draw"
+    assert client.post(url, json={"style_id": "realiste_film"}).status_code == 400          # not described yet
+    client.put("/api/characters/bap", json={"wardrobe": [{"name": "poilu", "description": "horizon-blue greatcoat"}]})
+    assert client.post("/api/characters/bap/wardrobe/0/draw", json={"style_id": "peinture_arcane"}).status_code == 400
+    r = client.post(url, json={"style_id": "realiste_film"})
+    assert r.status_code == 200, r.text
+    ch = r.json()
+    assert ch["wardrobe"][0]["images"] == {"realiste_film": ["out_01.png"]} and ch["wardrobe"][0]["description"]
+    assert client.get(ch["wardrobe_urls"][0]["realiste_film"][0]).status_code == 200
+    assert context.costs.entries()[-1].step == "image:outfit"
+    ch = client.delete("/api/characters/bap/images/out_01.png").json()
+    assert ch["wardrobe"][0]["images"] == {"realiste_film": []}

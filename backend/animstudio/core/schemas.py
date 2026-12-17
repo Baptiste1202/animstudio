@@ -100,6 +100,14 @@ def voice_sample(voice: Voice, emotion: str | None) -> VoiceSample | None:
     return tagged or next((s for s in voice.samples if not s.emotions), None) or next(iter(voice.samples), None)
 
 
+class Outfit(BaseModel):
+    """A costume of a character (17 Dec 2026: a clip through six eras): what the prompts say of it, and images of the
+    character wearing it, drawn from their own images, by style. A shot names it in its `outfits`."""
+    name: str                      # short, as the shots name it (« poilu »)
+    description: str = ""          # in English: garments, materials, colors, headwear, hair, accessories
+    images: dict[str, list[str]] = Field(default_factory=dict)   # style id -> image file names (character's images/)
+
+
 class Character(BaseModel):
     id: str = Field(default_factory=lambda: new_id("chr"))
     slug: str
@@ -115,6 +123,7 @@ class Character(BaseModel):
     # LTX-2.5 video LoRA ("file.safetensors:strength", in ComfyUI's models/loras), used on the shots where this
     # character is alone on screen; empty: none
     video_lora: str = ""
+    wardrobe: list[Outfit] = Field(default_factory=list)       # costumes the shots may give them
     # Final images, already in the series style: sent with every scene (UI: "images finales").
     reference_images: list[str] = Field(default_factory=list)
     # Source images (photos, drawings in another style): only used to generate final images in

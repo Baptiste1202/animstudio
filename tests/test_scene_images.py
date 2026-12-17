@@ -395,3 +395,24 @@ def test_an_image_is_retouched_with_the_authors_words(live, context):
     assert s["image_status"] == "ready" and not s["image_error"] and s["image_path"].endswith("image_v2.png")
     assert s["versions"][-1]["note"] == "retouchée : remplace l'homme par Léna, courbée comme lui"
     assert context.llm.calls[-1]["purpose"] == "retouch_image"
+
+
+def test_a_shot_in_a_costume_of_the_wardrobe_sends_its_image_first(root):
+    from animstudio.core.schemas import Outfit
+    p, sc = _project_scene()
+    assets = _assets(root)
+    lena = assets.characters["lena"][0].model_copy(update={"wardrobe": [
+        Outfit(name="Gauloise", description="green wool dress, checked cloak", images={"x": ["out_01.png"]})]})
+    assets.characters["lena"] = (lena, ["l1", "l2", "l3"])
+    assets.costumes = {"lena": {"gauloise": ["c1"]}}
+    plain = pick_references(p, sc, assets, 14)
+    assert "c1" not in plain.keys and "costume" not in plain.roles
+    dressed = sc.model_copy(update={"outfits": {"lena": "gauloise"}})
+    refs = pick_references(p, dressed, assets, 14)
+    assert refs.keys[0] == "c1" and refs.roles[0] == "costume" and refs.keys[1:3] == ["l1", "l2"]
+    prompt = build_prompt(p, dressed, assets, refs)
+    assert "Image 1 shows Léna wearing this shot's costume" in prompt and "green wool dress, checked cloak" in prompt
+    # a costume written out (not one of the wardrobe) stays text
+    text = sc.model_copy(update={"outfits": {"lena": "a red dress"}})
+    assert "c1" not in pick_references(p, text, assets, 14).keys
+    assert "Léna wears: a red dress" in build_prompt(p, text, assets, pick_references(p, text, assets, 14))

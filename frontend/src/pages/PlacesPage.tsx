@@ -74,7 +74,11 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
 
   const save = useMutation({ mutationFn: () => api.updatePlace(p.slug, f), onSuccess: () => { setEditing(false); onChanged(); } });
   const del = useMutation({ mutationFn: () => api.deletePlace(p.slug), onSuccess: onChanged });
-  const error = upload.error ?? removeImg.error ?? save.error ?? del.error;
+  // an image of the empty place drawn from its description (a set nobody photographed)
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const [drawStyle, setDrawStyle] = useState("realiste_film");
+  const draw = useMutation({ mutationFn: () => api.drawPlace(p.slug, drawStyle), onSuccess: onChanged });
+  const error = upload.error ?? removeImg.error ?? save.error ?? del.error ?? draw.error;
 
   return (
     <div className="card stack">
@@ -89,6 +93,14 @@ function PlaceCard({ place: p, onChanged }: { place: Place; onChanged: () => voi
           Supprimer</button>
       </div>
       {adding && <ImageDropZone onFiles={(files) => upload.mutate(files)} disabled={upload.isPending} />}
+      <div className="row" style={{ alignItems: "center", gap: 8 }}>
+        <button disabled={!p.description.trim() || draw.isPending} onClick={() => draw.mutate()}
+                title={p.description.trim() ? "Une image du lieu vide, d'après sa description (une minute environ)" : "décris d'abord le lieu (Modifier)"}>
+          {draw.isPending ? "Dessin…" : "Dessiner ce lieu d'après sa description"}</button>
+        <select value={drawStyle} onChange={(e) => setDrawStyle(e.target.value)}>
+          {(styles.data ?? []).map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+        </select>
+      </div>
       {p.images.length > 0 ? (
         <div className="strip">
           {p.images.map((name, i) => (

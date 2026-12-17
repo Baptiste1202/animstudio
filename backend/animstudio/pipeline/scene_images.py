@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 
 from animstudio.core.catalog import Style
-from animstudio.core.schemas import Character, Location, Project, Scene
+from animstudio.core.schemas import Character, Location, Outfit, Project, Scene
 
 SCENE_QUALITIES = {
     "hd": ("HD vertical (1080×1920)", (1080, 1920)),
@@ -47,6 +47,23 @@ class SceneAssets:
     frames: set[str] = field(default_factory=set)
     # place slug -> camera axis id -> (its plate in this style: image key, what the axis shows)
     plates: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
+    # slug -> costume name (lower case) -> image keys of the character wearing it, in this style
+    costumes: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+
+
+def worn(char: Character, scene: Scene, slug: str) -> Outfit | None:
+    """The costume of the character's wardrobe the shot gives them (by its name or its description), else None."""
+    text = scene.outfits.get(slug, "").strip().rstrip(".").lower()
+    if not text:
+        return None
+    return next((o for o in char.wardrobe
+                 if text in (o.name.strip().lower(), o.description.strip().rstrip(".").lower())), None)
+
+
+def costume_keys(assets: SceneAssets, scene: Scene, slug: str) -> list[str]:
+    char = assets.characters[slug][0] if slug in assets.characters else None
+    item = worn(char, scene, slug) if char else None
+    return assets.costumes.get(slug, {}).get(item.name.strip().lower(), [])[:1] if item else []
 
 
 def scene_plate(project: Project, scene: Scene, assets: SceneAssets) -> tuple[str, str, str] | None:
@@ -70,7 +87,11 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     examples only when no character is drawn (characters' frames carry the style, and examples of
     another subject pull the rendering away). Trimmed to the model's limit (style first, then extra
     character views; the place keeps one slot even in a crowded scene)."""
-    chars = [(slug, assets.characters[slug]) for slug in scene.characters if slug in assets.characters]
+    # a character in one of their costumes: the image of them wearing it first (it carries the face and the costume)
+    dressed = {slug: costume_keys(assets, scene, slug) for slug in scene.characters}
+    chars = [(slug, (assets.characters[slug][0], [*dressed[slug], *assets.characters[slug][1]]))
+             for slug in scene.characters if slug in assets.characters]
+    in_costume = {k for ks in dressed.values() for k in ks}
     chars.sort(key=lambda sc: not any(k in assets.frames for k in sc[1][1]))
     loc = scene_location(project, scene)
     found = scene_plate(project, scene, assets) if with_place else None
@@ -122,7 +143,8 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     for slug, (char, keys) in chars:
         for k in keys[:per[slug]]:
             if len(refs.keys) < max_refs:
-                refs.keys.append(k), refs.labels.append(char.name), refs.roles.append("character")
+                refs.keys.append(k), refs.labels.append(char.name)
+                refs.roles.append("costume" if k in in_costume else "character")
     for k in place[:n_place]:
         refs.keys.append(k), refs.labels.append(loc.name if loc else "lieu"), refs.roles.append("place")
     for k in board[:n_style]:
@@ -235,10 +257,16 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
             if char and char.description.strip():
                 parts.append(f"{char.name} looks like this (as in the references, face first): "
                              f"{char.description.strip().rstrip('.')}.")
-            worn = scene.outfits.get(slug, "").strip().rstrip(".")
-            if char and worn:               # the shot's costume wins over the reference's
+            item = worn(char, scene, slug) if char else None
+            dress = (item.description if item and item.description.strip() else
+                     scene.outfits.get(slug, "")).strip().rstrip(".")
+            if char and any(r == "costume" and lab == char.name for r, lab in zip(refs.roles, refs.labels)):
+                parts.append(f"{_show(refs, 'costume', char.name).capitalize()} {char.name} wearing this shot's "
+                             f"costume: dress {char.name} exactly like that (garments, materials, colors, headwear, "
+                             f"accessories), the same person. {char.name} wears: {dress}.")
+            elif char and dress:            # the shot's costume wins over the reference's
                 parts.append(f"In this shot {char.name} does not wear the outfit of their reference images: "
-                             f"take only their face, hair and body from them. {char.name} wears: {worn}.")
+                             f"take only their face, hair and body from them. {char.name} wears: {dress}.")
             elif char and char.outfit:
                 parts.append(f"{char.name} wears: {char.outfit.strip().rstrip('.')}.")
     if "place" in refs.roles:

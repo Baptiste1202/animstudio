@@ -77,6 +77,36 @@ def delete_image(slug: str, name: str, c: AppContext = Depends(ctx)):
     return _out(c, c.places.remove_image(slug, name))
 
 
+PLACE_SIZE = (1152, 2048)      # vertical, like the shots
+
+
+class PlaceDraw(BaseModel):
+    style_id: str
+
+
+@router.post("/{slug}/draw")
+async def draw_place(slug: str, body: PlaceDraw, c: AppContext = Depends(ctx)):
+    """An image of the place drawn from its description, empty, in a style (17 Dec 2026: the sets of a clip through
+    six eras, none photographed): a guide the shots of that place share."""
+    place = c.places.get(slug)
+    if not place.description.strip():
+        raise CatalogError("décris d'abord le lieu (en anglais)")
+    style = next((s for s in load_styles(c.root) if s.id == body.style_id), None)
+    if style is None:
+        raise CatalogError(f"style inconnu : {body.style_id}")
+    prompt = (f"Vertical 9:16 establishing image of an empty set: {place.description.strip().rstrip('.')}. Nobody in "
+              "it: no people, no characters, no animals. A wide view that shows the whole place, its materials, light "
+              "and atmosphere. No text, no watermark. " + style.image_suffix.strip().rstrip(".") + ".")
+    provider = c.providers.get("image", FINAL_MODEL)
+    async with gpu_queue.gpu_job_async(f"Lieu {place.name} · {style.name}"):
+        res = await provider.generate(prompt, f"tmp/plates/{uuid4().hex}.png", references=[], size=PLACE_SIZE,
+                                      negative_prompt=style.negative, style=style.id)
+    ProviderRegistry.record(c.costs, res, "image:place", note=f"{place.name} · {style.id}")
+    data = c.storage.read_bytes(res.key)
+    c.storage.delete(res.key)
+    return _out(c, c.places.add_images(slug, [(f"lieu{PurePosixPath(res.key).suffix}", data)]))
+
+
 PLATE_STYLE_REFS = 4             # style board images sent with the plate to redraw: the look, never their content
 
 

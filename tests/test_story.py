@@ -556,3 +556,11 @@ def test_the_music_breakdown_asks_for_the_loop_only_when_the_project_loops(root)
     looping = story.music_breakdown_task(_ctx(root, loop=True), moments, "x")
     once = story.music_breakdown_task(_ctx(root, loop=False), moments, "x")
     assert "tourne en boucle" in looping and "tourne en boucle" not in once and "outfits" in once
+
+
+def test_the_breakdown_sees_the_wardrobe(root):
+    from animstudio.core.schemas import Outfit
+    c = _ctx(root)
+    m, ch = c.cast[0]
+    c.cast[0] = (m, ch.model_copy(update={"wardrobe": [Outfit(name="poilu", description="horizon-blue greatcoat")]}))
+    assert "Garde-robe" in story.brief(c) and "« poilu » (horizon-blue greatcoat)" in story.brief(c)

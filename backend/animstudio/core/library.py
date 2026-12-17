@@ -150,6 +150,25 @@ class CharacterLibrary:
             return self.update(slug, {"style_images": kept})
         return self.update(slug, {field: [*getattr(char, field), *names]})
 
+    def add_outfit_image(self, slug: str, outfit: str, filename: str, data: bytes, style: str) -> Character:
+        """An image of the character wearing one of their costumes, in a style (out_XX), in one new version."""
+        char = self.get(slug)
+        if not any(o.name == outfit for o in char.wardrobe):
+            raise CharacterNotFound(f"tenue introuvable pour {slug} : {outfit}")
+        ext = Path(filename).suffix.lower()
+        if ext not in IMAGE_EXTS:
+            raise StorageError(f"format d'image non accepté : {ext or '(aucun)'}")
+        images = self._dir(slug) / "images"
+        images.mkdir(parents=True, exist_ok=True)
+        n = 1
+        while any((images / f"out_{n:02d}{e}").exists() for e in IMAGE_EXTS):
+            n += 1
+        name = f"out_{n:02d}{ext}"
+        (images / name).write_bytes(data)
+        wardrobe = [o.model_copy(update={"images": {**o.images, style: [*o.images.get(style, []), name]}})
+                    if o.name == outfit else o for o in char.wardrobe]
+        return self.update(slug, {"wardrobe": [o.model_dump() for o in wardrobe]})
+
     def remove_image(self, slug: str, name: str) -> Character:
         char = self.get(slug)
         for _, field in ROLES.values():
@@ -163,6 +182,12 @@ class CharacterLibrary:
                                                               style: [n for n in names if n != name]}})
                 self.storage.delete(self.image_key(slug, name))
                 return updated
+        if any(name in names for o in char.wardrobe for names in o.images.values()):
+            wardrobe = [o.model_copy(update={"images": {s: [n for n in ns if n != name] for s, ns in o.images.items()}})
+                        for o in char.wardrobe]
+            updated = self.update(slug, {"wardrobe": [o.model_dump() for o in wardrobe]})
+            self.storage.delete(self.image_key(slug, name))
+            return updated
         raise CharacterNotFound(f"image introuvable pour {slug} : {name}")
 
     def make_first(self, slug: str, name: str) -> Character:

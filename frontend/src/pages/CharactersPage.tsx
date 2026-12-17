@@ -4,7 +4,7 @@ import VoiceSamples from "../components/VoiceSamples";
 import { api } from "../api";
 import ImageDropZone from "../components/ImageDropZone";
 import { preview } from "../media";
-import { VOICE_LANGUAGES, type Character, type ImageRole } from "../types";
+import { VOICE_LANGUAGES, type Character, type ImageRole, type Outfit } from "../types";
 
 const EMPTY = { name: "", description: "", outfit: "", personality: "", voice_notes: "", voice_language: "fr-FR" };
 type Form = typeof EMPTY;
@@ -254,7 +254,72 @@ function CharacterSheet({ character: c, view, onChanged, onFold }: {
             {c.voice.notes ? ` · ${c.voice.notes}` : ""}</p>
         </div>
       )}
+      <div className="panel"><Wardrobe character={c} style={view || c.style} onChanged={onChanged} /></div>
       <div className="panel"><VoiceSamples character={c} /></div>
+      {error && <p className="error">{error.message}</p>}
+    </div>
+  );
+}
+
+// The character's costumes (17 Dec 2026: a clip through six eras): a shot that names one sends the image of the
+// character wearing it first among their references.
+function Wardrobe({ character: c, style, onChanged }: { character: Character; style: string; onChanged: () => void }) {
+  const styles = useQuery({ queryKey: ["styles"], queryFn: api.styles });
+  const items = c.wardrobe ?? [];
+  const [draft, setDraft] = useState<Outfit[]>(items);
+  useEffect(() => setDraft(c.wardrobe ?? []), [JSON.stringify(c.wardrobe)]);
+  const save = useMutation({ mutationFn: (w: Outfit[]) => api.updateCharacter(c.slug, { wardrobe: w }), onSuccess: onChanged });
+  const draw = useMutation({ mutationFn: (i: number) => api.drawOutfit(c.slug, i, style), onSuccess: onChanged });
+  const removeImg = useMutation({ mutationFn: (name: string) => api.deleteCharacterImage(c.slug, name), onSuccess: onChanged });
+  const changed = JSON.stringify(draft) !== JSON.stringify(items);
+  const styleName = styles.data?.find((s) => s.id === style)?.name ?? style;
+  const set = (i: number, k: "name" | "description", v: string) =>
+    setDraft(draft.map((o, j) => (j === i ? { ...o, [k]: v } : o)));
+  const error = save.error ?? draw.error ?? removeImg.error;
+  return (
+    <div className="stack">
+      <div className="row" style={{ alignItems: "center" }}>
+        <b>Garde-robe</b>
+        <span className="muted">les tenues que les plans peuvent lui donner (une époque, un déguisement) ; un plan qui
+          en nomme une montre {c.name} avec son image</span>
+      </div>
+      {draft.map((o, i) => {
+        const names = o.images[style] ?? [];
+        const urls = c.wardrobe_urls?.[i]?.[style] ?? [];
+        return (
+          <div key={i} className="stack" style={{ borderTop: "1px solid var(--border, #ddd)", paddingTop: 6 }}>
+            <div className="row" style={{ alignItems: "center", gap: 8 }}>
+              <input value={o.name} placeholder="nom (poilu, marin…)" onChange={(e) => set(i, "name", e.target.value)}
+                     style={{ width: 160 }} />
+              <input value={o.description} placeholder="description en anglais : vêtements, matières, couleurs, coiffure, accessoires"
+                     onChange={(e) => set(i, "description", e.target.value)} style={{ flex: 1 }} />
+              <button className="link danger" onClick={() => confirm(`Retirer la tenue « ${o.name} » ?`)
+                && save.mutate(draft.filter((_, j) => j !== i))}>retirer</button>
+            </div>
+            <div className="row" style={{ alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              {urls.map((u, k) => (
+                <span key={u} className="stack" style={{ alignItems: "center" }}>
+                  <a href={u} target="_blank" rel="noreferrer"><img src={u} alt={o.name} style={{ height: 120 }} /></a>
+                  <button className="link" onClick={() => removeImg.mutate(names[k])}>supprimer</button>
+                </span>
+              ))}
+              <button disabled={changed || !o.description.trim() || draw.isPending}
+                      title={changed ? "enregistre d'abord la garde-robe" : ""}
+                      onClick={() => draw.mutate(i)}>
+                {draw.isPending && draw.variables === i ? "dessin en cours…" : `Dessiner ${c.name} dans cette tenue (${styleName})`}
+              </button>
+              {!urls.length && <span className="muted">pas encore d'image dans ce style : le plan n'aura que la description</span>}
+            </div>
+          </div>
+        );
+      })}
+      <div className="row">
+        <button onClick={() => setDraft([...draft, { name: "", description: "", images: {} }])}>Ajouter une tenue</button>
+        {changed && <button className="primary" onClick={() => save.mutate(draft)} disabled={save.isPending}>
+          Enregistrer la garde-robe</button>}
+      </div>
+      <span className="muted">Après un changement, mets à jour le personnage dans le casting du projet (il garde la
+        version qu'il a reçue).</span>
       {error && <p className="error">{error.message}</p>}
     </div>
   );
