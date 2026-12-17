@@ -121,7 +121,7 @@ def adopt(c: AppContext, pid: str, name: str) -> str:
     return info["adopted"]
 
 
-LISTEN_VERSION = 2       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
+LISTEN_VERSION = 3       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
 
 
 def cuts_file(c: AppContext, pid: str, chosen: str) -> Path:
@@ -144,20 +144,47 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
     names = {m.slug: c.library.get(m.slug).name for m in project.cast}
     cache = root / f"ecoute_{audio.stem}.json"
     stamp = [audio.stat().st_mtime, info_file.stat().st_mtime, LISTEN_VERSION]
-    if cache.is_file() and (kept := json.loads(cache.read_text()))["stamp"] == stamp:
+    kept = json.loads(cache.read_text()) if cache.is_file() else {}
+    if kept.get("stamp") == stamp:
         moments = kept["moments"]
     else:
         info = json.loads(info_file.read_text())
         current = root / "chanson.json"
         song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
-        moments = listen.timeline(song, info, audio, names)
-        cache.write_text(json.dumps({"stamp": stamp, "moments": moments}, ensure_ascii=False, indent=1))
+        # What Whisper hears in the stretches without placed lines, each listened to alone (on the whole song it
+        # glues phrases together and misses a block sung twice, 17 Dec 2026): half a minute on the processor
+        words = kept.get("words") if kept.get("stamp", [None, None])[:2] == stamp[:2] else None
+        if words is None:
+            words = heard_in(listen.wordless(listen.timeline(song, info, audio, names)), audio, root)
+        moments = listen.timeline(song, info, audio, names, words)
+        cache.write_text(json.dumps({"stamp": stamp, "moments": moments, "words": words}, ensure_ascii=False, indent=1))
     own = cuts_file(c, pid, project.music_chosen)
     if cuts is None and own.is_file():
         cuts = json.loads(own.read_text())["cuts"]
     if cuts is not None:
         moments = listen.recut(moments, cuts, audio)
     return moments, listen.describe(moments, names)
+
+
+def heard_in(spans: list[tuple[float, float]], audio: Path, root: Path) -> list[list]:
+    """Whisper's words ([word, start, end], seconds of the song) in each stretch, transcribed alone."""
+    spans = [(a, b) for a, b in spans if b - a >= 1.0]
+    if not spans:
+        return []
+    tmp = root / "tmp_ecoute"
+    tmp.mkdir(exist_ok=True)
+    wavs = []
+    for n, (a, b) in enumerate(spans):
+        wav = tmp / f"{n}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0.0, a - 0.3):.2f}", "-to", f"{b + 0.3:.2f}",
+                        "-i", str(audio), "-ac", "1", "-ar", "16000", str(wav)], check=True)
+        wavs.append(wav)
+    try:
+        out = clip_check.transcribe_words(wavs)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return [[w, round(s + max(0.0, a - 0.3), 2), round(e + max(0.0, a - 0.3), 2)]
+            for (a, _), r in zip(spans, out) for w, s, e in r["words"]]
 
 
 def save_cuts(c: AppContext, pid: str, cuts: list[float] | None) -> None:

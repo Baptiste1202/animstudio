@@ -445,3 +445,32 @@ def test_no_lip_movement_makes_the_lines_a_voice_off_but_the_dance_stays():
     text = ltx_prompt(project, s, {}, style, audio=True)
     assert "lips moving" not in text and "the voice of marine is heard" in text
     assert "mouth closed, lips still" in text and "moves to the beat" in text
+
+
+def test_lines_the_composer_sings_again_are_found_in_the_silences(monkeypatch):
+    import numpy as np
+    from animstudio.pipeline import listen
+    from animstudio.pipeline.music import Song, SongSection, SongLine
+    monkeypatch.setattr(listen, "loudness", lambda audio: np.zeros(400))
+    song = Song(title="t", tags="rock", bpm=120, sections=[
+        SongSection(kind="couplet", bars=2, lines=[SongLine(singer="marine", text="C'est ça, le prix du sacrifice !")]),
+        SongSection(kind="pré-refrain", bars=2, lines=[SongLine(singer="marine", text="alors j'assume.")]),
+        SongSection(kind="refrain", bars=2, lines=[SongLine(singer="Gang", text="C'est ça, le prix du sacrifice !")]),
+        SongSection(kind="couplet", bars=2, lines=[SongLine(singer="marine", text="C'est une simple formalité"),
+                                                   SongLine(singer="marine", text="administrative.")]),
+        SongSection(kind="solo", bars=4, picture="le boulet tournoie")])
+    info = {"seconds": 40.0, "lines": [{"i": k, "start": 3.0 * k, "end": 3.0 * k + 3} for k in range(4)]}
+    # sung again after a pause: the pre-chorus and the chorus (Whisper splits "j'assume" and "C'est"), then the
+    # verse with "administrative" misheard, then Whisper's usual words on the music
+    words = [["alors", 18.0, 18.4], ["j", 18.4, 18.5], ["'assume", 18.5, 19.2],
+             ["C", 20.0, 20.2], ["'est", 20.2, 20.4], ["ça", 20.4, 20.6], ["le", 20.6, 20.8], ["prix", 20.8, 21.0],
+             ["du", 21.0, 21.2], ["sacrifice", 21.2, 22.0], ["C'est", 30.0, 30.3], ["une", 30.3, 30.5],
+             ["simple", 30.5, 30.9], ["formalité,", 30.9, 31.6], ["innovative", 31.7, 32.4],
+             ["Sous-titres", 36.0, 37.0], ["réalisés", 37.0, 38.0]]
+    moments = listen.timeline(song, info, None, {"marine": "Marine"}, words)
+    again = [m for m in moments if m.get("again")]
+    assert [(m["singer"], [x["text"] for x in m["lines"]]) for m in again] == [
+        ("marine", ["alors j'assume."]), ("Gang", ["C'est ça, le prix du sacrifice !"]),
+        ("marine", ["C'est une simple formalité", "administrative."])]
+    assert any(not m["sung"] and m["picture"] == "le boulet tournoie" for m in moments)
+    assert listen.wordless(listen.timeline(song, info, None, {"marine": "Marine"}))[0][0] == 12.0

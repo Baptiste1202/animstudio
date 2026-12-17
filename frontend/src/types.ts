@@ -504,7 +504,7 @@ export interface SongVersion { n: number; name: string; key: string; seed: numbe
 // A moment of the chosen song as the director hears it (pipeline/listen.py)
 export interface SongMoment { start: number; end: number; duration: number; kind: string; sung: boolean; singer: string;
   text: string; picture: string; part: string; energy: "calme" | "moyen" | "fort" | "pic"; energy_db: number;
-  rise: string; burst: boolean ; lines?: { singer: string; text: string }[] }
+  rise: string; burst: boolean ; lines?: { singer: string; text: string }[]; again?: boolean }
 /** The chosen song as the director hears it, cut automatically or by the author (step Découpage). */
 export interface SongHeard { moments: SongMoment[]; text: string; manual: boolean }
 export interface SongTrial { name: string; key: string; model: string; seed: number; cfg?: number; shift?: number;

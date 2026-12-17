@@ -1106,3 +1106,21 @@ L'auteur peut écouter chaque moment seul et recouper la chanson lui-même : dé
 en deux, en fusionner deux. Chaque modification est prévisualisée sans rien enregistrer. Une fois le découpage
 validé, seuls les plans dont le moment a changé sont réécrits par le metteur en scène. Les autres gardent leurs
 images et leurs vidéos.
+
+### Le compositeur chante deux fois : retrouver les lignes reprises (17 déc.)
+
+L'auteur a remarqué qu'au plan 26 de Le Boulet, Marine chante alors que le découpage l'avait classé « sans paroles ».
+HeartMuLa ne suit pas la chanson à la lettre : après « C'est une simple formalité », il reprend tout un bloc (« alors
+j'assume », le refrain de Gang deux fois, les quatre lignes de Léna), puis chante « C'est une simple formalité,
+administrative ». Le placement des paroles ne pose chaque ligne écrite qu'une seule fois, si bien que toutes ces
+reprises étaient devenues 27 s de « solo ».
+
+Désormais, l'écoute réécoute chaque passage sans paroles, seul. Sur la chanson entière, Whisper colle les phrases
+entre elles et a manqué le bloc repris une fois sur deux. Les mots entendus sont ensuite alignés sur les paroles
+écrites, ligne par ligne. En cas d'égalité, la ligne qui suit dans la chanson l'emporte : un refrain repris
+revient au chœur, pas au couplet qui le cite. Deux défauts de Whisper sont corrigés : il coupe « j'assume » en
+« j » + « 'assume », et il invente « Sous-titres réalisés par… » sur la musique, ce qui ne correspond à aucune
+ligne et est donc ignoré. « administrative », entendu « innovative », est rattaché à sa ligne.
+
+Sur Le Boulet, 8 moments sont retrouvés chantés (marqués « reprise »), et le vrai solo (68 à 75 s) garde son
+image. Un bouton refait seulement les 11 plans qui ne correspondent plus ; les autres gardent leurs images.

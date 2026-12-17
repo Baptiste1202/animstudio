@@ -9,7 +9,9 @@ is where the clip can be spectacular.
 
 from __future__ import annotations
 
+import re
 import subprocess
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +22,7 @@ RATE = 8000             # mono samples per second, enough for a loudness curve
 STEP_S = 0.25           # one loudness value per quarter second
 GAP_S = 1.5             # a pause between two lines shorter than this stays in the shot of the line before
 MAX_BARE_S = 5.0        # a longer moment without words is shot in several parts (one action each)
+MATCH = 0.6             # share of a line's words heard in a row, to take them as that line sung again
 
 
 def loudness(audio: Path) -> np.ndarray:
@@ -47,9 +50,59 @@ def _singer_slug(singer: str, names: dict[str, str]) -> str:
     return singer if singer in names else by_name.get(_norm(singer), singer)
 
 
-def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str]) -> list[dict]:
+def lines_in(words: list[list], flat: list, after: int | None) -> list[dict]:
+    """The lines of the lyrics sung in `words` (Whisper's [word, start, end] of one stretch), in order: each is
+    {"pick": indexes in `flat` ((section index, section, line) per sung line), "start", "end"}. Word by word, the
+    line whose words match those coming next most closely, then the longest; on a tie, the line that comes next in
+    the song after the previous one (a repeated chorus is the chorus's, not the verse that quotes it)."""
+    joined: list[list] = []
+    for w, s, e in words:                       # Whisper splits "j'assume" into "j" + "'assume"
+        if joined and w.strip()[:1] in "'’" and w.strip():
+            joined[-1] = [joined[-1][0] + w.strip(), joined[-1][1], e]
+        else:
+            joined.append([w, s, e])
+    ws = [(_norm(w), s, e) for w, s, e in joined if _norm(w)]
+    texts = [[_norm(x) for x in ln.text.split() if _norm(x)] for _, _, ln in flat]
+    out, i, last = [], 0, after
+    while i < len(ws):
+        best = None
+        for k, line in enumerate(texts):
+            for size in range(max(1, len(line) - 1), len(line) + 2):
+                if i + size > len(ws):
+                    break
+                found = sum(b.size for b in SequenceMatcher(None, [x[0] for x in ws[i:i + size]], line,
+                                                            autojunk=False).get_matching_blocks())
+                score = found / max(len(line), size)
+                if score < MATCH or found < 2:
+                    continue
+                near = (k - last - 1) % len(flat) if last is not None else k
+                key = (round(score, 1), found, -near)    # the closest match first, then the longest
+                if best is None or key > best[0]:
+                    best = (key, k, size)
+        if best is None:
+            i += 1
+            continue
+        _, k, size = best
+        pick = [k]
+        # a one-word line after it, heard a little off ("administrative" as "innovative")
+        if (k + 1 < len(texts) and len(texts[k + 1]) == 1 and i + size < len(ws)
+                and SequenceMatcher(None, ws[i + size][0], texts[k + 1][0]).ratio() >= 0.5):
+            pick.append(k + 1)
+            size += 1
+        start, end = ws[i][1], ws[i + size - 1][2]
+        if end - start <= 1.5 * size + 1:          # not one word stretched over a solo (Whisper on music)
+            out.append({"pick": pick, "start": start, "end": end})
+        last = pick[-1]
+        i += size
+    return out
+
+
+def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str],
+             words: list[list] | None = None) -> list[dict]:
     """The moments of a cut version (its json `info`: the placed lines, its length), in order, covering it all.
-    `song` is the one the version sang (its sections and pictures), None when unknown: the lines only."""
+    `song` is the one the version sang (its sections and pictures), None when unknown: the lines only. `words`:
+    what Whisper hears in the version ([word, start, end]): the lines the composer sings again outside the
+    placed ones (a repeated chorus, a verse sung twice) are found in the stretches between them."""
     sections = song.sections if song else []
     flat = [(k, s, l) for k, s in enumerate(sections) for l in s.lines]     # sung line -> its section
     total = float(info["seconds"])
@@ -86,11 +139,36 @@ def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str]) 
                             "text": "", "lines": [],
                             "picture": section.picture if section else "", "part": f"{p + 1}/{parts}" if parts > 1 else ""})
 
+    def gap(a: float, b: float, prev: int | None, nxt: int | None) -> None:
+        """[a, b] between two placed lines: what the composer sings again there (Le Boulet, 17 Dec 2026: a whole
+        block sung twice, then "administrative" alone, all taken for 27 s of solo), else moments without words."""
+        t = a
+        for found in lines_in([w for w in words or [] if w[1] >= a - 0.2 and w[2] <= b + 0.2], flat, prev):
+            s, e, pick = max(found["start"], t), min(found["end"], b), found["pick"]
+            if e - s < 0.4:
+                continue
+            if s - t >= GAP_S:
+                bare(t, s, prev, nxt)
+            elif moments and t > 0:
+                moments[-1]["end"] = round(s, 2)
+            else:
+                s = t
+            sung = [{"singer": _singer_slug(flat[k][2].singer, names), "text": flat[k][2].text} for k in pick]
+            section = flat[pick[0]][1]
+            moments.append({"start": round(s, 2), "end": round(e, 2), "kind": section.kind, "sung": True,
+                            "singer": sung[0]["singer"], "text": " ".join(x["text"] for x in sung), "lines": sung,
+                            "picture": section.picture, "part": "", "again": True})
+            t = e
+        if t == a or b - t >= GAP_S:
+            bare(t, b, prev, nxt)
+        elif moments:
+            moments[-1]["end"] = round(b, 2)
+
     t, prev = 0.0, None
     for x in lines:
         start = x["start"]
         if start - t >= GAP_S:
-            bare(t, start, prev, x["i"])
+            gap(t, start, prev, x["i"])
         elif moments:
             moments[-1]["end"] = round(start, 2)                   # a short pause stays with the line before
         else:
@@ -103,7 +181,7 @@ def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str]) 
                         "picture": section.picture if section else "", "part": ""})
         t, prev = x["end"], x["i"]
     if total - t >= GAP_S:
-        bare(t, total, prev, None)
+        gap(t, total, prev, None)
     elif moments:
         moments[-1]["end"] = round(total, 2)
     return energize(moments, audio)
@@ -128,6 +206,19 @@ def recut(base: list[dict], cuts: list[float], audio: Path) -> list[dict]:
                         "singer": lines[0]["singer"] if lines else "", "text": " ".join(ln["text"] for ln in lines),
                         "lines": lines, "picture": first["picture"], "part": ""})
     return energize(moments, audio)
+
+
+def wordless(moments: list[dict]) -> list[tuple[float, float]]:
+    """The stretches without placed words, merged: where to listen again for lines the composer sang twice."""
+    out: list[tuple[float, float]] = []
+    for m in moments:
+        if m["sung"]:
+            continue
+        if out and abs(out[-1][1] - m["start"]) < 0.05:
+            out[-1] = (out[-1][0], m["end"])
+        else:
+            out.append((m["start"], m["end"]))
+    return out
 
 
 def energize(moments: list[dict], audio: Path) -> list[dict]:

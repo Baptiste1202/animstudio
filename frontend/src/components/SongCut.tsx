@@ -103,6 +103,17 @@ export default function SongCut({ project, create }: { project: Project; create?
     },
   });
 
+  // the moments heard again differently (a line found sung a second time): only their shots are written again
+  const stale = scenes.length && draft === null ? shown.length - kept : 0;
+  const touched = useMutation({
+    mutationFn: async () => {
+      if (!confirm(`${stale} plan${stale > 1 ? "s" : ""} ne correspond${stale > 1 ? "ent" : ""} plus à la chanson : le `
+        + `metteur en scène les réécrit (leurs images et vidéos seront à refaire) ; les ${kept} autres restent tels quels. Continuer ?`)) return null;
+      return api.storyRun(project.id, "breakdown", { confirmed: true, replace: true, keep_unchanged: true });
+    },
+    onSuccess: (r) => { if (r) qc.setQueryData(["project", project.id], r.project); },
+  });
+
   if (!project.music_chosen) return null;
   return (
     <div className="stack">
@@ -147,7 +158,8 @@ export default function SongCut({ project, create }: { project: Project; create?
                          if (Number.isFinite(v) && Math.abs(v - m.start) >= 0.05) edit(starts.map((x, j) => (j === i ? Math.round(v * 100) / 100 : x)));
                        }} />)}</td>
               <td className="num">{m.duration.toFixed(1)} s</td>
-              <td>{m.sung
+              <td>{m.again && <span className="badge" title="Le compositeur chante cette ligne une deuxième fois (entendue par Whisper dans ce passage)">reprise</span>}
+                {m.sung
                 ? linesOf(m).map((x, j) => <div key={j}><span className="muted">{name(x.singer)} :</span> {x.text}</div>)
                 : <span className="muted">sans paroles{m.kind && ` (${m.kind})`}</span>}</td>
               <td><span className={`badge ${m.energy === "pic" || m.burst ? "badge-warn" : ""}`}>
@@ -165,6 +177,14 @@ export default function SongCut({ project, create }: { project: Project; create?
             </tr>);
         })}</tbody>
       </table>
+      {stale > 0 && (
+        <div className="row" style={{ alignItems: "center" }}>
+          <button className="primary" disabled={touched.isPending} onClick={() => touched.mutate()}>
+            {touched.isPending ? "Le metteur en scène réécrit les plans… (une à trois minutes)"
+              : `Refaire les ${stale} plan${stale > 1 ? "s" : ""} qui ne correspond${stale > 1 ? "ent" : ""} plus`}</button>
+          <span className="muted">les plans marqués « à refaire » ; les autres gardent leurs images et vidéos</span>
+          {touched.error && <span className="error">{touched.error.message}</span>}
+        </div>)}
       {create && (draft === null
         ? <div className="row" style={{ alignItems: "center" }}>{create}
             <span className="muted">un plan par moment ; le metteur en scène écrit chacun d'après ce qu'on y entend et l'image
