@@ -331,6 +331,9 @@ class Scene(BaseModel):
     # Chained shot: the start image is the last frame of the previous scene's current video
     # (taken at step 6, free): one continuous camera move across a cut, no image to generate.
     use_last_image: bool = False
+    # Music mode: the characters move to the beat (head nodding, shoulders, a few dance steps). The prompt asks for
+    # it; the beat itself comes from the song slice imposed on LTX with the drums, which the video model hears.
+    on_beat: bool = False
     # Optional last frame: the video moves from the start image to this one (a reveal, a framing
     # to land on). Drawn like the start image, with the start image as an extra reference.
     end_image_prompt: str = ""

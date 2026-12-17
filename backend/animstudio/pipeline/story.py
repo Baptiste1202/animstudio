@@ -556,6 +556,8 @@ class SceneOut(BaseModel):
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
     sfx: str = Field(description="Bruitages ponctuels de la scène, en anglais, ou chaîne vide")
     ambience: str = Field(description="Fond sonore continu de la scène, en anglais (celui du lieu, adapté), ou chaîne vide")
+    on_beat: bool = Field(False, description="Mode musique : vrai si les personnages bougent en rythme (tête qui "
+                                             "hoche, épaules, quelques pas de danse)")
     card: str = Field("", description="Petite étiquette incrustée au montage, en français, quelques mots en minuscules "
                                       "(ellipse drôle : « 49,3 minutes plus tard… ») ; jamais le lieu ni la date "
                                       "(« Boulangerie de Léna, 1789 » : lourd), jamais le titre ; chaîne vide le plus souvent")
@@ -928,6 +930,8 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
   contre-jour, ralenti, vent, poussière, étincelles) ; le plan le plus spectaculaire tombe sur une explosion ou un
   pic. Un moment calme : un plan plus serré, plus intime. La caméra reste lente (le modèle vidéo saccade les
   mouvements rapides) : la grandeur vient du cadre, de la lumière et du ralenti.
+- `on_beat` à vrai quand les personnages bougent en rythme (tête qui hoche, épaules, quelques pas de danse) : les
+  refrains, les moments forts, un chœur ; à faux quand le plan porte une action précise ou un moment calme.
 - L'histoire du pseudo-scénario reste lisible : le spectateur comprend qui veut quoi et le gag, d'un plan à l'autre.
 - Chaque personnage du casting ({cast}) apparaît au moins une fois ; `characters` ne contient que des identifiants
   du casting ; `location` reprend le nom exact d'un lieu de la bible, `view` un de ses axes quand il en a.
@@ -971,7 +975,7 @@ def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig,
             view=s.view.strip() if s.view.strip() in {v.id for v in ctx.views(s.location)} else "",
             duration_s=s.duration_s, image_prompt=s.image_prompt.strip(), animation_prompt=s.animation_prompt.strip(),
             **({"start_s": moments[i]["start"]} if moments is not None else {}),
-            camera=s.camera.strip(), sfx=s.sfx.strip(), card=s.card.strip(),
+            camera=s.camera.strip(), sfx=s.sfx.strip(), card=s.card.strip(), on_beat=moments is not None and s.on_beat,
             dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)
                        for d in s.dialogues],
             **_video_defaults(cfg, bool(s.dialogues)),

@@ -156,6 +156,10 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
     mutationFn: (on: boolean) => api.updateScene(project.id, s.id, { use_last_image: on }),
     onSuccess: (p) => qc.setQueryData(["project", project.id], p),
   });
+  const beat = useMutation({
+    mutationFn: (on: boolean) => api.updateScene(project.id, s.id, { on_beat: on }),
+    onSuccess: (p) => qc.setQueryData(["project", project.id], p),
+  });
   const i = project.scenes.findIndex((o) => o.id === s.id);
   const prev = project.scenes[i - 1];
   const next = project.scenes[i + 1];
@@ -176,6 +180,11 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
           <label className="check" title="Plan continu : la scène démarre sur la dernière image de la vidéo précédente">
             <input type="checkbox" checked={s.use_last_image} disabled={chain.isPending || s.image_status === "running"}
                    onChange={(e) => chain.mutate(e.target.checked)} />Enchaînée sur la précédente</label>
+        )}
+        {project.mode === "musique" && (
+          <label className="check" title="Les personnages bougent en rythme : tête qui hoche, épaules, quelques pas de danse (dit au modèle vidéo, qui entend la musique)">
+            <input type="checkbox" checked={s.on_beat} disabled={beat.isPending || s.video_status === "running"}
+                   onChange={(e) => beat.mutate(e.target.checked)} />En rythme</label>
         )}
         <SceneActions project={project} scene={s} />
       </div>

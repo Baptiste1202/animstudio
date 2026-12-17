@@ -1070,3 +1070,16 @@ monté sur la chanson.
 - Découpage : regrouper les phrases d'un même personnage dans un plan, garder les échanges rapides à deux
   dans le même cadre ; reprendre les principes de « bot_cut » (projet de découpe de vidéos YouTube de
   l'auteur, sur son portable).
+
+### Des personnages qui bougent en rythme (17 déc.)
+
+Dans un clip, les personnages doivent pouvoir hocher la tête ou danser sur la musique. Chaque plan a maintenant une
+case « En rythme » (étape Scènes, mode Musique). Le metteur en scène la coche lui-même sur les refrains et les
+moments forts, et l'auteur peut la changer. Quand elle est cochée, le prompt vidéo demande « bouge en rythme, la tête
+qui hoche, les épaules qui balancent ».
+
+Un modèle vidéo ne compte pas les temps : un prompt seul donne un mouvement régulier, pas calé sur le morceau. Le
+vrai levier, c'est le son. LTX-2.5 génère l'image en écoutant la piste qu'on lui impose. Pour un clip, cette piste
+sera le passage de la chanson avec la batterie, et non la voix seule comme pour un épisode parlé, pour que les coups
+de tête tombent sur les temps. Les lèvres seront ensuite recalées sur la voix séparée de l'orchestre. Ce sera à
+vérifier sur un premier plan.

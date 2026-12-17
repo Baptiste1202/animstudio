@@ -359,3 +359,12 @@ def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context)
     assert [s["duration_s"] for s in scenes] == [3.0, 4.0, 5.0]
     assert [[d["line"] for d in s["dialogues"]] for s in scenes] == [["Ton pain est à moi"], [], ["Jamais de la vie"]]
     assert "macron" in scenes[0]["characters"] and scenes[0]["ambience"] == ""
+
+
+def test_on_beat_shot_asks_the_video_model_to_move_to_the_beat():
+    from animstudio.core.schemas import Scene
+    from animstudio.pipeline.animation import on_beat_sentence
+    s = Scene(project_id="p", order=0, characters=["lena"], on_beat=True)
+    assert "moves to the beat" in on_beat_sentence(s, {})
+    s2 = s.model_copy(update={"characters": ["lena", "bayrou"]})
+    assert "lena and bayrou move to the beat" in on_beat_sentence(s2, {})

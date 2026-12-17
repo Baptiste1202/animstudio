@@ -34,6 +34,15 @@ def native_audio(pcfg: ProviderConfig, project: Project, scene: Scene) -> bool:
     return talks or (project.settings.sfx and bool(scene.sfx.strip() or scene.ambience.strip()))
 
 
+def on_beat_sentence(scene: Scene, characters: dict[str, Character]) -> str:
+    """Music mode, a shot ticked "en rythme": who moves to the beat. Plain prose (LTX draws what it reads)."""
+    names = [characters[s].name if s in characters else s for s in scene.characters]
+    who = " and ".join(names)
+    one = len(names) == 1
+    return (f"{who} {'moves' if one else 'move'} to the beat all along, "
+            f"{'their head nodding' if one else 'heads nodding'} in rhythm, shoulders and body swaying with each beat.")
+
+
 def video_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style,
                  pcfg: ProviderConfig) -> tuple[str, bool]:
     """(prompt, generate_audio) for one scene and one video model."""
@@ -65,6 +74,8 @@ def video_prompt(project: Project, scene: Scene, characters: dict[str, Character
     if lines and silent:
         parts.append(f"{' and '.join(silent)} {'does' if len(silent) == 1 else 'do'} not speak: mouth closed, "
                      "no lip movement.")
+    if scene.on_beat and scene.characters:
+        parts.append(on_beat_sentence(scene, characters))
     if audio:
         if project.settings.sfx and scene.ambience.strip():
             parts.append(f"Background ambience all along, quieter than the voices: {scene.ambience.strip().rstrip('.')}.")
@@ -138,6 +149,8 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
               if s not in {d.character for d in lines}]
     if lines and silent:
         parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed.")
+    if scene.on_beat and scene.characters:
+        parts.append(on_beat_sentence(scene, characters))
     if scene.characters:
         parts.append("Every face keeps the look of the first frame, with natural, relaxed expressions and calm eyes.")
     if audio and project.settings.sfx:
