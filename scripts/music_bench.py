@@ -152,6 +152,45 @@ def render_levo(song: music.Song, base: Path) -> Path:
 EXTERNAL = {"heartmula": render_heartmula, "levo": render_levo}
 
 
+# --- train-voice: a singing voice model per character (RVC, Applio), 17 Dec 2026 ---------------------------
+# Zero-shot converters had a few seconds of each voice and the author rejected them; an RVC model learns the
+# voice from 15-40 min of it (Marine: public speeches, Léna: her voice said by Qwen3-TTS).
+APPLIO = SONG_MODELS / "Applio"
+RVC_DIR = SONG_MODELS / "rvc"           # Applio's logs: one folder per character, its weights and index
+RVC_SR = "40000"
+
+
+def applio(*args: str) -> None:
+    subprocess.run([str(APPLIO / ".venv/bin/python"), "core.py", *args], cwd=APPLIO, check=True,
+                   env={**os.environ, "APPLIO_LOGS_DIR": str(RVC_DIR)})
+
+
+def rvc_model(slug: str) -> tuple[Path, Path]:
+    """The character's latest trained weights and their index."""
+    d = RVC_DIR / slug
+    weights = sorted((f for f in d.glob(f"{slug}_*e_*s.pth")), key=lambda f: f.stat().st_mtime)
+    index = next(d.glob("*.index"), None)
+    if not weights or index is None:
+        raise RuntimeError(f"pas de modèle de voix entraîné pour {slug} (train-voice)")
+    return weights[-1], index
+
+
+def train_voice(c, slug: str, dataset: Path, epochs: int) -> None:
+    t = time.time()
+    applio("preprocess", "--model-name", slug, "--dataset-path", str(dataset), "--sample-rate", RVC_SR,
+           "--cpu-cores", "8")
+    with gpu_queue.gpu_job(f"Modèle de voix chantée : {slug}"):
+        free_comfyui(c.cfg.comfyui.url, need_gb=20, wait_s=60)
+        asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
+        applio("extract", "--model-name", slug, "--f0-method", "rmvpe", "--gpu", "0", "--sample-rate", RVC_SR,
+               "--embedder-model", "contentvec")
+        applio("train", "--model-name", slug, "--total-epoch", str(epochs), "--save-every-epoch", str(max(10, epochs // 4)),
+               "--sample-rate", RVC_SR, "--batch-size", "8", "--gpu", "0")
+    applio("index", "--model-name", slug, "--index-algorithm", "Auto")
+    weights, index = rvc_model(slug)
+    print(f"modèle de voix {slug} : {weights.name}, {(time.time() - t) / 60:.0f} min", flush=True)
+
+
 def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None,
             timbre: str | None = None) -> None:
     out = song_run.folder(c, pid) / "essais"
@@ -234,6 +273,13 @@ def convert(converter: str, src: Path, ref: Path, out_dir: Path, shift: int = 0)
     elif converter == "vevo2":
         cmd = [str(SVC), str(HERE / "svc" / "vevo2_run.py"), str(src), str(ref), str(out_dir)]
         cwd = MODELS / "Amphion"
+    elif converter == "rvc":           # ref: the character's slug, their trained model
+        weights, index = rvc_model(str(ref))
+        dst = out_dir / f"{src.stem}_rvc.wav"
+        cmd = [str(APPLIO / ".venv/bin/python"), "core.py", "infer", "--input-path", str(src), "--output-path", str(dst),
+               "--pth-path", str(weights), "--index-path", str(index), "--pitch", str(shift), "--f0-method", "rmvpe",
+               "--index-rate", "0.75", "--protect", "0.33"]
+        cwd = APPLIO
     elif converter == "ying":
         cmd = [str(SVC), str(HERE / "svc" / "ying_run.py"), str(src), str(ref), str(out_dir), str(shift)]
         cwd = MODELS / "YingMusic-SVC"
@@ -285,7 +331,7 @@ def sing(c, pid: str, src: Path, converters: list[str], song_json: Path | None =
             for slug, ref in refs.items():
                 t = time.time()
                 try:
-                    made[slug] = fit(read(convert(conv, vocals, ref, work / conv / slug)), n)
+                    made[slug] = fit(read(convert(conv, vocals, slug if conv == "rvc" else ref, work / conv / slug)), n)
                 except Exception as e:                      # noqa: BLE001 - the other models still run
                     print(f"{conv} / {slug} : échec ({e})", flush=True)
                     break
@@ -324,10 +370,16 @@ def main() -> None:
     v.add_argument("song")
     v.add_argument("--converters", default="seedvc,ying")
     v.add_argument("--song-json", type=Path, help="lyrics of an older version (default: chanson.json)")
+    t = sub.add_parser("train-voice")
+    t.add_argument("slug")
+    t.add_argument("dataset", type=Path, help="folder of clean voice recordings of the character")
+    t.add_argument("--epochs", type=int, default=100)
     args = ap.parse_args()
     c = build_context(load_config())
     if args.cmd == "compose":
         compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift, args.timbre)
+    elif args.cmd == "train-voice":
+        train_voice(c, args.slug, args.dataset, args.epochs)
     else:
         sing(c, args.project, Path(args.song), args.converters.split(","), args.song_json)
 

@@ -10,7 +10,8 @@ import type { Project, ProjectMusic } from "../types";
 const MODEL: Record<string, string> = { turbo: "ACE-Step turbo 2B, 8 étapes (celui de l'application)",
   xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)",
   heartmula: "HeartMuLa 3B (licence Apache)", levo: "LeVo 2 medium (Tencent)" };
-const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2" };
+const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2",
+  rvc: "RVC (modèle entraîné sur la voix du personnage)" };
 
 const KIND: Record<string, string> = { intro: "Intro", couplet: "Couplet", "pré-refrain": "Pré-refrain",
   refrain: "Refrain", pont: "Pont", solo: "Solo", break: "Break", outro: "Outro" };
