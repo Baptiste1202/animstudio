@@ -7,6 +7,7 @@ import type {
   LibraryStyle,
   NewsRun,
   AuthorIdea,
+  SongMoment,
   ImageRole,
   ModeDefinition,
   Place,
@@ -82,6 +83,7 @@ export const api = {
     request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite }),
   rateMusic: (pid: string, name: string, stars: number | null) =>
     request<ProjectMusic>("PUT", `/api/projects/${pid}/music/ratings`, { name, stars }),
+  listenMusic: (pid: string) => request<{ moments: SongMoment[]; text: string }>("GET", `/api/projects/${pid}/music/listen`),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
   gpuStop: () => request<GpuStatus>("POST", "/api/gpu/stop"),
@@ -104,10 +106,11 @@ export const api = {
     request<Style>("POST", `/api/styles/${id}/images/from-character`, { slug }),
   deleteStyleImage: (id: string, name: string) => request<Style>("DELETE", `/api/styles/${id}/images/${name}`),
   mode: (id: string) => request<ModeDefinition>("GET", `/api/modes/${id}`),
+  modes: () => request<{ id: string; name: string; description: string }[]>("GET", "/api/modes"),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   project: (id: string) => request<Project>("GET", `/api/projects/${id}`),
-  createProject: (title: string) => request<Project>("POST", "/api/projects", { title }),
+  createProject: (title: string, mode = "dessin_anime") => request<Project>("POST", "/api/projects", { title, mode }),
   updateProject: (id: string, changes: Record<string, unknown>) =>
     request<Project>("PATCH", `/api/projects/${id}`, changes),
   deleteProject: (id: string) => request<unknown>("DELETE", `/api/projects/${id}`),

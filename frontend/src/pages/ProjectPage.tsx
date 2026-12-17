@@ -21,6 +21,8 @@ const STEPS = [
   { n: 5, name: "Scènes" },
   { n: 7, name: "Fabrication et export" },
 ];
+// Music mode: the song comes before the cut, which follows it (step numbers stay those of the story mode)
+const MUSIC_STEPS = [...STEPS.slice(0, 3), { n: 6, name: "Chanson" }, ...STEPS.slice(3)];
 
 export default function ProjectPage() {
   const { id = "" } = useParams();
@@ -48,7 +50,9 @@ export default function ProjectPage() {
   if (project.error || !project.data) return <p className="error">{project.error?.message ?? "Projet introuvable"}</p>;
   const p = project.data;
   const asked = Number(params.get("etape")) || p.current_step;
-  const current = asked === 6 ? 5 : asked;
+  const music = p.mode === "musique";
+  const steps = music ? MUSIC_STEPS : STEPS;
+  const current = asked === 6 && !music ? 5 : asked;          // 6 was a story step once: the scenes
 
   return (
     <div className="stack">
@@ -60,9 +64,19 @@ export default function ProjectPage() {
                    const n = e.target.value ? Number(e.target.value) : null;
                    if (n !== p.episode) update.mutate({ episode: n });
                  }} /></label>
+        <label className="muted" title="Histoire : un dessin animé parlé. Musique : les répliques deviennent une chanson et le clip suit la musique.">
+          Mode{" "}
+          <select value={p.mode} disabled={update.isPending} onChange={(e) => {
+            const next = e.target.value;
+            if (confirm(`Passer ce projet en mode « ${next === "musique" ? "Musique" : "Histoire"} » ? Son rythme change ; `
+                        + "le découpage déjà fait reste tel quel jusqu'à ce que tu le relances.")) update.mutate({ mode: next });
+          }}>
+            <option value="dessin_anime">Histoire</option>
+            <option value="musique">Musique</option>
+          </select></label>
       </div>
       <div className="stepper">
-        {STEPS.map((s, i) => (
+        {steps.map((s, i) => (
           <button key={s.n} className={`step ${s.n === current ? "active" : ""}`} onClick={() => setStep(s.n)}>
             <span className="num">{i + 1}</span>
             {s.name}
@@ -78,7 +92,7 @@ export default function ProjectPage() {
       {current === 5 && <StepScenes project={p} sceneId={params.get("scene")} onSelect={openScene} />}
       {current === 7 && <StepExport project={p} />}
       {current === 7 && <ProjectGallery projectId={p.id} />}
-      {current === 1 && <MusicPanel project={p} />}
+      {current === 6 && music && <MusicPanel project={p} />}
       {current === 1 && <DangerZone project={p} />}
     </div>
   );

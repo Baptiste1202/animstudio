@@ -14,6 +14,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import time
 import traceback
@@ -23,7 +24,7 @@ from pathlib import Path
 from animstudio.context import AppContext, build_context
 from animstudio.core import gpu_queue
 from animstudio.core.config import load_config
-from animstudio.pipeline import clip_check, music
+from animstudio.pipeline import clip_check, listen, music
 from animstudio.production import voices
 from animstudio.providers.local_comfy import free_comfyui, unload_ollama
 
@@ -89,6 +90,31 @@ def rate(c: AppContext, pid: str, name: str, stars: int | None) -> dict[str, int
     return notes
 
 
+def listening(c: AppContext, pid: str) -> tuple[list[dict], str]:
+    """The chosen version as the director hears it: its moments (pipeline/listen.py) and their description.
+    Kept next to the version (ecoute_<version>.json) until the version changes."""
+    project = c.repo.get_project(pid, with_scenes=False)
+    if not project.music_chosen:
+        raise ValueError("choisis d'abord la chanson de l'épisode (étape Chanson)")
+    root = folder(c, pid)
+    audio = root / project.music_chosen
+    info_file = audio.with_suffix(".json")
+    if not audio.is_file() or not info_file.is_file():
+        raise ValueError(f"la version choisie n'existe plus : {project.music_chosen}")
+    names = {m.slug: c.library.get(m.slug).name for m in project.cast}
+    cache = root / f"ecoute_{audio.stem}.json"
+    stamp = [audio.stat().st_mtime, info_file.stat().st_mtime]
+    if cache.is_file() and (kept := json.loads(cache.read_text()))["stamp"] == stamp:
+        moments = kept["moments"]
+    else:
+        info = json.loads(info_file.read_text())
+        current = root / "chanson.json"
+        song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
+        moments = listen.timeline(song, info, audio, names)
+        cache.write_text(json.dumps({"stamp": stamp, "moments": moments}, ensure_ascii=False, indent=1))
+    return moments, listen.describe(moments, names)
+
+
 def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:
     """The lines to sing: the scenes' once the episode is cut, else the pseudo-script's (a news scenario)."""
     project = c.repo.get_project(pid)
@@ -143,12 +169,12 @@ def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict
     first, last, placed = music.sung_span(song, heard["words"])
     a = music.start_cut(first, song.bpm)
     b = music.end_cut(last, song, audio_seconds(raw))
-    dst = out / f"proposition_{k}{raw.suffix}"
+    dst = out / f"proposition_{k}.flac"
     trim(raw, dst, a, b)
     share, missing = music.lyrics_heard(song, heard["text"])
     info = {**info, "heard_share": share, "missing": missing, "heard": heard["text"],
             "first_word_s": None if first is None else round(first - a, 2), "cut_s": [a, b], "raw": raw.name,
-            "seconds": round(b - a, 1),
+            "seconds": round(b - a, 1), "song": song.model_dump(),
             "lines": [{**x, "start": round(x["start"] - a, 2), "end": round(x["end"] - a, 2)} for x in placed]}
     (out / f"proposition_{k}.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
     return info
@@ -170,7 +196,7 @@ def save_status(c: AppContext, project_id: str, **data) -> None:
     path.write_text(json.dumps({**old, **data}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
+def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool, composer: str = "heartmula") -> None:
     out = folder(c, pid)
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
@@ -200,13 +226,16 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
             save_status(c, pid, step=f"composition {k - first + 1}/{n}" + (f", essai {a + 1}" if a else ""))
             seed = k + 1000 * a
             with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · chanson, version {k}", pid):
-                free_comfyui(c.cfg.comfyui.url, need_gb=12, wait_s=60)
+                free_comfyui(c.cfg.comfyui.url, need_gb=22 if composer == "heartmula" else 12, wait_s=60)
                 asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
                 t = time.time()
-                # extra time for the intro ACE-Step adds of its own, so the last lines are still sung
-                graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=seed,
-                                        prefix=f"animstudio/musique/{pid}_{k}")
-                raw = music.compose(c.cfg.comfyui.url, graph, out / f"proposition_{k}_essai_{a + 1}_brut")
+                base = out / f"proposition_{k}_essai_{a + 1}_brut"
+                if composer == "heartmula":
+                    raw = music.heartmula_compose(c.cfg.music, song, base)
+                else:       # ACE-Step turbo, kept to compare: extra time for the intro it adds of its own
+                    graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=seed,
+                                            prefix=f"animstudio/musique/{pid}_{k}")
+                    raw = music.compose(c.cfg.comfyui.url, graph, base)
                 compute = round(time.time() - t)
             heard = clip_check.transcribe_words([raw])[0]
             share, missing = music.lyrics_heard(song, heard["text"])
@@ -220,8 +249,11 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool) -> None:
         for x in tries:
             if x is not best:
                 x["raw"].unlink(missing_ok=True)
+                shutil.rmtree(x["raw"].parent / f"{x['raw'].stem}_entrees", ignore_errors=True)
         raw = best["raw"].rename(out / f"proposition_{k}_brut{best['raw'].suffix}")
-        info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "model": "turbo", "reference": ref_slug, "tags": song.tags,
+        info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "reference": ref_slug, "tags": song.tags,
+                                          "model": f"heartmula_{c.cfg.music.heartmula_version.lower()}"
+                                          if composer == "heartmula" else "turbo",
                                           "bpm": song.bpm, "lyrics": lyrics,
                                           "made_at": datetime.now().isoformat(timespec="seconds"),
                                           "compute_s": sum(x["compute_s"] for x in tries),
@@ -240,6 +272,7 @@ def main() -> None:
     ap.add_argument("--reference", required=True)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--rewrite", action="store_true")
+    ap.add_argument("--composer", default="heartmula", choices=["heartmula", "turbo"])
     ap.add_argument("--recut", type=int, nargs="*", help="cut these versions again from their raw composition")
     a = ap.parse_args()
     c = build_context(load_config())
@@ -252,7 +285,7 @@ def main() -> None:
     save_status(c, a.project, state="running", step="", error="", pid=os.getpid(),
                 started_at=datetime.now().isoformat(timespec="seconds"), finished_at=None)
     try:
-        run(c, a.project, a.reference, a.n, a.rewrite)
+        run(c, a.project, a.reference, a.n, a.rewrite, a.composer)
         save_status(c, a.project, state="done", step="", finished_at=datetime.now().isoformat(timespec="seconds"))
     except BaseException as e:                     # noqa: BLE001 - written for the app's panel, then raised
         save_status(c, a.project, state="failed", error=str(e) or type(e).__name__,

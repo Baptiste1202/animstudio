@@ -242,3 +242,13 @@ def test_library_style_endpoint_and_new_projects(client, context):
     assert r["style"] == "realiste_1789" and r["with_images"]["realiste_1789"] == 0
     assert client.get("/api/characters").json()[0]["style"] == "realiste_1789"
     assert client.post("/api/projects", json={"title": "Réel"}).json()["style"] == "realiste_1789"
+
+
+def test_a_project_is_made_in_the_story_or_the_music_mode_and_can_switch(client):
+    modes = {m["id"]: m["name"] for m in client.get("/api/modes").json()}
+    assert modes == {"dessin_anime": "Histoire", "musique": "Musique"}
+    p = client.post("/api/projects", json={"title": "Chanson", "mode": "musique"}).json()
+    assert p["mode"] == "musique" and p["settings"]["rhythm"] == "epique"
+    p = client.patch(f"/api/projects/{p['id']}", json={"mode": "dessin_anime"}).json()
+    assert p["mode"] == "dessin_anime" and p["settings"]["rhythm"] == "nerveux"
+    assert client.patch(f"/api/projects/{p['id']}", json={"mode": "inconnu"}).status_code == 400

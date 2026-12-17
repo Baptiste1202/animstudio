@@ -499,6 +499,10 @@ export interface SongVersion { n: number; name: string; key: string; seed: numbe
   first_word_s?: number | null; tries?: number[]; model?: string; test?: string; lyrics_set?: string;
   voices?: { converter: string; key: string }[] }
 /** A composition of the same lyrics by another ACE-Step model (test bench, scripts/music_bench.py). */
+// A moment of the chosen song as the director hears it (pipeline/listen.py)
+export interface SongMoment { start: number; end: number; duration: number; kind: string; sung: boolean; singer: string;
+  text: string; picture: string; part: string; energy: "calme" | "moyen" | "fort" | "pic"; energy_db: number;
+  rise: string; burst: boolean }
 export interface SongTrial { name: string; key: string; model: string; seed: number; cfg?: number; shift?: number;
   timbre?: string | null; tags?: string;
   compute_s: number; seconds: number;

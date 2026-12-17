@@ -1,6 +1,6 @@
-# Mode « Dessin animé » (seul mode de la V1). Modifiable depuis l'interface.
+# Mode « Histoire » : un dessin animé parlé. Modifiable depuis l'interface. Le mode « Musique » (musique.yaml) part de lui.
 id: dessin_anime
-name: "Dessin animé"
+name: "Histoire"
 description: "Un pseudo-scénario devient un dessin animé vertical (9:16) d'au moins 60 s pour TikTok."
 
 allowed_styles: [illustratif_2d, 3d_stylise, peinture_arcane, peinture_versailles, realiste_1789, aquarelle_2d, anime]

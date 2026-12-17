@@ -27,6 +27,40 @@ flowchart TD
 | Retouches d'une scène | Projet, étape « Scènes » | `api/scene_images.py`, `pipeline/director.py` |
 | Fabrication | Projet, « Fabrication et export » | `production/run.py` (une seule commande) |
 
+## Deux modes : Histoire et Musique
+
+Chaque projet est en mode **Histoire** (`modes/dessin_anime.yaml` : un dessin animé parlé) ou **Musique**
+(`modes/musique.yaml`). Le mode se choisit à la création du projet et peut changer ensuite (en-tête du projet).
+Le mode Musique reprend tout le mode Histoire (`base: dessin_anime`) et n'écrit que ce qui change : le rythme
+« épique », et des règles ajoutées (`rules+:`) pour les lignes chantées et le spectaculaire.
+
+```mermaid
+flowchart LR
+    S["Scénario, analyse, bible"] --> C["Chanson<br/>parolier (Gemma) → HeartMuLa<br/>→ Whisper place les lignes"]
+    C --> E["Écoute de la version choisie<br/>pipeline/listen.py"]
+    E --> D["Découpage sur la chanson<br/>un plan par moment"]
+    D --> F["Scènes, fabrication"]
+```
+
+- **Le parolier** chante chaque réplique mot pour mot, avec peu de moments sans paroles : deux sections
+  instrumentales au plus, la chanson finit sur la voix.
+- **Le compositeur** est HeartMuLa 3B RL (Apache 2.0, `~/music-models/heartlib`, réglage `music:` de la
+  configuration). Il reçoit des étiquettes courtes, un seul genre en tête. ACE-Step turbo reste disponible pour
+  comparer.
+- **L'écoute** (`pipeline/listen.py`) découpe la version choisie en moments : chaque ligne chantée (qui, quand,
+  l'image prévue par le parolier) et chaque moment sans paroles (intro, solo, break, pause : plus de 5 s se coupe en
+  parties). Chaque moment a son énergie, mesurée sur le son : calme, moyenne, forte, pic, montée, explosion.
+  Le panneau Musique la montre (« Ce qu'entend le metteur en scène »).
+- **Le metteur en scène** écrit exactement un plan par moment. La durée et les paroles de chaque plan viennent de la
+  chanson. Un moment sans paroles reçoit une action qui fait avancer l'histoire, et plus la musique est forte, plus le
+  plan est spectaculaire. Pas d'ambiance ni de bruitage : la chanson est la bande-son.
+- **À faire : la fabrication d'un clip.** Couper la voix chantée de la version pour chaque plan (lèvres), puis
+  monter le film sur la chanson entière.
+
+**Plus tard, plusieurs séries.** Aujourd'hui, `serie.yaml` décrit une seule série (1789). Chaque série aura son
+univers, ses personnages, son style (réaliste, Arcane, animé japonais) et son mode par défaut (Histoire ou Musique) :
+par exemple une seconde série tirée de GTA.
+
 ## Où sont les règles (un seul endroit chacune)
 
 | Quoi | Fichier | Modifiable dans l'app |

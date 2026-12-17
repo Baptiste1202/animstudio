@@ -80,6 +80,7 @@ def get_project(project_id: str, c: AppContext = Depends(ctx)):
 
 class ProjectUpdate(BaseModel):
     title: str | None = None
+    mode: str | None = None                   # "dessin_anime" (Histoire) or "musique": the shots follow the song
     episode: int | None = None
     script: str | None = None
     style: str | None = None
@@ -118,6 +119,11 @@ def update_project(project_id: str, body: ProjectUpdate, c: AppContext = Depends
         changes["script"], changes["script_history"] = project.script, [v.model_dump() for v in project.script_history]
     if "settings" in changes:
         changes["settings"] = project.settings.model_copy(update=changes["settings"]).model_dump()
+    if changes.get("mode") and changes["mode"] != project.mode:
+        # a new mode brings its own pace (the music mode's epic one); the other settings stay the author's
+        rhythm = load_mode(c.root, changes["mode"]).defaults.get("rhythm")
+        settings = changes.get("settings") or project.settings.model_dump()
+        changes["settings"] = {**settings, **({"rhythm": rhythm} if rhythm else {})}
     if "title" in changes:
         changes["slug"] = c.repo.unique_slug(changes["title"], exclude_id=project.id)
     if changes.get("episode") is not None and changes["episode"] < 1:

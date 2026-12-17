@@ -296,8 +296,19 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
   const total = project.scenes.reduce((t, s) => t + s.duration_s, 0);
   const validated = project.scenes.filter((s) => s.validated).length;
 
+  const music = project.mode === "musique";
+
   return (
     <div className="stack">
+      {music ? (
+        <div className="card stack">
+          <h3 style={{ margin: 0 }}>Découpage sur la chanson</h3>
+          <p className="muted">Le metteur en scène écoute la version choisie (étape Chanson) : un plan par ligne chantée
+            et par moment sans paroles, à la durée de la musique. Les moments sans paroles reçoivent une action qui fait
+            avancer l'histoire ; plus la musique est forte, plus le plan est spectaculaire.</p>
+          {!project.music_chosen && <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
+        </div>
+      ) : (
       <div className="card stack">
         <div className="row">
           <h3 style={{ margin: 0 }}>Accroche (0 à 4 s)</h3>
@@ -320,6 +331,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
         {variants.length > 0 && <p className="muted">Tu peux modifier chaque variante ; la version enregistrée sert au
           prochain découpage. Une fois le découpage fait, l'accroche se modifie dans sa scène ci-dessous.</p>}
       </div>
+      )}
 
       <div className="card stack">
         <div className="row">
@@ -331,7 +343,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
           <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
                      primary={project.scenes.length === 0} />
         </div>
-        <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>
+        {!music && <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>}
         <p className="muted">Chaque personnage du casting a au moins une scène. Chaque scène se travaille ensuite dans
           l'atelier (étape Scènes) : plan, personnages, image, animation et voix au même endroit.</p>
       </div>

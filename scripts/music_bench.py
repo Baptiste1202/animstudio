@@ -88,11 +88,6 @@ HEART = SONG_MODELS / "heartlib"         # HeartMuLa 3B (Apache 2.0), lyrics in 
 LEVO = SONG_MODELS / "LeVo"              # LeVo 2 medium (Tencent), voice and band rendered apart
 
 
-def heartmula_lyrics(song: music.Song) -> str:
-    rename = {"[Pre-Chorus]": "[Prechorus]", "[Guitar Solo]": "[Interlude]", "[Breakdown]": "[Interlude]"}
-    return "\n".join(rename.get(r, r) for r in music.ace_lyrics(song, {}).splitlines() if r != "[Instrumental]")
-
-
 LEVO_SECTION = {"intro": "[intro-short]", "couplet": "[verse]", "pré-refrain": "[verse]", "refrain": "[chorus]",
                 "pont": "[bridge]", "solo": "[inst-short]", "break": "[inst-short]", "outro": "[outro-short]"}
 
@@ -116,32 +111,8 @@ def levo_description(song: music.Song) -> str:
     return f"{gender}, hard rock, intense, electric guitar and drums, the bpm is {song.bpm}."
 
 
-# HeartMuLa reads short tags, one genre first (its training used one genre per song); long descriptions such as
-# ACE-Step's are mostly ignored (17 Dec 2026: the author heard good singing in the wrong style). "metal" is said
-# to be weak: rock is its closest anchor.
-HEART_GENRES = (("metal", "rock"), ("punk", "rock"), ("rock", "rock"), ("hip hop", "hip-hop"), ("rap", "hip-hop"),
-                ("electro", "electronic"), ("disco", "disco"), ("funk", "funk"), ("reggae", "reggae"),
-                ("jazz", "jazz"), ("folk", "folk"), ("country", "country"), ("pop", "pop"))
-HEART_EXTRAS = {"rock": "electric guitar,drums,energetic,powerful,rebellious,intense", "hip-hop": "drums,bass,confident"}
-
-
-def heartmula_tags(song: music.Song) -> str:
-    t = song.tags.lower()
-    genre = next((g for k, g in HEART_GENRES if k in t), "pop")
-    return f"{genre},{'female' if 'female' in t else 'male'},{HEART_EXTRAS.get(genre, 'energetic')}"
-
-
 def render_heartmula(song: music.Song, base: Path, tags: str, version: str = "3B") -> Path:
-    work = base.parent / f"{base.name}_entrees"
-    work.mkdir(exist_ok=True)
-    (work / "lyrics.txt").write_text(heartmula_lyrics(song), encoding="utf-8")
-    (work / "tags.txt").write_text(tags, encoding="utf-8")
-    dst = base.parent / f"{base.name}.mp3"
-    subprocess.run([str(HEART / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path", "./ckpt",
-                    "--version", version, "--lyrics", str(work / "lyrics.txt"), "--tags", str(work / "tags.txt"),
-                    "--save_path", str(dst), "--max_audio_length_ms", str(int((music.seconds(song) + 30) * 1000)),
-                    "--lazy_load", "true"], cwd=HEART, check=True)
-    return dst
+    return music.heartmula_compose(load_config().music, song, base, tags, version)
 
 
 def render_levo(song: music.Song, base: Path, tags: str) -> Path:
@@ -221,7 +192,7 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
         # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
         name = (f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}".replace(".", "p") if shift else "")
                 + (f"_voix-{timbre}" if timbre else "") + (f"_tags-{tags.split(',')[0].strip()}" if tags else ""))
-        sent = tags or (heartmula_tags(song) if model.startswith("heartmula") else levo_description(song)
+        sent = tags or (music.heartmula_tags(song) if model.startswith("heartmula") else levo_description(song)
                         if model == "levo" else song.tags)
         graph = None
         with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai chanson {model}", pid):

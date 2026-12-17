@@ -751,7 +751,17 @@ def staging_problems(camera: str, animation: str, start: str, end: str, names: l
     return problems
 
 
-def check_breakdown(ctx: StoryContext):
+def sung(moments: list[dict], b: "BreakdownOut", slugs: list[str]) -> None:
+    """Music mode: each shot gets its moment's length and sung line (its singer's), whatever the agent wrote; the
+    song is the soundtrack (no ambience, no sound effects)."""
+    for s, m in zip(b.scenes, moments):
+        s.duration_s = m["duration"]
+        s.dialogues = ([DialogueOut(character=m["singer"], line=m["text"], emotion="passionate")]
+                       if m["sung"] and m["singer"] in slugs else [])
+        s.sfx, s.ambience = "", ""
+
+
+def check_breakdown(ctx: StoryContext, moments: list[dict] | None = None):
     lo, hi = ctx.scene_range
     hlo, hhi = ctx.hook_range
     target = ctx.planned_s
@@ -761,16 +771,21 @@ def check_breakdown(ctx: StoryContext):
 
     def check(b: BreakdownOut) -> list[str]:
         problems = []
-        if len(b.scenes) < 2:
+        if moments is not None:
+            if len(b.scenes) != len(moments):
+                return [f"{len(b.scenes)} plans : il en faut exactement {len(moments)}, un par moment de la chanson, "
+                        "dans l'ordre"]
+            sung(moments, b, ctx.slugs)
+        elif len(b.scenes) < 2:
             return ["il faut au moins deux scènes (l'accroche puis la suite)"]
-        if len(asked) < 2 and not ctx.no_dialogue:
+        if moments is None and len(asked) < 2 and not ctx.no_dialogue:
             asked.append(True)
             for said, missing in lost_words(ctx.project.script, [d.line for s in b.scenes for d in s.dialogues]):
                 problems.append(f"la réplique de l'auteur « {said} » n'est pas gardée mot pour mot (manque : "
                                 f"{', '.join(missing)}) : garde chacun de ses mots dans l'ordre ; trop longue pour un "
                                 "plan, coupe-la en plusieurs plans consécutifs du même personnage, jamais raccourcie")
         total = sum(s.duration_s for s in b.scenes)
-        if total < target:
+        if moments is None and total < target:
             problems.append(f"durée totale {total:g} s, il faut au moins {target} s")
         seen: set[str] = set()
         names = {m.slug: c.name for m, c in ctx.cast}
@@ -783,7 +798,12 @@ def check_breakdown(ctx: StoryContext):
                 d.character = _bare(d.character)
         for i, s in enumerate(b.scenes, 1):
             dlo, dhi = (hlo, hhi) if i == 1 else (lo, hi)
-            if not dlo - 0.01 <= s.duration_s <= dhi + 0.01:
+            if moments is not None:
+                m = moments[i - 1]
+                if m["sung"] and m["singer"] in ctx.slugs and m["singer"] not in s.characters:
+                    problems.append(f"plan {i} : {names.get(m['singer'], m['singer'])} chante, il est à l'image "
+                                    "(dans characters), bouche visible")
+            elif not dlo - 0.01 <= s.duration_s <= dhi + 0.01:
                 problems.append(f"scène {i} : {s.duration_s:g} s, attendu entre {dlo:g} et {dhi:g} s")
             unknown = [c for c in s.characters if c not in ctx.slugs]
             if unknown:
@@ -811,14 +831,14 @@ def check_breakdown(ctx: StoryContext):
             problems += [f"scène {i} : {p}" for p in staging_problems(
                 s.camera, s.animation_prompt, start, s.end_image_prompt, [names.get(c, c) for c in s.characters],
                 [n for slug, n in names.items() if slug not in s.characters])]
-            if s.dialogues and ctx.no_dialogue:
+            if s.dialogues and ctx.no_dialogue and moments is None:
                 problems.append(f"scène {i} : pas de dialogue dans ce film")
-            for d in s.dialogues:
+            for d in s.dialogues if moments is None else []:       # sung lines come from the song as they are
                 if (n := word_count(d.line)) > MAX_LINE_WORDS:
                     problems.append(f"scène {i} : réplique de {n} mots (« {d.line[:40]}… »), {LINE_WORDS} au plus : "
                                     "coupe-la en deux répliques sur deux plans, sans retirer un mot")
             words = sum(word_count(d.line) for d in s.dialogues)
-            if words > WORDS_PER_SECOND * s.duration_s + 1:
+            if moments is None and words > WORDS_PER_SECOND * s.duration_s + 1:
                 problems.append(f"scène {i} : {words} mots pour {s.duration_s:g} s, "
                                 f"{int(WORDS_PER_SECOND * s.duration_s)} au plus : allonge la scène (jusqu'à "
                                 f"{hi:g} s) ou coupe-la en deux plans, sans retirer de mots aux répliques")
@@ -885,21 +905,71 @@ def _video_defaults(cfg: AppConfig, talking: bool) -> dict:
     return {"video_provider": default, "voice_method": "tts", "lipsync_method": "none"}
 
 
-def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig) -> tuple[list[Scene], str, list[str]]:
+def music_breakdown_task(ctx: StoryContext, moments: list[dict], heard: str) -> str:
+    cast = ", ".join(f"[{s}]" for s in ctx.slugs) or "(aucun)"
+    return f"""## Ta tâche : le découpage du clip, sur la chanson (étape 4, mode musique)
+Le pseudo-scénario est devenu une chanson. Tu l'as écoutée : voici ses {len(moments)} moments, dans l'ordre, avec ce qui
+est chanté, par qui, et l'énergie de la musique (mesurée sur le son : « pic » = les moments les plus forts,
+« explosion » = la musique éclate après un moment plus calme, « montée » = elle grandit pendant le moment).
+
+{heard}
+
+Écris exactement {len(moments)} plans, un par moment, dans le même ordre : la durée et les paroles de chaque plan sont
+celles de son moment (tu n'as pas à les écrire : `duration_s` et `dialogues` sont remplis d'après la chanson ;
+laisse `sfx` et `ambience` vides, la chanson est la bande-son).
+- Un moment chanté : le plan montre celui qui chante (dans `characters`), de face ou de trois quarts, bouche visible,
+  qui chante avec conviction ; son action et son décor viennent de l'image prévue par le parolier et de l'histoire.
+  Celui à qui il chante peut être à l'image et réagir. Une ligne chantée par le chœur (un personnage hors casting) :
+  un plan de groupe ou d'action, sans gros plan de figurants.
+- Un moment sans paroles : un plan qui fait avancer l'histoire ou relance le gag (l'image prévue par le parolier
+  quand il y en a une), jamais un plan vide ou une simple réaction. Un moment coupé en parties (1/2, 2/2) : une
+  action par partie, qui s'enchaînent.
+- Le clip suit l'énergie : plus la musique est forte, plus le plan est grand et spectaculaire (contre-plongée,
+  contre-jour, ralenti, vent, poussière, étincelles) ; le plan le plus spectaculaire tombe sur une explosion ou un
+  pic. Un moment calme : un plan plus serré, plus intime. La caméra reste lente (le modèle vidéo saccade les
+  mouvements rapides) : la grandeur vient du cadre, de la lumière et du ralenti.
+- L'histoire du pseudo-scénario reste lisible : le spectateur comprend qui veut quoi et le gag, d'un plan à l'autre.
+- Chaque personnage du casting ({cast}) apparaît au moins une fois ; `characters` ne contient que des identifiants
+  du casting ; `location` reprend le nom exact d'un lieu de la bible, `view` un de ses axes quand il en a.
+- Le premier plan accroche dès la première image ; le clip tourne en boucle : le dernier plan reprend le cadre du
+  premier.
+- Les règles d'image, de raccord et de mise en scène ci-dessus valent toujours (pas de dos, pas de figurants en gros
+  plan, pas de mouvement rapide, une action simple par personnage). Donne aussi la légende TikTok et les hashtags."""
+
+
+def _mock_music_breakdown(ctx: StoryContext, moments: list[dict]) -> BreakdownOut:
+    b = _mock_breakdown(ctx)
+    first = b.scenes[0]
+    b.scenes = [first.model_copy(update={"summary": f"(simulation) moment {i + 1}",
+                                         "characters": [m["singer"]] if m["singer"] in ctx.slugs else first.characters})
+                for i, m in enumerate(moments)]
+    return b
+
+
+def breakdown(llm: LLMClient, ctx: StoryContext, cfg: AppConfig,
+              moments: list[dict] | None = None, heard: str = "") -> tuple[list[Scene], str, list[str]]:
+    """The episode cut into scenes. Music mode: `moments` is the chosen song as the director heard it
+    (pipeline/listen.py), one shot per moment, timed by the song."""
+    if moments is None:
+        task, mock = breakdown_task(ctx), (lambda: _mock_breakdown(ctx))
+    else:
+        task, mock = music_breakdown_task(ctx, moments, heard), (lambda: _mock_music_breakdown(ctx, moments))
     out = llm.structured(output_model=BreakdownOut, system=ctx.mode.system_prompt,
-                         user=brief(ctx, with_hook=True) + "\n\n" + breakdown_task(ctx), purpose="breakdown",
-                         project_id=ctx.project.id, check=check_breakdown(ctx),
-                         mock_answer=lambda: _mock_breakdown(ctx))
+                         user=brief(ctx, with_hook=moments is None) + "\n\n" + task, purpose="breakdown",
+                         project_id=ctx.project.id, check=check_breakdown(ctx, moments), mock_answer=mock)
+    if moments is not None:
+        sung(moments, out, ctx.slugs)         # the mock and a check that stopped early go through it too
     ambience = {loc.name.strip().lower(): loc.ambience for loc in ctx.project.bible.locations}
     scenes = []
     for i, s in enumerate(out.scenes):
         scenes.append(Scene(
             use_last_image=s.continues_previous and i > 0, end_image_prompt=s.end_image_prompt.strip(),
-            ambience=s.ambience.strip() or ambience.get(s.location.strip().lower(), ""),
+            ambience="" if moments is not None else s.ambience.strip() or ambience.get(s.location.strip().lower(), ""),
             project_id=ctx.project.id, order=i, is_hook=i == 0, summary=s.summary.strip(),
             script_excerpt=s.script_excerpt.strip(), location=s.location.strip(), characters=s.characters,
             view=s.view.strip() if s.view.strip() in {v.id for v in ctx.views(s.location)} else "",
             duration_s=s.duration_s, image_prompt=s.image_prompt.strip(), animation_prompt=s.animation_prompt.strip(),
+            **({"start_s": moments[i]["start"]} if moments is not None else {}),
             camera=s.camera.strip(), sfx=s.sfx.strip(), card=s.card.strip(),
             dialogues=[DialogueLine(character=d.character, line=d.line.strip().strip('"«» '), emotion=d.emotion)
                        for d in s.dialogues],

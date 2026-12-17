@@ -19,6 +19,7 @@ import difflib
 import json
 import re
 import shutil
+import subprocess
 import time
 import unicodedata
 import urllib.request
@@ -26,6 +27,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from animstudio.core.config import MusicConfig
 from animstudio.pipeline.clip_check import _words
 
 SONGS = "library/musiques"
@@ -65,6 +67,7 @@ def references(storage_root: Path) -> list[dict]:
     return [reference(storage_root, p.parent.name) for p in sorted((storage_root / SONGS).glob("*/musique.json"))]
 
 
+MAX_INSTRUMENTAL = 2    # sections without words (intro aside): the author wants few of them (17 Dec 2026)
 FIRST_WORD_S = 3.0      # the first sung word within the first seconds: it holds the viewer (author, 16 Dec 2026)
 
 
@@ -95,8 +98,10 @@ Règles :
   répliques différentes dans un refrain (le compositeur les fond en une phrase qui ne veut rien dire). Tu n'inventes
   aucune parole.
 - Une ligne chantée fait au plus 12 syllabes ; une réplique plus longue se coupe en deux lignes.
-- Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Une section instrumentale (solo, break,
-  outro sans voix) dure 2 à 4 mesures, une intro une mesure au plus ; chacune montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
+- Sections : intro, couplet, pré-refrain, refrain, pont, solo, break, outro. Peu de moments sans paroles : deux
+  sections instrumentales au plus dans toute la chanson (un solo, un break), jamais deux à la suite, et la chanson
+  finit sur la voix (pas d'outro instrumentale). Une section instrumentale dure 2 à 4 mesures, une intro une mesure
+  au plus ; chacune montre un gag visuel du scénario (picture : ce qu'on voit, concret et filmable, par
   exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
 - La chanson commence par la voix : la première réplique est chantée dans les 2 à 3 premières secondes (pas
   d'intro, ou une intro d'une seule mesure). Le gag qu'aurait montré l'intro va dans un break plus loin.
@@ -158,6 +163,15 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
     if lead * 4 * 60 / song.bpm > FIRST_WORD_S:
         problems.append(f"{lead} mesures avant la première réplique ({lead * 240 / song.bpm:.1f} s) : la voix arrive "
                         f"dans les {FIRST_WORD_S:g} premières secondes (une mesure d'intro au plus)")
+    # Few moments without words (author, 17 Dec 2026): the clip has to fill each one with a shot that tells something
+    bare = [s for s in song.sections if not s.lines and s.kind != "intro"]
+    if len(bare) > MAX_INSTRUMENTAL:
+        problems.append(f"{len(bare)} sections instrumentales : {MAX_INSTRUMENTAL} au plus (un solo, un break), les "
+                        "autres moments sont chantés")
+    if any(not a.lines and not b.lines for a, b in zip(song.sections, song.sections[1:])):
+        problems.append("deux sections instrumentales à la suite : sépare-les par une section chantée")
+    if song.sections and not song.sections[-1].lines:
+        problems.append("la chanson finit sur la voix : pas d'outro instrumentale")
     length = seconds(fit_bars(song.model_copy(deep=True)))
     if length < 20:
         problems.append(f"durée de {length:.0f} s : chante toutes les répliques du scénario")
@@ -213,6 +227,52 @@ def ace_lyrics(song: Song, names: dict[str, str]) -> str:
         out += [l.text for l in s.lines] if s.lines else ["[Instrumental]"]
         out.append("")
     return "\n".join(out).strip()
+
+
+# --- HeartMuLa, the app's composer -----------------------------------------------------------------------------
+
+# HeartMuLa reads short tags, one genre first (its training used one genre per song); long descriptions such as
+# ACE-Step's are mostly ignored (17 Dec 2026: good singing in the wrong style). "metal" is said to be weak: rock is
+# its closest anchor.
+HEART_GENRES = (("metal", "rock"), ("punk", "rock"), ("rock", "rock"), ("hip hop", "hip-hop"), ("rap", "hip-hop"),
+                ("electro", "electronic"), ("disco", "disco"), ("funk", "funk"), ("reggae", "reggae"),
+                ("jazz", "jazz"), ("folk", "folk"), ("country", "country"), ("pop", "pop"))
+HEART_EXTRAS = {"rock": "electric guitar,drums,energetic,powerful,rebellious,intense", "hip-hop": "drums,bass,confident"}
+
+
+def heartmula_tags(song: Song) -> str:
+    t = song.tags.lower()
+    genre = next((g for k, g in HEART_GENRES if k in t), "pop")
+    return f"{genre},{'female' if 'female' in t else 'male'},{HEART_EXTRAS.get(genre, 'energetic')}"
+
+
+def heartmula_lyrics(song: Song) -> str:
+    """ACE-Step's layout with HeartMuLa's section names; an instrumental section is its header alone."""
+    rename = {"[Pre-Chorus]": "[Prechorus]", "[Guitar Solo]": "[Interlude]", "[Breakdown]": "[Interlude]"}
+    return "\n".join(rename.get(r, r) for r in ace_lyrics(song, {}).splitlines() if r != "[Instrumental]")
+
+
+def heartmula_compose(cfg: MusicConfig, song: Song, base: Path, tags: str | None = None,
+                      version: str | None = None) -> Path:
+    """One draw of the song (HeartMuLa has no seed: each run is a new one) in base.mp3; its inputs in base_entrees/.
+    The caller holds the card (GPU queue) and has freed it."""
+    work = base.parent / f"{base.name}_entrees"
+    work.mkdir(parents=True, exist_ok=True)
+    (work / "lyrics.txt").write_text(heartmula_lyrics(song), encoding="utf-8")
+    (work / "tags.txt").write_text(tags or heartmula_tags(song), encoding="utf-8")
+    dst = base.parent / f"{base.name}.mp3"
+    heart = cfg.heartmula_dir
+    log = work / "heartmula.log"
+    with open(log, "w", encoding="utf-8") as out:
+        p = subprocess.run([str(heart / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path",
+                            "./ckpt", "--version", version or cfg.heartmula_version, "--lyrics", str(work / "lyrics.txt"),
+                            "--tags", str(work / "tags.txt"), "--save_path", str(dst),
+                            "--max_audio_length_ms", str(int((seconds(song) + 30) * 1000)), "--lazy_load", "true"],
+                           cwd=heart, stdout=out, stderr=subprocess.STDOUT)
+    if p.returncode or not dst.is_file():
+        tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+        raise RuntimeError("HeartMuLa a échoué : " + " / ".join(tail))
+    return dst
 
 
 # ACE-Step 1.5 models: the 2B turbo all-in-one checkpoint, or a 4B "XL" diffusion model with the turbo checkpoint's

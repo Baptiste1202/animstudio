@@ -20,6 +20,7 @@ from animstudio.core.catalog import CatalogError, load_mode, load_styles
 from animstudio.core.repository import HookSceneProtected
 from animstudio.core.schemas import Hook, Project, Scene, Status, Version
 from animstudio.pipeline import director, story
+from animstudio.production import song
 
 router = APIRouter(prefix="/api/projects/{project_id}/story", tags=["story"])
 
@@ -146,7 +147,14 @@ def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx))
     def fn(project: Project, sc: story.StoryContext):
         if project.scenes and not body.replace:
             raise HookSceneProtected("le projet a déjà des scènes : confirme leur remplacement")
-        scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)
+        if project.mode == "musique":           # the shots follow the chosen song, as the director heard it
+            try:
+                moments, heard = song.listening(c, project.id)
+            except ValueError as e:
+                raise CatalogError(str(e)) from None
+            scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg, moments, heard)
+        else:
+            scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)
         c.repo.replace_scenes(project.id, scenes)
         fresh = c.repo.get_project(project.id, with_scenes=False)
         fresh.caption, fresh.hashtags = caption, hashtags

@@ -1,0 +1,30 @@
+# Mode « Musique » : l'épisode devient une chanson, le clip suit la musique. Il reprend tout le mode « Histoire »
+# (dessin_anime.yaml) et ne dit ici que ce qui change. Une clé qui finit par « + » ajoute ses règles à celles du mode
+# de base.
+id: musique
+base: dessin_anime
+name: "Musique"
+description: "Les répliques du scénario deviennent une chanson ; le metteur en scène écoute la version choisie et découpe le clip sur la musique."
+
+defaults:
+  rhythm: epique
+
+rhythms:
+  epique:
+    name: "Épique (clip musical)"
+    scene_duration_s: [1.5, 5]
+    camera: "music-video cinematography: low angles on the powerful, slow crane and rising shots, slow-motion, backlight and lens flares, wind in hair and clothes, big slow push-ins on the chorus; static or slow while a line is sung"
+    motion: "big, slow, heroic movements; the singer sings with conviction, chest out, gestures on the beat"
+    dialogues: "sung lines, one per shot, timed by the song"
+    transitions: "hard cut on the beat"
+    music_bpm: [110, 140]
+
+dialogue:
+  rules+:
+    - "Mode musique : les répliques sont chantées, à la place et dans l'ordre où la chanson les chante. Le plan d'une ligne chantée montre celui qui la chante, de face ou de trois quarts, bouche visible ; chanter remplace parler."
+    - "Mode musique : les moments sans paroles sont imposés par la chanson (intro, solo, break). Ils ne sont pas des plans muets à éviter : chacun montre une action qui fait avancer l'histoire ou relance le gag, jamais un plan vide ou une simple réaction."
+
+staging:
+  rules+:
+    - "Mode musique : on vise le spectaculaire et l'épique, comme un clip de rock : contre-plongées, lumière à contre-jour, vent dans les cheveux et les capes, ralentis, poussière, étincelles, drapeaux. Plus la musique est forte, plus le plan est grand ; sur une explosion de la musique, le plan le plus spectaculaire du clip. Sur un moment calme, un plan plus serré et plus intime."
+    - "Mode musique : la caméra reste lente même quand c'est épique (le modèle vidéo saccade les mouvements rapides) : la grandeur vient du cadrage, de la lumière et du ralenti, pas de la vitesse."

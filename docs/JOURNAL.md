@@ -1007,6 +1007,35 @@ Les mêmes paroles ont été composées par plusieurs modèles, puis notées par
 L'auteur note désormais chaque essai de 0 à 5 étoiles dans le panneau Musique. Un classement montre les meilleurs et
 les pires : c'est lui qui décidera du compositeur.
 
+### Le mode Musique : le metteur en scène écoute la chanson (17 déc.)
+
+L'auteur a validé HeartMuLa pour avancer. Ses critères : deux voix distinctes, une bonne musique, des paroles
+qu'on comprend, des voix pas métalliques. Le timbre exact des personnages compte moins.
+
+HeartMuLa devient le compositeur de l'application : HeartMuLa 3B RL, avec des étiquettes courtes. Comme avant, trois
+compositions au plus par version, et Whisper garde celle qui chante le mieux les paroles.
+
+**Le mode Musique.** Un projet est désormais en mode Histoire ou en mode Musique. En mode Musique, une étape
+« Chanson » vient avant le découpage, et le découpage part de la musique, plus du scénario seul. Le mode Musique
+s'écrit en quelques lignes : il hérite du mode Histoire et n'ajoute que ses règles (rythme épique, lignes chantées,
+spectaculaire).
+
+**Écouter avant de découper.** Un modèle de langage n'entend pas le son. On lui décrit donc la chanson, mesurée :
+- **où chaque ligne est chantée**, et par qui : Whisper, déjà utilisé pour noter les versions ;
+- **les moments sans paroles**, à remplir ;
+- **l'énergie de chaque moment**, comparée au reste du morceau : calme, forte, pic, montée, et l'« explosion »
+  quand la musique éclate après un moment calme.
+
+Le metteur en scène écrit un plan par moment, et ne choisit ni la durée ni les paroles : elles viennent de la
+chanson. Les moments sans paroles reçoivent une action qui fait avancer l'histoire. Le plan le plus spectaculaire
+tombe sur une explosion de la musique. La caméra reste lente : la grandeur vient du cadre, de la lumière et du ralenti.
+
+**Moins de moments sans paroles.** Le parolier a maintenant une limite : deux sections instrumentales au plus, et
+la chanson finit sur la voix.
+
+**Prochaine étape.** La fabrication d'un clip : la voix chantée découpée plan par plan pour les lèvres, et le film
+monté sur la chanson.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

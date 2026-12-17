@@ -106,3 +106,13 @@ def rate(project_id: str, body: Rate, c: AppContext = Depends(ctx)):
     except ValueError as e:
         raise CatalogError(str(e)) from None
     return project_music(project_id, c)
+
+
+@router.get("/api/projects/{project_id}/music/listen")
+def listen_to_chosen(project_id: str, c: AppContext = Depends(ctx)):
+    """What the director hears in the chosen version: its moments, sung or not, and the music's energy."""
+    try:
+        moments, text = song.listening(c, project_id)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return {"moments": moments, "text": text}

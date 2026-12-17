@@ -106,17 +106,45 @@ def list_modes(root: Path) -> list[ModeDefinition]:
     return [load_mode(root, p.stem) for p in sorted((root / "modes").glob("*.yaml"))]
 
 
+def _merge(base: dict, child: dict) -> dict:
+    """A mode built on another (`base:`): mappings are merged, other values replaced; a key ending in "+" adds its
+    list to the base's (e.g. `rules+:` adds rules to the base mode's)."""
+    out = dict(base)
+    for k, v in child.items():
+        if k.endswith("+"):
+            out[k[:-1]] = list(out.get(k[:-1], [])) + list(v)
+        elif isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def _resolve(root: Path, data: dict, seen: tuple[str, ...] = ()) -> dict:
+    base = data.pop("base", None)
+    if not base:
+        return data
+    if base in seen:
+        raise CatalogError(f"modes qui se citent en boucle : {' → '.join((*seen, base))}")
+    p = mode_path(root, base)
+    if not p.is_file():
+        raise CatalogError(f"mode de base inconnu : {base}")
+    return _merge(_resolve(root, yaml.safe_load(p.read_text(encoding="utf-8")), (*seen, base)), data)
+
+
 def load_mode(root: Path, mode_id: str) -> ModeDefinition:
     p = mode_path(root, mode_id)
     if not p.is_file():
         raise CatalogError(f"mode inconnu : {mode_id}")
-    return ModeDefinition.model_validate(yaml.safe_load(p.read_text(encoding="utf-8")))
+    data = yaml.safe_load(p.read_text(encoding="utf-8"))
+    return ModeDefinition.model_validate(_resolve(root, data, (data.get("id", mode_id),)))
 
 
 def save_mode_text(root: Path, mode_id: str, text: str) -> ModeDefinition:
     """Validate then save the raw YAML edited in the UI (keeps the user's comments)."""
     try:
-        mode = ModeDefinition.model_validate(yaml.safe_load(text))
+        data = yaml.safe_load(text)
+        mode = ModeDefinition.model_validate(_resolve(root, data, (data.get("id", mode_id),)))
     except Exception as e:  # yaml or pydantic error: shown to the user as is
         raise CatalogError(f"YAML invalide : {e}") from e
     if mode.id != mode_id:

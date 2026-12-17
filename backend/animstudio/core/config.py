@@ -103,6 +103,13 @@ class NewsConfig(BaseModel):
     max_headlines: int = 90            # the series the stories are transposed into: serie.yaml (core/series.py)
 
 
+class MusicConfig(BaseModel):
+    """Music mode's composer: HeartMuLa (Apache 2.0, chosen by the author on 17 Dec 2026: good music, clear lyrics,
+    voices not metallic), run from its own folder and environment."""
+    heartmula_dir: Path = Path.home() / "music-models" / "heartlib"
+    heartmula_version: str = "RL3B"      # ckpt/HeartMuLa-oss-<version>: the January 2026 RL one follows styles best
+
+
 class BudgetConfig(BaseModel):
     default_project_usd: float = 5.0
     confirm_above_usd: float = 0.5
@@ -120,6 +127,7 @@ class AppConfig(BaseModel):
     providers: dict[str, dict[str, ProviderConfig]] = Field(default_factory=dict)
     budget: BudgetConfig = Field(default_factory=BudgetConfig)
     news: NewsConfig = Field(default_factory=NewsConfig)
+    music: MusicConfig = Field(default_factory=MusicConfig)
 
     @property
     def storage_dir(self) -> Path:
