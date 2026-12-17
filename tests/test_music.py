@@ -11,11 +11,11 @@ def _song(*sections):
 
 def test_a_song_sings_every_line_word_for_word_and_in_order():
     ok = _song(SongSection(kind="intro", bars=1, picture="le boulet s'écrase sur les pavés"),
-               SongSection(kind="couplet", bars=16, lines=[SongLine(singer="marine-lepen", text="Le sacrifice est le prix"),
+               SongSection(kind="couplet", bars=4, lines=[SongLine(singer="marine-lepen", text="Le sacrifice est le prix"),
                                                            SongLine(singer="marine-lepen", text="de la victoire !")]),
-               SongSection(kind="refrain", bars=16, lines=[SongLine(singer="lena", text="C'est quoi ce délire ?"),
+               SongSection(kind="refrain", bars=4, lines=[SongLine(singer="lena", text="C'est quoi ce délire ?"),
                                                            SongLine(singer="lena", text="Tu t'es évadée d'où ?")]),
-               SongSection(kind="refrain", bars=4, lines=[SongLine(singer="lena", text="C'est quoi ce délire ?")]))
+               SongSection(kind="refrain", bars=2, lines=[SongLine(singer="lena", text="C'est quoi ce délire ?")]))
     assert song_problems(ok, LINES) == []
     changed = _song(SongSection(kind="couplet", bars=30, lines=[
         SongLine(singer="marine-lepen", text="Le sacrifice c'est le prix de la victoire !"),
@@ -101,16 +101,26 @@ def test_the_lyrics_follow_the_pseudo_script(tmp_path):
     assert song_run.lyrics_stale(c, "p", [{**lines[0], "text": "On dirait plutôt que t'as le seum."}])
 
 
-def test_a_sung_section_gets_two_bars_per_line_and_a_long_song_is_fine():
-    # 16 Dec 2026: 7 lines in 7 bars, ACE-Step swallowed a third of them; dialogue before duration
+def test_a_sung_section_gets_two_bars_per_line_and_a_song_lasts_a_minute_at_most():
+    # 16 Dec 2026: 7 lines in 7 bars, ACE-Step swallowed a third of them; 17 Dec: a minute at most (author)
     from animstudio.pipeline.music import fit_bars
     lines = [SongLine(singer="lena", text=f"Ligne numéro {i} du couplet") for i in range(7)]
     song = _song(SongSection(kind="couplet", bars=7, lines=lines), *[
         SongSection(kind="couplet", bars=2, lines=[SongLine(singer="lena", text="Encore une ligne")]) for _ in range(30)])
     problems = song_problems(song, [])
     assert song.sections[0].bars == 7          # the check does not change the song it reads
-    assert not any("durée" in p for p in problems)
     assert fit_bars(song).sections[0].bars == 14 and seconds(song) > 90
+    assert any("une minute au plus" in p for p in problems)
+
+
+def test_lines_left_out_of_a_full_minute_are_fine_but_not_when_there_is_room():
+    script = [{"char": "lena", "text": f"Réplique numéro {i} de Léna"} for i in range(20)]
+    full = _song(*[SongSection(kind="couplet", bars=2, lines=[SongLine(singer="lena", text=x["text"])])
+                   for x in script[:16]])                     # 16 lines x 2 bars at 129 BPM = 59.5 s
+    assert not any("absente" in p for p in song_problems(full, script))
+    short = _song(*[SongSection(kind="couplet", bars=2, lines=[SongLine(singer="lena", text=x["text"])])
+                    for x in script[:6]])
+    assert sum("absente" in p for p in song_problems(short, script)) == 14
 
 
 def test_the_author_rates_versions_voices_and_trials_from_0_to_5_stars(client, context):

@@ -67,6 +67,7 @@ def references(storage_root: Path) -> list[dict]:
     return [reference(storage_root, p.parent.name) for p in sorted((storage_root / SONGS).glob("*/musique.json"))]
 
 
+MAX_SONG_S = 60.0       # a song lasts a minute at most (author, 17 Dec 2026)
 MAX_INSTRUMENTAL = 2    # sections without words (intro aside): the author wants few of them (17 Dec 2026)
 FIRST_WORD_S = 3.0      # the first sung word within the first seconds: it holds the viewer (author, 16 Dec 2026)
 
@@ -91,8 +92,11 @@ environ une minute). Cet épisode devient une chanson rock / métal, dans l'espr
 humour, refrain hymne repris en chœur), sans jamais reprendre ses paroles ni sa mélodie.
 
 Règles :
-- Toutes les répliques du scénario sont chantées mot pour mot, dans l'ordre, par le personnage qui les dit. Tu peux
+- Les répliques du scénario sont chantées mot pour mot, dans l'ordre, par le personnage qui les dit. Tu peux
   couper une longue réplique en deux lignes chantées, jamais changer un mot, ni en ajouter, ni en enlever.
+- La chanson dure une minute au plus. Si toutes les répliques n'y tiennent pas, garde celles qui racontent l'histoire
+  et le gag (l'ouverture, le conflit, la chute) et laisse les autres : on retire des répliques entières, on n'en
+  raccourcit jamais une, on n'en invente jamais.
 - Le refrain est UNE seule réplique forte et courte du scénario (10 syllabes au plus, la plus drôle ou la plus
   absurde), reprise mot pour mot, chantée une ou deux fois de suite ; il revient deux fois dans la chanson. Jamais deux
   répliques différentes dans un refrain (le compositeur les fond en une phrase qui ne veut rien dire). Tu n'inventes
@@ -105,7 +109,7 @@ Règles :
   exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
 - La chanson commence par la voix : la première réplique est chantée dans les 2 à 3 premières secondes (pas
   d'intro, ou une intro d'une seule mesure). Le gag qu'aurait montré l'intro va dans un break plus loin.
-- Durée : celle qu'il faut pour chanter toutes les répliques sans les presser. Une section chantée compte 2 mesures
+- Durée : une minute au plus, sans presser les répliques. Une section chantée compte 2 mesures
   par ligne chantée (bars = 2 × nombre de lignes), une section instrumentale 2 à 4 mesures. Ne raccourcis jamais une
   section chantée pour tenir une durée : pressées, les lignes sont avalées ou fondues par le compositeur.
 - picture des sections chantées : qui chante et ce qu'il fait, en une phrase.
@@ -126,7 +130,11 @@ def song_request(title: str, lines: list[dict], names: dict[str, str], ref: dict
     if looks:
         parts += ["", "Qui chante (la voix doit leur ressembler) :"]
         parts += [f"- {names.get(s, s)} : {looks[s]}" for s in dict.fromkeys(x["char"] for x in lines) if s in looks]
-    parts += ["", f"Tempo de la chanson : {ref.get('bpm', 120)} BPM (garde-le)."]
+    bpm = ref.get("bpm", 120)
+    line_s = BARS_PER_LINE * 4 * 60 / bpm
+    parts += ["", f"Tempo de la chanson : {bpm} BPM (garde-le). À ce tempo, une ligne chantée dure {line_s:.1f} s : "
+              f"{int(MAX_SONG_S / line_s)} lignes chantées au plus en tout (refrains et moments sans paroles compris, "
+              f"une minute au plus)."]
     return "\n".join(parts)
 
 
@@ -136,14 +144,24 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
     sung = [(l.singer, _words(l.text)) for s in song.sections for l in s.lines]
     flat = [w for _, ws in sung for w in ws]
     pos = 0
+    length = seconds(fit_bars(song.model_copy(deep=True)))
+    line_s = BARS_PER_LINE * 4 * 60 / song.bpm
+    absent = []
     for x in lines:
         want = _words(x["text"])
         # the line, possibly split over consecutive sung lines, found at or after the previous one
         found = next((i for i in range(pos, len(flat) - len(want) + 1) if flat[i:i + len(want)] == want), None)
         if found is None:
-            problems.append(f"réplique absente ou modifiée (mot pour mot, dans l'ordre) : « {x['text']} »")
+            absent.append(x["text"])
         else:
             pos = found + len(want)
+    # a minute at most (author, 17 Dec 2026): whole lines may be left out, but only when there is no room for them
+    if absent and length + line_s <= MAX_SONG_S:
+        problems += [f"réplique absente ou modifiée (mot pour mot, dans l'ordre), alors qu'il reste de la place dans "
+                     f"la minute : « {t} »" for t in absent]
+    if length > MAX_SONG_S + 0.5:
+        problems.append(f"chanson de {length:.0f} s : une minute au plus ; retire des répliques entières (garde "
+                        "l'ouverture, le conflit et la chute), ou chante le refrain moins souvent")
     texts = {" ".join(_words(x["text"])) for x in lines}
     for singer, ws in sung:
         if ws and not any(" ".join(ws) in t for t in texts):
@@ -172,7 +190,6 @@ def song_problems(song: Song, lines: list[dict]) -> list[str]:
         problems.append("deux sections instrumentales à la suite : sépare-les par une section chantée")
     if song.sections and not song.sections[-1].lines:
         problems.append("la chanson finit sur la voix : pas d'outro instrumentale")
-    length = seconds(fit_bars(song.model_copy(deep=True)))
     if length < 20:
         problems.append(f"durée de {length:.0f} s : chante toutes les répliques du scénario")
     return problems
@@ -267,7 +284,8 @@ def heartmula_compose(cfg: MusicConfig, song: Song, base: Path, tags: str | None
         p = subprocess.run([str(heart / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path",
                             "./ckpt", "--version", version or cfg.heartmula_version, "--lyrics", str(work / "lyrics.txt"),
                             "--tags", str(work / "tags.txt"), "--save_path", str(dst),
-                            "--max_audio_length_ms", str(int((seconds(song) + 30) * 1000)), "--lazy_load", "true"],
+                            "--max_audio_length_ms", str(int((min(seconds(song), MAX_SONG_S) + 15) * 1000)),
+                            "--lazy_load", "true"],
                            cwd=heart, stdout=out, stderr=subprocess.STDOUT)
     if p.returncode or not dst.is_file():
         tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]

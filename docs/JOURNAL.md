@@ -1033,6 +1033,12 @@ tombe sur une explosion de la musique. La caméra reste lente : la grandeur vien
 **Moins de moments sans paroles.** Le parolier a maintenant une limite : deux sections instrumentales au plus, et
 la chanson finit sur la voix.
 
+**Choisir son compositeur, une minute au plus.** À l'étape Chanson, l'auteur coche les compositeurs : nos trois
+meilleurs, HeartMuLa 3B RL, HeartMuLa 3B et ACE-Step turbo. Chacun compose 3 versions, puis l'auteur les note et
+choisit. Une chanson dure désormais une minute au plus. Si toutes les répliques n'y tiennent pas, le parolier garde
+celles qui racontent l'histoire et le gag, mot pour mot : on retire des répliques entières, on n'en raccourcit
+jamais une.
+
 **Prochaine étape.** La fabrication d'un clip : la voix chantée découpée plan par plan pour les lèvres, et le film
 monté sur la chanson.
 

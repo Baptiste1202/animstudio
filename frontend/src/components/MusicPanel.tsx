@@ -32,13 +32,23 @@ export default function MusicPanel({ project }: { project: Project }) {
     if (!reference && refs.data?.length) setReference(project.music_reference || refs.data[0].slug);
   }, [refs.data, reference, project.music_reference]);
   const [n, setN] = useState(3);
-  const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite), onSuccess: set });
+  // the composers ticked for the next versions (all of the top ones by default), remembered in this browser
+  const [models, setModels] = useState<string[]>(() => remember("music-composers").split(",").filter(Boolean));
+  const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite, ticked),
+                                onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
   const [versionsOpen, setVersionsOpen] = useState(() => remember("music-versions-open") !== "0");
   useEffect(() => { remember("music-versions-open", versionsOpen ? "1" : "0"); }, [versionsOpen]);
   const rate = useMutation({ mutationFn: ({ name, stars }: { name: string; stars: number | null }) =>
     api.rateMusic(project.id, name, stars), onSuccess: set });
   const m = music.data;
+  const offered = m?.composers ?? [];
+  const ticked = models.length ? models.filter((x) => offered.some((o) => o.id === x)) : offered.map((o) => o.id);
+  const tick = (id: string, on: boolean) => {
+    const next = on ? [...ticked, id] : ticked.filter((x) => x !== id);
+    remember("music-composers", next.join(","));
+    setModels(next.length ? next : ["-"]);              // "-": none ticked (an empty list means all)
+  };
   const running = m?.status.state === "running";
   const ref = refs.data?.find((r) => r.slug === reference);
   const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
@@ -60,20 +70,25 @@ export default function MusicPanel({ project }: { project: Project }) {
       <strong>Musique : l'épisode en chanson</strong>
       <span className="muted">Les répliques sont chantées mot pour mot sur un morceau rock / métal dans l'esprit d'une
         chanson de référence (son style seulement : ni ses paroles, ni sa mélodie, ni sa voix). Le parolier écrit la
-        chanson, puis le compositeur en fait plusieurs versions : écoute-les et choisis-en une, le clip sera monté
-        dessus. Sans chanson choisie, l'épisode reste parlé.</span>
+        chanson (une minute au plus), puis chaque compositeur coché en fait plusieurs versions : écoute-les, note-les
+        et choisis-en une, le clip sera monté dessus.</span>
       <div className="row" style={{ flexWrap: "wrap", alignItems: "center" }}>
         <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>Référence
           <select value={reference} onChange={(e) => setReference(e.target.value)} disabled={running}>
             {(refs.data ?? []).map((r) => <option key={r.slug} value={r.slug}>{r.artist} · {r.title} ({r.bpm} BPM)</option>)}
           </select></label>
-        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>versions
+        <span>Compositeurs :</span>
+        {offered.map((o) => (
+          <label key={o.id} className="row" style={{ gap: 4 }}>
+            <input type="checkbox" style={{ width: "auto" }} checked={ticked.includes(o.id)} disabled={running}
+                   onChange={(e) => tick(o.id, e.target.checked)} />{o.name}</label>))}
+        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>versions chacun
           <input type="number" min={1} max={6} value={n} style={{ width: 56 }} onChange={(e) => setN(Number(e.target.value))} /></label>
         {!m?.song
-          ? <button className="primary" disabled={!reference || running || compose.isPending} onClick={() => compose.mutate(false)}>
+          ? <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending} onClick={() => compose.mutate(false)}>
               Écrire la chanson et la composer</button>
           : <>
-              <button className="primary" disabled={!reference || running || compose.isPending} onClick={() => compose.mutate(false)}
+              <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending} onClick={() => compose.mutate(false)}
                       title={m.lyrics_stale ? "Le parolier réécrit d'abord les paroles sur le pseudo-scénario actuel" : "Mêmes paroles, autres versions"}>
                 {m.lyrics_stale ? "Réécrire les paroles et composer" : "Composer d'autres versions"}</button>
               <button disabled={!reference || running || compose.isPending}
@@ -84,8 +99,8 @@ export default function MusicPanel({ project }: { project: Project }) {
       {m?.lyrics_stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : les prochaines versions
         seront composées sur des paroles réécrites à partir du pseudo-scénario actuel.</p>}
       {ref && <span className="muted">{ref.style_tags}</span>}
-      {running && <p className="notice">En cours : {m?.status.step || "démarrage"}… (une minute par version, à son tour
-        sur la carte graphique)</p>}
+      {running && <p className="notice">En cours : {m?.status.step || "démarrage"}… (une à deux minutes par version, à son
+        tour sur la carte graphique)</p>}
       {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
       {compose.error && <p className="error">{compose.error.message}</p>}
       {choose.error && <p className="error">{choose.error.message}</p>}
@@ -109,8 +124,9 @@ export default function MusicPanel({ project }: { project: Project }) {
           {m!.proposals.map((v) => (
             <div key={v.name} className="stack" style={{ gap: 4, borderTop: "1px solid var(--border, #ddd)", paddingTop: 6 }}>
             <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ minWidth: 90 }} title={v.model ? MODEL[v.model] ?? v.model : ""}>Version {v.n}
-                {v.model?.startsWith("heartmula") && <span className="muted"> · HeartMuLa</span>}</span>
+              <span style={{ minWidth: 200 }} title={v.model ? MODEL[v.model] ?? v.model : ""}>Version {v.n}
+                {v.model && <span className="muted"> · {offered.find((o) => o.id === v.model)?.name
+                  ?? (v.model.startsWith("heartmula") ? "HeartMuLa" : "ACE-Step turbo")}</span>}</span>
               {v.lyrics_set && <span className="badge" title="Les paroles changent quand le pseudo-scénario change ou que le parolier les réécrit : même lettre, mêmes paroles">paroles {v.lyrics_set}</span>}
               <audio controls preload="none" src={`/media/${v.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(v.seconds)} s</span>

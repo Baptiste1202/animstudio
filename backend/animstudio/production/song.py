@@ -156,6 +156,11 @@ def lyrics_stale(c: AppContext, pid: str, lines: list[dict] | None = None) -> bo
     return not src.is_file() or json.loads(src.read_text()).get("lines_key") != lines_key(lines)
 
 
+# The composers the author can pick for a song (their best, 17 Dec 2026): each composes its versions, the author
+# listens and chooses. HeartMuLa's two versions run from their own environment, ACE-Step turbo in ComfyUI.
+COMPOSERS = {"heartmula_rl": "HeartMuLa 3B RL", "heartmula": "HeartMuLa 3B", "turbo": "ACE-Step turbo"}
+HEART_VERSIONS = {"heartmula_rl": "RL3B", "heartmula": "3B"}
+
 TRIES = 3           # compositions at most for one version: the one that sings the lyrics best is kept
 GOOD_SHARE = 0.9    # lyrics heard (with the first line) from which a composition is kept without another try
 
@@ -168,7 +173,7 @@ def cut(c: AppContext, pid: str, k: int, raw: Path, song: music.Song, info: dict
     heard = heard or clip_check.transcribe_words([raw])[0]
     first, last, placed = music.sung_span(song, heard["words"])
     a = music.start_cut(first, song.bpm)
-    b = music.end_cut(last, song, audio_seconds(raw))
+    b = min(music.end_cut(last, song, audio_seconds(raw)), a + music.MAX_SONG_S)   # a minute at most
     dst = out / f"proposition_{k}.flac"
     trim(raw, dst, a, b)
     share, missing = music.lyrics_heard(song, heard["text"])
@@ -196,7 +201,12 @@ def save_status(c: AppContext, project_id: str, **data) -> None:
     path.write_text(json.dumps({**old, **data}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool, composer: str = "heartmula") -> None:
+def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
+        composers: list[str] = ("heartmula_rl",)) -> None:
+    """Writes the lyrics if needed, then n versions by each composer (in order: versions k, k+1… of the first,
+    then the next composer's)."""
+    if unknown := [x for x in composers if x not in COMPOSERS]:
+        raise ValueError(f"compositeur inconnu : {', '.join(unknown)}")
     out = folder(c, pid)
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
@@ -220,20 +230,22 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool, composer:
     (out / "paroles.txt").write_text(lyrics + "\n", encoding="utf-8")
     length = music.seconds(song)
     first = 1 + max((int(p.stem.split("_")[1]) for p in out.glob("proposition_*.json")), default=0)
-    for k in range(first, first + n):
+    plan = [(composer, first + j * n + i) for j, composer in enumerate(composers) for i in range(n)]
+    for composer, k in plan:
         tries = []
         for a in range(TRIES):
-            save_status(c, pid, step=f"composition {k - first + 1}/{n}" + (f", essai {a + 1}" if a else ""))
+            save_status(c, pid, step=f"composition {k - first + 1}/{len(plan)} ({COMPOSERS[composer]})"
+                        + (f", essai {a + 1}" if a else ""))
             seed = k + 1000 * a
-            with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · chanson, version {k}", pid):
-                free_comfyui(c.cfg.comfyui.url, need_gb=22 if composer == "heartmula" else 12, wait_s=60)
+            with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · chanson, version {k} ({COMPOSERS[composer]})", pid):
+                free_comfyui(c.cfg.comfyui.url, need_gb=22 if composer in HEART_VERSIONS else 12, wait_s=60)
                 asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
                 t = time.time()
                 base = out / f"proposition_{k}_essai_{a + 1}_brut"
-                if composer == "heartmula":
-                    raw = music.heartmula_compose(c.cfg.music, song, base)
+                if composer in HEART_VERSIONS:
+                    raw = music.heartmula_compose(c.cfg.music, song, base, version=HEART_VERSIONS[composer])
                 else:       # ACE-Step turbo, kept to compare: extra time for the intro it adds of its own
-                    graph = music.ace_graph(song.tags, lyrics, song.bpm, length + music.INTRO_SLACK_S, seed=seed,
+                    graph = music.ace_graph(song.tags, lyrics, song.bpm, min(length, music.MAX_SONG_S) + music.INTRO_SLACK_S, seed=seed,
                                             prefix=f"animstudio/musique/{pid}_{k}")
                     raw = music.compose(c.cfg.comfyui.url, graph, base)
                 compute = round(time.time() - t)
@@ -252,8 +264,7 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool, composer:
                 shutil.rmtree(x["raw"].parent / f"{x['raw'].stem}_entrees", ignore_errors=True)
         raw = best["raw"].rename(out / f"proposition_{k}_brut{best['raw'].suffix}")
         info = cut(c, pid, k, raw, song, {"n": k, "seed": best["seed"], "reference": ref_slug, "tags": song.tags,
-                                          "model": f"heartmula_{c.cfg.music.heartmula_version.lower()}"
-                                          if composer == "heartmula" else "turbo",
+                                          "model": composer,
                                           "bpm": song.bpm, "lyrics": lyrics,
                                           "made_at": datetime.now().isoformat(timespec="seconds"),
                                           "compute_s": sum(x["compute_s"] for x in tries),
@@ -272,7 +283,7 @@ def main() -> None:
     ap.add_argument("--reference", required=True)
     ap.add_argument("--n", type=int, default=3)
     ap.add_argument("--rewrite", action="store_true")
-    ap.add_argument("--composer", default="heartmula", choices=["heartmula", "turbo"])
+    ap.add_argument("--composers", default="heartmula_rl", help=f"comma-separated, among {', '.join(COMPOSERS)}")
     ap.add_argument("--recut", type=int, nargs="*", help="cut these versions again from their raw composition")
     a = ap.parse_args()
     c = build_context(load_config())
@@ -285,7 +296,7 @@ def main() -> None:
     save_status(c, a.project, state="running", step="", error="", pid=os.getpid(),
                 started_at=datetime.now().isoformat(timespec="seconds"), finished_at=None)
     try:
-        run(c, a.project, a.reference, a.n, a.rewrite, a.composer)
+        run(c, a.project, a.reference, a.n, a.rewrite, a.composers.split(","))
         save_status(c, a.project, state="done", step="", finished_at=datetime.now().isoformat(timespec="seconds"))
     except BaseException as e:                     # noqa: BLE001 - written for the app's panel, then raised
         save_status(c, a.project, state="failed", error=str(e) or type(e).__name__,

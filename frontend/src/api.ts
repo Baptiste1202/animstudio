@@ -79,8 +79,8 @@ export const api = {
   gpuStatus: () => request<GpuStatus>("GET", "/api/gpu"),
   musicReferences: () => request<MusicReference[]>("GET", "/api/music/references"),
   projectMusic: (pid: string) => request<ProjectMusic>("GET", `/api/projects/${pid}/music`),
-  composeMusic: (pid: string, reference: string, n: number, rewrite: boolean) =>
-    request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite }),
+  composeMusic: (pid: string, reference: string, n: number, rewrite: boolean, models: string[]) =>
+    request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite, models }),
   rateMusic: (pid: string, name: string, stars: number | null) =>
     request<ProjectMusic>("PUT", `/api/projects/${pid}/music/ratings`, { name, stars }),
   listenMusic: (pid: string) => request<{ moments: SongMoment[]; text: string }>("GET", `/api/projects/${pid}/music/listen`),

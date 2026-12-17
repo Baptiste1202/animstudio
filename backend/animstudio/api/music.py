@@ -43,12 +43,14 @@ def project_music(project_id: str, c: AppContext = Depends(ctx)):
             "song": json.loads(f.read_text()) if f.is_file() else None,
             "lyrics": (f.parent / "paroles.txt").read_text() if (f.parent / "paroles.txt").is_file() else "",
             "proposals": versions, "trials": trials, "ratings": song.ratings(c, project_id), "status": _status(c, project_id),
-            "lyrics_stale": song.lyrics_stale(c, project_id)}
+            "lyrics_stale": song.lyrics_stale(c, project_id),
+            "composers": [{"id": k, "name": v} for k, v in song.COMPOSERS.items()]}
 
 
 class Compose(BaseModel):
     reference: str
-    n: int = 3
+    n: int = 3                     # versions by each composer
+    models: list[str] = ["heartmula_rl"]    # composers (song.COMPOSERS), the author ticks them
     rewrite: bool = False          # the lyricist writes the song again (else the versions use the same lyrics)
 
 
@@ -58,8 +60,10 @@ def compose(project_id: str, body: Compose, c: AppContext = Depends(ctx)):
         raise CatalogError("mode simulation : la musique utilise les vrais modèles de la tour, désactive-le")
     if not (c.storage.root / music.SONGS / body.reference / "musique.json").is_file():
         raise CatalogError(f"morceau de référence inconnu : {body.reference}")
-    if not 1 <= body.n <= 6:
-        raise CatalogError("de 1 à 6 versions à la fois")
+    if not body.models or set(body.models) - set(song.COMPOSERS):
+        raise CatalogError("choisis au moins un compositeur parmi : " + ", ".join(song.COMPOSERS.values()))
+    if not 1 <= body.n <= 6 or body.n * len(body.models) > 12:
+        raise CatalogError("de 1 à 6 versions par compositeur, 12 au plus à la fois")
     if _status(c, project_id).get("state") == "running":
         raise CatalogError("une chanson est déjà en cours pour ce projet")
     project = c.repo.get_project(project_id, with_scenes=False)
@@ -69,7 +73,7 @@ def compose(project_id: str, body: Compose, c: AppContext = Depends(ctx)):
     out = song.folder(c, project_id)
     out.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, "-m", "animstudio.production.song", project_id, "--reference", body.reference,
-           "--n", str(body.n)] + (["--rewrite"] if body.rewrite else [])
+           "--n", str(body.n), "--composers", ",".join(body.models)] + (["--rewrite"] if body.rewrite else [])
     with open(out / "musique.log", "a", encoding="utf-8") as log:
         log.write(f"\n### {' '.join(cmd[1:])}\n")
         log.flush()
