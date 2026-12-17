@@ -432,3 +432,16 @@ def test_a_new_cut_keeps_the_shots_of_the_moments_it_did_not_change():
                {"start": 5.0, "duration": 3.5, "sung": False, "text": "", "lines": []},
                {"start": 8.5, "duration": 3.5, "sung": False, "text": "", "lines": []}]
     assert {i: s.order for i, s in unchanged(old, moments).items()} == {0: 0, 1: 1}
+
+
+def test_no_lip_movement_makes_the_lines_a_voice_off_but_the_dance_stays():
+    from types import SimpleNamespace
+    from animstudio.core.schemas import DialogueLine, Scene
+    from animstudio.pipeline.animation import ltx_prompt
+    s = Scene(project_id="p", order=0, characters=["marine"], on_beat=True, lips_off=True, voice_method="native",
+              animation_prompt="Marine spins the iron ball", dialogues=[DialogueLine(character="marine", line="Le prix du sacrifice")])
+    project = SimpleNamespace(settings=SimpleNamespace(sfx=False))
+    style = SimpleNamespace(video_suffix_ltx="")
+    text = ltx_prompt(project, s, {}, style, audio=True)
+    assert "lips moving" not in text and "the voice of marine is heard" in text
+    assert "mouth closed, lips still" in text and "moves to the beat" in text

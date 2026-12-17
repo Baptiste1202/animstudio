@@ -243,7 +243,7 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     free_comfyui(client.url, need_gb=20, wait_s=60)
     await unload_ollama(c.cfg.llm.ollama_url)    # LatentSync needs ~18 GB
     synced, lips_note = [], ""
-    if sync and times:                      # LTX often moves the wrong mouth, or none: lips redrawn on the voice
+    if sync and times and not scene.lips_off:   # LTX often moves the wrong mouth, or none: lips redrawn on the voice
         assets = _assets(c, project)
         on_screen = {s: assets.characters[s][1] for s in scene.characters if s in assets.characters}
         names = {s: assets.characters[s][0].name for s in on_screen}

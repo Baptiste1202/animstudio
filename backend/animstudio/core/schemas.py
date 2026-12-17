@@ -334,6 +334,9 @@ class Scene(BaseModel):
     # Music mode: the characters move to the beat (head nodding, shoulders, a few dance steps). The prompt asks for
     # it; the beat itself comes from the song slice imposed on LTX with the drums, which the video model hears.
     on_beat: bool = False
+    # Voice off on screen: the lines are heard but nobody's lips move (no lip sync); the characters still act,
+    # and dance when on_beat
+    lips_off: bool = False
     # Optional last frame: the video moves from the start image to this one (a reveal, a framing
     # to land on). Drawn like the start image, with the start image as an extra reference.
     end_image_prompt: str = ""

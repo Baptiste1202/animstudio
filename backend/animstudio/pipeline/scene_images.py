@@ -189,7 +189,7 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
                      "clearly visible and lit, never lost in a crowd or tiny in a wide room; keep the bottom fifth "
                      "and the right edge of the frame free of faces (captions and TikTok buttons).")
     speakers = [assets.characters[s][0].name for s in dict.fromkeys(d.character for d in scene.dialogues)
-                if s in scene.characters and s in assets.characters]
+                if s in scene.characters and s in assets.characters and not scene.lips_off]
     if speakers and "start" not in refs.roles:
         # The video starts from this frame: a closed-mouth smile stayed closed in LTX, the lips barely moved
         # (16 Dec 2026, Lisnard's scenes 2 and 22: better once redrawn mid-sentence)

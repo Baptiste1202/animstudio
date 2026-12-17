@@ -93,7 +93,11 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
           ? <p className="error">{preview.error.message}</p> : <span className="muted">Calcul…</span>}
       </div>
 
-      {images.length > 1 && <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
+      {!s.image_path && images.length > 0 && (
+        <p className="notice">L'image a été mise de côté quand son prompt a changé (mise à jour des prompts) : clique-la
+          dans les versions pour la reprendre, ou génère-en une nouvelle.</p>)}
+      {(images.length > 1 || (images.length > 0 && !s.image_path)) &&
+        <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
       <MoreImageActions project={project} scene={s} />
       <EndImage project={project} scene={s} gen={gen} active={active} />
     </div>
@@ -249,7 +253,7 @@ function EndImage({ project, scene: s, gen, active }: { project: Project; scene:
         {s.end_image_status === "failed" && <p className="error">Échec : {s.end_image_error}</p>}
         {err && <p className="error">{err.message}</p>}
         {preview.data && <SentPreview p={preview.data} />}
-        {versions.length > 1 && <Versions scene={s} kind="end_image" current={s.end_image_path} onPick={(n) => pick.mutate(n)} />}
+        {(versions.length > 1 || (versions.length > 0 && !s.end_image_path)) && <Versions scene={s} kind="end_image" current={s.end_image_path} onPick={(n) => pick.mutate(n)} />}
       </div>
     </details>
   );

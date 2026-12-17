@@ -57,8 +57,10 @@ def video_prompt(project: Project, scene: Scene, characters: dict[str, Character
         char = characters.get(d.character)
         name = char.name if char else d.character
         lead = ("First, " if i == 0 else "Then, ") if len(lines) > 1 else ""
-        visible = d.character in scene.characters
-        if audio and scene.voice_method in ("native", "native_vc"):
+        visible = d.character in scene.characters and not scene.lips_off
+        if audio and scene.voice_method in ("native", "native_vc") and scene.lips_off:
+            parts.append(f'{lead}the voice of {name} is heard ({d.emotion}), as a voice-over: "{d.line.strip()}"')
+        elif audio and scene.voice_method in ("native", "native_vc"):
             lang = LANGUAGE_PROMPTS.get(char.voice.language if char else "fr-FR", "French")
             voice = f", {char.voice.notes.strip().rstrip('.')}" if char and char.voice.notes.strip() else ""
             if visible:
@@ -70,7 +72,8 @@ def video_prompt(project: Project, scene: Scene, characters: dict[str, Character
             parts.append(f"{lead}{name} is talking ({d.emotion}), mouth moving naturally.")
     # Native audio gives a line to whoever is on screen: say who stays silent.
     speakers = {d.character for d in lines}
-    silent = [characters[s].name if s in characters else s for s in scene.characters if s not in speakers]
+    silent = [characters[s].name if s in characters else s for s in scene.characters
+              if scene.lips_off or s not in speakers]
     if lines and silent:
         parts.append(f"{' and '.join(silent)} {'does' if len(silent) == 1 else 'do'} not speak: mouth closed, "
                      "no lip movement.")
@@ -136,7 +139,10 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
         how = EMOTION_ADVERBS.get(d.emotion.strip().lower(), "with a " + _clean(d.emotion) + " tone")
         line = _clean(d.line)
         line += "" if line[-1:] in "!?…" else "."
-        if audio and scene.voice_method in ("native", "native_vc"):
+        if scene.lips_off:                   # a voice off, even from someone on screen: no mouth moves
+            if audio and scene.voice_method in ("native", "native_vc"):
+                parts.append(f"{lead}the voice of {name} is heard {how}: {line}")
+        elif audio and scene.voice_method in ("native", "native_vc"):
             lang = LANGUAGE_PROMPTS.get(char.voice.language if char else "fr-FR", "French")
             voice = f" {name} has a voice that is {_clean(char.voice.notes)}." if char and char.voice.notes.strip() else ""
             if d.character in scene.characters:
@@ -146,9 +152,10 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
         elif d.character in scene.characters:
             parts.append(f"{lead}{name} talks {how}, mouth moving naturally.")
     silent = [characters[s].name if s in characters else s for s in scene.characters
-              if s not in {d.character for d in lines}]
+              if scene.lips_off or s not in {d.character for d in lines}]
     if lines and silent:
-        parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed.")
+        parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed"
+                     + (", lips still, while moving and acting" if scene.lips_off else "") + ".")
     if scene.on_beat and scene.characters:
         parts.append(on_beat_sentence(scene, characters))
     if scene.characters:

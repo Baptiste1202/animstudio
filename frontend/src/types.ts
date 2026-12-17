@@ -183,6 +183,7 @@ export interface Scene {
   outfits?: Record<string, string>;
   use_last_image: boolean;
   on_beat: boolean;
+  lips_off: boolean;
   end_image_prompt: string;
   end_location: string;
   end_image_path: string | null;

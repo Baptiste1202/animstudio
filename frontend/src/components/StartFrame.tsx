@@ -42,5 +42,18 @@ export default function StartFrame({ project, scene: s }: { project: Project; sc
   }
   return s.image_path
     ? <a href={`/media/${s.image_path}`} target="_blank" rel="noreferrer"><img className="scene-image" src={preview(`/media/${s.image_path}`, 640)} alt="" /></a>
-    : <div className="scene-image placeholder">Pas d'image de départ</div>;
+    : <SetAside scene={s} />;
+}
+
+// No start image, but an earlier one set aside when its prompt changed: shown faded, to take back (tab Image)
+function SetAside({ scene: s }: { scene: Scene }) {
+  const old = [...s.versions].reverse().find((v) => v.kind === "image" && v.path);
+  if (!old?.path) return <div className="scene-image placeholder">Pas d'image de départ</div>;
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <img className="scene-image" src={preview(`/media/${old.path}`, 640)} alt="" style={{ opacity: 0.45 }} />
+      <span className="muted">Ancienne image, mise de côté quand le prompt a changé : à reprendre ou à regénérer
+        (onglet Image)</span>
+    </div>
+  );
 }

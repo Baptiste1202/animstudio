@@ -157,6 +157,10 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
     mutationFn: (on: boolean) => api.updateScene(project.id, s.id, { use_last_image: on }),
     onSuccess: (p) => qc.setQueryData(["project", project.id], p),
   });
+  const lips = useMutation({
+    mutationFn: (off: boolean) => api.updateScene(project.id, s.id, { lips_off: off }),
+    onSuccess: (p) => qc.setQueryData(["project", project.id], p),
+  });
   const beat = useMutation({
     mutationFn: (on: boolean) => api.updateScene(project.id, s.id, { on_beat: on }),
     onSuccess: (p) => qc.setQueryData(["project", project.id], p),
@@ -181,6 +185,11 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
           <label className="check" title="Plan continu : la scène démarre sur la dernière image de la vidéo précédente">
             <input type="checkbox" checked={s.use_last_image} disabled={chain.isPending || s.image_status === "running"}
                    onChange={(e) => chain.mutate(e.target.checked)} />Enchaînée sur la précédente</label>
+        )}
+        {s.dialogues.length > 0 && (
+          <label className="check" title="Comme une voix off : on entend les répliques, mais personne ne bouge les lèvres (ni à l'image, ni à la synchronisation des lèvres). Les personnages jouent quand même, et dansent si « En rythme » est coché.">
+            <input type="checkbox" checked={s.lips_off} disabled={lips.isPending || s.video_status === "running"}
+                   onChange={(e) => lips.mutate(e.target.checked)} />Pas de mouvement de lèvres</label>
         )}
         {project.mode === "musique" && (
           <label className="check" title="Les personnages bougent en rythme : tête qui hoche, épaules, quelques pas de danse (dit au modèle vidéo, qui entend la musique)">
