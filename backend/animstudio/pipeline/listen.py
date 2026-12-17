@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from functools import lru_cache
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -23,6 +24,16 @@ STEP_S = 0.25           # one loudness value per quarter second
 GAP_S = 1.5             # a pause between two lines shorter than this stays in the shot of the line before
 MAX_BARE_S = 5.0        # a longer moment without words is shot in several parts (one action each)
 MATCH = 0.6             # share of a line's words heard in a row, to take them as that line sung again
+# The cut on the bars (17 Dec 2026, from a clip the author found well cut: every shot 2 or 4 bars, 3 or 6 s, cut on
+# the bar just before the downbeat, a whole sung phrase or two per shot; and in Le Boulet the lips held only on
+# shots of 3 s or more)
+MIN_SHOT_S = 3.0        # shorter only when two singers or two of the author's times leave no room
+MAX_SHOT_S = 7.5
+BEST_SHOT_S = 4.5
+LEAD_S = 0.4            # a new singer's shot starts on the bar nearest their first word, at most this after it
+                        # (a pickup sung just before the downbeat), at most EARLY_S before it; else on the beat
+EARLY_S = 0.45          # nearest it in that window, else on the word itself (the singer always comes in on cue)
+INSIDE_S = 0.3          # a bar line this far inside a sung line would cut the phrase
 
 
 def loudness(audio: Path) -> np.ndarray:
@@ -95,6 +106,63 @@ def lines_in(words: list[list], flat: list, after: int | None) -> list[dict]:
         last = pick[-1]
         i += size
     return out
+
+
+TURN_S = 2.5            # listened to again on each side of a change of singer
+TURN_MOVE_S = 2.0       # how far a change of singer may move once heard alone
+ONSET_S = 0.45          # a first word Whisper stretches over the silence before it starts this long before its end
+
+
+def _joined(words: list[list]) -> list[tuple[str, float, float]]:
+    """Whisper's words normalized, "j" + "'assume" joined back. Each starts where it is heard: Whisper stretches a
+    word over the silence before it ("c'" from 5.50 to 6.74 s, "c" + "'est" from 45.78 to 48.38, "Alors" from 91.34
+    to 92.10 in Le Boulet), so a long word starts ONSET_S before its end."""
+    out: list[list] = []
+    for w, s, e in words:
+        if out and w.strip()[:1] in "'’" and w.strip():
+            out[-1] = [out[-1][0] + w.strip(), out[-1][1], e]
+        else:
+            out.append([w, s, e])
+    return [(_norm(w), max(s, e - ONSET_S), e) for w, s, e in out if _norm(w)]
+
+
+def turns(lines: list[dict]) -> list[int]:
+    """Indexes (in `lines`, sorted by start) of the lines sung by another singer than the line before."""
+    return [k for k in range(1, len(lines)) if _norm(lines[k]["singer"]) != _norm(lines[k - 1]["singer"])]
+
+
+def turn_spans(lines: list[dict]) -> list[tuple[float, float]]:
+    """The stretch of song to listen to again around each change of singer (see refine_turns)."""
+    lines = sorted(lines, key=lambda x: x["start"])
+    return [(max(0.0, lines[k]["start"] - TURN_S), lines[k]["start"] + TURN_S) for k in turns(lines)]
+
+
+def refine_turns(lines: list[dict], heard: list[list[list]]) -> list[dict]:
+    """The lines with each change of singer placed on the words heard around it (`heard`: Whisper's words, in
+    seconds of the song, of each turn_spans stretch transcribed alone). On the whole song Whisper places words up
+    to a second off (Le Boulet, 17 Dec 2026: Léna's "C'est quoi ce truc" came in 0.6 s before her shot, so Marine
+    mouthed it; her "le seum" ended 0.6 s into Marine's shot). The next singer's line starts on its first two words
+    heard, the line before ends on its last word heard before them; a move beyond TURN_MOVE_S is not trusted (Le Boulet: 1.7 s)."""
+    lines = [dict(x) for x in sorted(lines, key=lambda x: x["start"])]
+    for k, words in zip(turns(lines), heard):
+        a, b = lines[k - 1], lines[k]
+        ws = _joined(words)
+        head = [w for w in map(_norm, b["text"].split()) if w][:2]
+        tail = [w for w in map(_norm, a["text"].split()) if w][-1:]
+        j = next((i for i in range(len(ws)) if ws[i][0] == head[0] and abs(ws[i][1] - b["start"]) <= TURN_MOVE_S
+                  and (len(head) < 2 or (i + 1 < len(ws) and SequenceMatcher(None, ws[i + 1][0], head[1]).ratio() >= 0.6))),
+                 None)
+        if j is None:
+            continue
+        start = ws[j][1]
+        if not a["start"] < start < b["end"]:
+            continue
+        b["start"] = round(start, 2)
+        i = next((i for i in range(j - 1, -1, -1) if tail and SequenceMatcher(None, ws[i][0], tail[0]).ratio() >= 0.6),
+                 None)
+        end = ws[i][2] if i is not None and abs(ws[i][2] - a["end"]) <= TURN_MOVE_S else a["end"]
+        a["end"] = round(min(end, b["start"]), 2)
+    return lines
 
 
 def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str],
@@ -185,6 +253,97 @@ def timeline(song: Song | None, info: dict, audio: Path, names: dict[str, str],
     elif moments:
         moments[-1]["end"] = round(total, 2)
     return energize(moments, audio)
+
+
+@lru_cache(maxsize=8)
+def _onsets(audio: str, mtime: float) -> np.ndarray:
+    """How much the sound rises every 10 ms: where notes and beats start."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", audio, "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    x = np.frombuffer(raw, dtype=np.float32)
+    hop = RATE // 100
+    env = np.log1p(100 * np.sqrt((x[: len(x) // hop * hop].reshape(-1, hop) ** 2).mean(axis=1)))
+    return np.maximum(0.0, np.diff(env, prepend=env[:1]))
+
+
+def bar_phase(audio: Path, bar: float) -> float:
+    """Where the bars start (seconds, under one bar): the beat grid that falls on the most note onsets, then the one
+    of its four beats that falls on the strongest ones (the downbeat)."""
+    on = _onsets(str(audio), audio.stat().st_mtime)
+    if not len(on):
+        return 0.0
+    t = np.arange(len(on)) / 100
+
+    def hits(phase: float, step: float) -> float:
+        k = np.round(np.arange(phase, t[-1], step) * 100).astype(int)
+        return float(on[k[k < len(on)]].sum())
+
+    beat = bar / 4
+    phase = max(np.arange(0, beat, 0.01), key=lambda p: hits(p, beat))
+    return round(float(max((phase + i * beat for i in range(4)), key=lambda p: hits(p, bar))), 2)
+
+
+def bar_cuts(moments: list[dict], bar: float, phase: float, directions: list[dict] = ()) -> list[float]:
+    """The shots' start times on the bars: every cut on a bar line, a new singer's shot starting on the bar at or just
+    before their first word, each of the author's times on its nearest bar, and between them the shots as close to
+    BEST_SHOT_S as whole bars allow (2 or 4 bars preferred), never cutting inside a sung line."""
+    total = moments[-1]["end"] if moments else 0.0
+    points = [0.0] + [round(phase + k * bar, 2) for k in range(int(total / bar) + 2)
+                      if 0.5 < phase + k * bar < total - 0.5] + [round(total, 2)]
+    sung = [m for m in moments if m["sung"]]
+    beats = [phase + k * bar / 4 for k in range(-4, int(4 * total / bar) + 8)]
+
+    def entrance(t: float) -> float:
+        """Where the shot of a singer coming in at t starts: a bar, else a beat, else t."""
+        for grid in (points[1:-1], beats):
+            near = [p for p in grid if t - EARLY_S <= p <= t + LEAD_S]
+            if near:
+                return round(min(near, key=lambda p: abs(p - t)), 2)
+        return round(t, 2)
+
+    def who(m: dict) -> frozenset:
+        return frozenset(_norm(x["singer"]) for x in (m.get("lines") or [{"singer": m["singer"]}]))
+
+    cues = []
+    last = None
+    for m in sung:
+        if last is not None and who(m) != who(last):
+            cues.append(entrance(m["start"]))
+        last = m
+    points = sorted(set(points) | {c for c in cues if 0 < c < total})
+    must = {0, len(points) - 1}
+    turns = {points.index(c) for c in cues if c in points}
+    must |= turns
+    for d in directions:            # the author's times, in whole seconds: a new singer within a bar is the one meant
+        if 0 < d["start"] < total - 0.5 and not any(abs(points[i] - d["start"]) <= bar for i in turns):
+            must.add(min(range(len(points)), key=lambda i: abs(points[i] - d["start"])))
+
+    def cost(i: int, j: int) -> float:
+        length = points[j] - points[i]
+        c = 0.15 * abs(length - BEST_SHOT_S)
+        if length < MIN_SHOT_S:
+            c += 4 * (MIN_SHOT_S - length)
+        if length > MAX_SHOT_S:
+            c += 2 * (length - MAX_SHOT_S)
+        if round(length / bar) % 2:
+            c += 0.3                                    # 2 or 4 bars rather than 3
+        if j not in must and any(m["start"] + INSIDE_S < points[j] < m["end"] - INSIDE_S for m in sung):
+            c += 5                                      # the cut would fall in the middle of a phrase
+        return c
+
+    cuts = []
+    fixed = sorted(must)
+    for a, b in zip(fixed, fixed[1:]):
+        best = {a: (0.0, None)}
+        for j in range(a + 1, b + 1):
+            best[j] = min((best[i][0] + cost(i, j), i) for i in range(a, j) if points[j] - points[i] <= 2 * MAX_SHOT_S
+                          or i == j - 1)
+        path, j = [], b
+        while j != a:
+            path.append(j)
+            j = best[j][1]
+        cuts += [points[a]] + [points[x] for x in reversed(path[1:])]
+    return sorted(set(cuts))
 
 
 def recut(base: list[dict], cuts: list[float], audio: Path) -> list[dict]:

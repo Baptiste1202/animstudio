@@ -959,9 +959,9 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
   prolongent ou la font réagir, sans la perdre. Tu ne l'adoucis pas, tu ne la remplaces pas.
 - Un moment chanté : le plan montre celui qui chante (dans `characters`), de face ou de trois quarts, bouche visible,
   qui chante avec conviction ; son décor vient de l'image prévue par le parolier et de l'histoire.
-  Celui à qui il chante peut être à l'image et réagir. Une ligne chantée par le chœur (un personnage hors casting,
-  une voix off : personne ne la chante à l'image) : un plan d'action ou de réaction des personnages, bouche
-  fermée, sans gros plan de figurants.
+  Celui à qui il chante peut être à l'image et réagir ; il ne chante pas les paroles de l'autre. Une ligne chantée
+  par le chœur (un groupe hors casting) : le personnage à l'image la chante avec lui, à pleine voix (17 Dec 2026 :
+  un refrain bouche fermée paraît muet), ou le plan montre le groupe qui la chante, sans gros plan de figurants.
 - Un moment sans paroles : un plan qui fait avancer l'histoire ou relance le gag (l'image prévue par le parolier
   quand il y en a une), jamais un plan vide ou une simple réaction. Un moment coupé en parties (1/2, 2/2) : une
   action par partie, qui s'enchaînent.
@@ -969,6 +969,10 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
   contre-jour, ralenti, vent, poussière, étincelles) ; le plan le plus spectaculaire tombe sur une explosion ou un
   pic. Un moment calme : un plan plus serré, plus intime. La caméra reste lente (le modèle vidéo saccade les
   mouvements rapides) : la grandeur vient du cadre, de la lumière et du ralenti.
+- Le rythme vient des coupes, posées sur les mesures de la musique : chaque plan est une nouvelle image, qui change
+  de cadre ou de personnage par rapport au précédent (gros plan, plan rapproché, plan large, un autre axe du lieu,
+  celui à qui l'on chante qui réagit, le public, les musiciens). `continues_previous` seulement pour un geste en cours
+  qui doit continuer sans coupure.
 - `on_beat` à vrai quand les personnages bougent en rythme (tête qui hoche, épaules, quelques pas de danse) : les
   refrains, les moments forts, un chœur ; à faux quand le plan porte une action précise ou un moment calme.
 - L'histoire du pseudo-scénario reste lisible : le spectateur comprend qui veut quoi et le gag, d'un plan à l'autre.

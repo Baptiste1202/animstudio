@@ -285,7 +285,7 @@ function MoreImageActions({ project, scene: s }: { project: Project; scene: Scen
   );
 }
 
-// Optional last frame of the video. No local video model uses it yet: folded, with a warning.
+// Optional last frame of the video: LTX-2.5 ends on it (a guide on its last frame); Wan 2.2 does not use it.
 function EndImage({ project, scene: s, gen, active }: { project: Project; scene: Scene; gen: ImageGen; active: boolean }) {
   const qc = useQueryClient();
   const set = (p: Project) => qc.setQueryData(["project", project.id], p);
@@ -311,8 +311,9 @@ function EndImage({ project, scene: s, gen, active }: { project: Project; scene:
       <summary className="muted">Image de fin (optionnelle){s.end_image_path ? " · définie" : ""}
         {s.end_image_prompt.trim() && !s.end_image_path ? " · prompt écrit" : ""}</summary>
       <div className="stack" style={{ marginTop: 8 }}>
-        <span className="badge badge-warn">Aucun modèle vidéo local ne l'utilise encore : LTX-2.5 et Wan 2.2 partent de
-          l'image de départ seulement.</span>
+        <p className="muted" style={{ margin: 0 }}>LTX-2.5 termine la vidéo sur cette image. Utile quand un visage n'apparaît
+          qu'en fin de plan (un personnage qui se redresse, se retourne, entre) : il est dessiné d'après les photos au lieu
+          d'être inventé par le modèle vidéo. Wan 2.2 ne s'en sert pas.</p>
         <div className="row" style={{ alignItems: "flex-start" }}>
           {s.end_image_path
             ? <a href={`/media/${s.end_image_path}`} target="_blank" rel="noreferrer">

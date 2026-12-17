@@ -193,7 +193,7 @@ def new_project(c: AppContext, pid: str, name: str):
     return c.repo.save_project(new)
 
 
-LISTEN_VERSION = 3       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
+LISTEN_VERSION = 4       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
 
 
 def cuts_file(c: AppContext, pid: str, chosen: str) -> Path:
@@ -221,6 +221,10 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
         moments = kept["moments"]
     else:
         info = json.loads(info_file.read_text())
+        # Each change of singer listened to again, alone (17 Dec 2026: on the whole song Whisper placed them up to
+        # a second off, the singer on screen mouthed the other's words): some twenty seconds on the processor
+        info["lines"] = listen.refine_turns(info.get("lines", []),
+                                            heard_each(listen.turn_spans(info.get("lines", [])), audio, root))
         current = root / "chanson.json"
         song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
         # What Whisper hears in the stretches without placed lines, each listened to alone (on the whole song it
@@ -231,12 +235,38 @@ def listening(c: AppContext, pid: str, cuts: list[float] | None = None) -> tuple
         moments = listen.timeline(song, info, audio, names, words)
         cache.write_text(json.dumps({"stamp": stamp, "moments": moments, "words": words}, ensure_ascii=False, indent=1))
     own = cuts_file(c, pid, project.music_chosen)
+    directions = listen.author_directions(project.script)                        # the author's shot list, timed
     if cuts is None and own.is_file():
         cuts = json.loads(own.read_text())["cuts"]
+    bpm = json.loads(info_file.read_text()).get("bpm")
+    if cuts is None and bpm:
+        # cut on the bars, unless the author cut by hand (17 Dec 2026)
+        bar = 240 / float(bpm)
+        cuts = listen.bar_cuts(moments, bar, listen.bar_phase(audio, bar), directions)
     if cuts is not None:
         moments = listen.recut(moments, cuts, audio)
-    moments = listen.direct(moments, listen.author_directions(project.script))   # the author's shot list, timed
+    moments = listen.direct(moments, directions)
     return moments, listen.describe(moments, names)
+
+
+def heard_each(spans: list[tuple[float, float]], audio: Path, root: Path) -> list[list[list]]:
+    """Whisper's words ([word, start, end], seconds of the song) of each stretch, transcribed alone, stretch by
+    stretch."""
+    if not spans:
+        return []
+    tmp = root / "tmp_tours"
+    tmp.mkdir(exist_ok=True)
+    wavs = []
+    for n, (a, b) in enumerate(spans):
+        wav = tmp / f"{n}.wav"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{a:.2f}", "-to", f"{b:.2f}", "-i", str(audio),
+                        "-ac", "1", "-ar", "16000", str(wav)], check=True)
+        wavs.append(wav)
+    try:
+        out = clip_check.transcribe_words(wavs)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return [[[w, round(s + a, 2), round(e + a, 2)] for w, s, e in r["words"]] for (a, _), r in zip(spans, out)]
 
 
 def heard_in(spans: list[tuple[float, float]], audio: Path, root: Path) -> list[list]:

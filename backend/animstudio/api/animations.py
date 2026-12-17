@@ -356,6 +356,33 @@ async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution
 PRE_ROLL_S = 0.5        # a sung shot is made from this much of the song before it, then cut: the lips are set
 
 
+def off_screen(moments: list[dict], cast: set[str], scene: Scene, until: float) -> list[tuple[float, float]]:
+    """Seconds of the song, from the shot's start to `until`, where a member of the cast who is not in the shot
+    sings: muted in the sound LTX animates on (Le Boulet, 17 Dec 2026: Marine mouthed Léna's lines). A line sung by
+    someone in the shot, or by a group outside the cast (the chorus), is kept."""
+    on = set(scene.characters)
+    out = []
+    for m in moments:
+        if not m.get("sung"):
+            continue
+        singers = {x["singer"] for x in (m.get("lines") or [{"singer": m["singer"]}])}
+        if singers & on or not singers & cast:
+            continue
+        a, b = max(scene.start_s, m["start"]), min(until, m["end"])
+        if b > a:
+            out.append((round(a, 3), round(b, 3)))
+    return out
+
+
+def _off_screen(c: AppContext, project: Project, scene: Scene, until: float) -> list[tuple[float, float]]:
+    from animstudio.production import song
+    try:
+        moments, _ = song.listening(c, project.id)
+    except Exception:                       # noqa: BLE001 - no timeline: nothing muted
+        return []
+    return off_screen(moments, {m.slug for m in project.cast}, scene, until)
+
+
 def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple[str, float, float] | None:
     """Music mode: the moment of the chosen song under this shot, as long as the video LTX makes (whole blocks
     of frames: a little more than the shot, the song goes on), to impose as its soundtrack, from PRE_ROLL_S before
@@ -371,8 +398,11 @@ def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple
         frames += 8
     clip_s = frames / comfy_graphs.LTX_FPS
     key = f"projects/{project.id}/scenes/{scene.id}/chanson_v{n}.wav"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{scene.start_s - pre:.3f}", "-i", str(song), "-af",
-                    f"apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(c.storage.path(key))], check=True)
+    t0 = scene.start_s - pre
+    mute = "".join(f"volume=enable='between(t,{a - t0:.3f},{b - t0:.3f})':volume=0,"
+                   for a, b in _off_screen(c, project, scene, t0 + clip_s))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(song), "-af",
+                    f"{mute}apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(c.storage.path(key))], check=True)
     return key, clip_s, pre
 
 

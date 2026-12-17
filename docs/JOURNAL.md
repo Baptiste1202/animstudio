@@ -1312,3 +1312,42 @@ précautions à prendre :
 L'onglet Export a maintenant un bouton « Monter le clip ». Premier montage : Le Boulet de la République, 96,75 s,
 monté en 2 min 20 sur le processeur pendant que la carte continuait d'animer. Sur les 34 plans, le son du clip
 retombe sur la chanson du film à 0 ms près.
+
+### Choisir les plans du clip, et finir un plan sur une image donnée (17 déc., nuit)
+
+- En mode Musique, le panneau Montage est revenu dans l'onglet Export. L'auteur choisit la version de chaque plan ou
+  le sort du montage ; le clip se monte avec ces choix. Un plan sorti laisse l'image du plan précédent à l'écran,
+  pour que les suivants restent calés sur leurs paroles.
+- L'image de fin d'un plan sert bien à LTX : la vidéo finit dessus. Le panneau disait le contraire, c'est corrigé.
+  Scène 13 du Boulet : Marine se redresse en fin de plan, et LTX inventait un visage qu'il n'avait jamais vu. L'image
+  de fin est la dernière image d'une version dont l'auteur aimait le jeu, avec le visage de Marine redessiné. La tête
+  est d'abord floutée, sinon le modèle d'image recopie le visage qu'il voit (ressemblance 0,44, contre 0,72 à 0,80
+  une fois floutée).
+
+### Le personnage à l'image ne chante plus les paroles de l'autre (17 déc., nuit)
+
+Marine chantait le début de « C'est quoi ce truc » de Léna, et Léna ne disait pas « seum » : c'était Marine, au plan
+suivant. Whisper, qui écoute la chanson entière avec la musique, plaçait les changements de chanteur jusqu'à 1,7 s
+trop tôt ou trop tard. Deux corrections :
+- chaque changement de chanteur est réécouté seul, 2,5 s de chaque côté. Sur un extrait court, Whisper date les mots
+  correctement, à une réserve près : il étire parfois un mot sur le silence qui le précède, alors on prend son attaque
+  0,45 s avant sa fin ;
+- dans le son envoyé à LTX, les paroles d'un personnage qui n'est pas à l'image sont coupées. Le personnage à l'écran
+  ne peut plus mimer celles de l'autre, même quand l'autre chante hors champ. Le chœur reste : le personnage à
+  l'image le chante avec lui.
+
+### Les coupes sur les mesures (17 déc., nuit)
+
+L'auteur a montré un clip dont le rythme lui plaisait. Mesuré : chaque plan y dure 2 ou 4 mesures (3 ou 6 s), la
+coupe tombe sur la mesure juste avant le temps fort, et chaque plan porte une phrase entière, souvent deux. Chez
+nous, les plans duraient de 0,8 à 2 s, coupés là où Whisper croyait que la ligne finissait. Or tous les plans aux
+lèvres ratées faisaient moins de 2 s.
+
+Le découpage automatique coupe maintenant sur les mesures :
+- les mesures sont trouvées sur l'audio, en cherchant la grille des temps qui tombe sur le plus d'attaques de notes ;
+- un plan dure un nombre entier de mesures, de préférence 2 ou 4, entre 3 et 7,5 s, et ne coupe jamais une phrase ;
+- un nouveau chanteur a son plan qui commence sur la mesure la plus proche de son premier mot, jusqu'à 0,4 s après
+  (la levée), sinon sur le temps le plus proche, sinon sur le mot lui-même ;
+- chaque horaire de la liste de plans de l'auteur devient une coupe, recalée sur la mesure la plus proche.
+
+Sur le tirage 1 du Boulet (129 bpm) : 29 plans de 2,8 à 8,4 s au lieu de 42 moments de 0,6 à 5 s.

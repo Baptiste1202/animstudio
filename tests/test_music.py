@@ -272,3 +272,91 @@ def test_the_authors_shot_list_timed_on_the_song_replaces_the_lyricists_pictures
     tail = direct([{**solo, "start": 64.0, "end": 70.0, "duration": 6.0}, {**solo, "start": 70.0, "end": 80.0, "duration": 10.0},
                    {**base, "start": 80.0, "end": 84.0, "duration": 4.0}], d)
     assert [m["direction"] for m in tail] == ["bardella entre dans le champ"] * 2 + [""]
+
+
+def test_a_change_of_singer_is_placed_on_the_words_heard_around_it():
+    """Le Boulet, 17 Dec 2026: Whisper on the whole song placed Léna's lines 0.6 s off; heard alone, the five
+    seconds around each change of singer give the real cut (words as transcribed then)."""
+    from animstudio.pipeline import listen
+    lines = [{"i": 3, "singer": "Gang", "text": "C'est ça, le prix du sacrifice !", "start": 8.82, "end": 10.64},
+             {"i": 4, "singer": "Léna", "text": "C'est quoi ce truc, Marine ?", "start": 11.72, "end": 13.1},
+             {"i": 24, "singer": "Léna", "text": "On dirait plutôt que t'as le seum.", "start": 88.94, "end": 89.96},
+             {"i": 25, "singer": "Marine Lepen", "text": "Alors, on continue le sacrifice ?", "start": 89.96, "end": 94.16}]
+    spans = listen.turn_spans(lines)
+    assert [round(a, 2) for a, _ in spans] == [9.22, 87.46]          # Gang -> Léna, Léna -> Marine (not Léna -> Léna)
+    off = 8.5
+    heard_4 = [[w, s + off, e + off] for w, s, e in [["sacrifice", 1.16, 2.1], ["C", 2.64, 3.08], ["'est", 3.08, 3.24],
+                                                     ["quoi", 3.24, 3.5], ["ce", 3.5, 3.74]]]
+    off = 86.5
+    heard_33 = [[w, s + off, e + off] for w, s, e in [["On", 2.44, 2.72], ["le", 3.64, 3.86], ["seum", 3.86, 4.08],
+                                                      ["Alors", 5.16, 5.6], ["on...", 5.6, 5.98]]]
+    out = listen.refine_turns(lines, [heard_4, heard_33])
+    assert (out[0]["end"], out[1]["start"]) == (10.6, 11.29)         # Léna comes in before the old cut
+    assert (out[2]["end"], out[3]["start"]) == (90.58, 91.66)        # "le seum" no longer in Marine's shot
+    # the same turn heard from another window: Whisper stretched "seum" and "Alors" over the silence between them
+    heard_33b = [["le", 90.18, 90.36], ["seum", 90.36, 91.34], ["Alors", 91.34, 92.10], ["on...", 92.10, 92.44]]
+    assert listen.refine_turns(lines, [heard_4, heard_33b])[3]["start"] == 91.65
+    # "c" + "'est" stretched over Léna's end, never heard (45.78 to 48.38): "C'est" starts just before its end
+    turn = [{"i": 15, "singer": "Léna", "text": "à deux centimètres par heure.", "start": 45.0, "end": 47.28},
+            {"i": 16, "singer": "Marine Lepen", "text": "C'est une simple formalité", "start": 48.28, "end": 50.78}]
+    stretched = [["C", 45.78, 46.90], ["'est", 46.90, 48.38], ["une", 48.38, 48.52], ["simple", 48.52, 49.30]]
+    assert listen.refine_turns(turn, [stretched])[1]["start"] == 47.93
+    far = [[w, s + 5, e + 5] for w, s, e in heard_33]                # words heard too far off: not trusted
+    assert listen.refine_turns(lines, [[], far])[3]["start"] == 89.96
+
+
+def test_a_singer_off_screen_is_muted_in_the_sound_ltx_animates_on():
+    from animstudio.api.animations import off_screen
+    from animstudio.core.schemas import Scene
+    moments = [{"start": 8.82, "end": 11.14, "sung": True, "singer": "Gang", "lines": [{"singer": "Gang", "text": "r"}]},
+               {"start": 11.14, "end": 13.7, "sung": True, "singer": "lena", "lines": [{"singer": "lena", "text": "l"}]},
+               {"start": 13.7, "end": 15.0, "sung": False, "singer": "", "lines": []}]
+    cast = {"lena", "marine-lepen"}
+    marine = Scene(project_id="p", order=3, start_s=8.82, duration_s=2.9, characters=["marine-lepen"])
+    assert off_screen(moments, cast, marine, 12.0) == [(11.14, 12.0)]   # the chorus kept, Léna's words muted
+    both = marine.model_copy(update={"characters": ["marine-lepen", "lena"]})
+    assert off_screen(moments, cast, both, 12.0) == []
+
+
+def test_the_shots_are_cut_on_the_bars_with_whole_phrases():
+    """17 Dec 2026, from a clip the author found well cut: every cut on a bar, 2 or 4 bars a shot, the sung phrases
+    whole, a new singer's shot starting on the bar before their first word, the author's times kept."""
+    from animstudio.pipeline import listen
+    bar = 2.0                                                    # 120 bpm
+    def m(a, b, singer="", text=""):
+        return {"start": a, "end": b, "sung": bool(singer), "singer": singer, "text": text,
+                "lines": [{"singer": singer, "text": text}] if singer else []}
+    # sung phrases come in just before a bar, as sung (bars at 0.5, 2.5, 4.5...)
+    moments = [m(0, 1.0), m(1.0, 6.4, "marine", "une longue phrase"), m(6.4, 10.4, "marine", "une autre"),
+               m(10.4, 13.2, "lena", "la réponse"), m(13.2, 24.0)]
+    cuts = listen.bar_cuts(moments, bar, 0.5, [])
+    assert cuts[0] == 0.0 and all(abs((c - 0.5) / bar - round((c - 0.5) / bar)) < 0.01 for c in cuts[1:])
+    assert 6.5 in cuts and 10.5 in cuts                          # Léna's shot starts on the bar of her first word
+    assert not any(1.3 < c < 6.1 for c in cuts)                  # the long phrase is never cut
+    lengths = [b - a for a, b in zip(cuts, cuts[1:] + [24.0])]
+    assert all(l >= 3.0 for l in lengths[1:-1]) and max(lengths) <= 7.5
+    # the author's time (« 0:16 ») becomes a cut on its nearest bar; « 0:10 » is Léna coming in, not a second cut
+    assert 16.5 in listen.bar_cuts(moments, bar, 0.5, [{"start": 16, "end": 20, "text": "plan sur Mélenchon"}])
+    assert listen.bar_cuts(moments, bar, 0.5, [{"start": 10, "end": 13, "text": "Léna"}]) == cuts
+    # a pickup: Léna's first word 0.3 s before the downbeat, her shot starts on that downbeat
+    late = [*moments[:2], m(6.4, 10.2, "marine", "une autre"), m(10.2, 13.2, "lena", "la réponse"), moments[4]]
+    assert 10.5 in listen.bar_cuts(late, bar, 0.5, []) and 8.5 not in listen.bar_cuts(late, bar, 0.5, [])
+    # no bar near her first word (11.4): her shot starts on the nearest beat (11.5), not a whole bar early
+    off = [*moments[:2], m(6.4, 11.4, "marine", "une autre"), m(11.4, 13.2, "lena", "la réponse"), moments[4]]
+    got = listen.bar_cuts(off, bar, 0.5, [])
+    assert 11.5 in got and 10.5 not in got
+
+
+def test_the_bars_are_found_on_the_downbeats(tmp_path):
+    import wave
+    import numpy as np
+    from animstudio.pipeline import listen
+    rate, bar, first = 8000, 2.0, 0.37
+    x = np.zeros(int(rate * 12), np.float32)
+    for k in range(24):                                          # four beats a bar, the first one louder
+        at = int((first + k * bar / 4) * rate)
+        x[at:at + 400] = np.sin(np.arange(400) / 3) * (0.9 if k % 4 == 0 else 0.3)
+    f = tmp_path / "clics.wav"
+    with wave.open(str(f), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes((x * 32000).astype(np.int16).tobytes())
+    assert abs(listen.bar_phase(f, bar) - first) <= 0.02
