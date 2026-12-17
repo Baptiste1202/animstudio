@@ -9,13 +9,14 @@ import MontagePanel from "../components/MontagePanel";
 
 export function StepExport({ project, music = false }: { project: Project; music?: boolean }) {
   const [all, setAll] = useState(false);
-  const validatedKey = project.scenes.map((s) => `${s.id}:${s.video_validated}:${s.video_path}`).join();
+  const validatedKey = project.scenes.map((s) => `${s.id}:${s.video_validated}:${s.video_path}:${s.in_edit}`).join();
   const summary = useQuery({
     queryKey: ["export", project.id, all, validatedKey],
     queryFn: () => api.exportSummary(project.id, all),
   });
   const files = summary.data?.files ?? [];
   const film = summary.data?.film ?? [];
+  const outdated = summary.data?.film_outdated ?? [];
   const href = `/api/projects/${project.id}/export/clips.zip${all ? "?include_unvalidated=true" : ""}`;
 
   return (
@@ -28,6 +29,11 @@ export function StepExport({ project, music = false }: { project: Project; music
           <>
             <p className="muted">{music ? "Le clip monté sur la chanson" : "Le film monté (voix, sons, accéléré)"}, monté le{" "}
               {new Date(film[0].updated_at * 1000).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })}.</p>
+            {outdated.length > 0 && (
+              <p className="notice">Ce film date d'avant vos derniers choix
+                {outdated[0] > 0 ? ` (plan${outdated.length > 1 ? "s" : ""} ${outdated.join(", ")})` : ""} : il garde les
+                anciennes versions. Remontez-le avec « Monter le clip avec ces choix » ci-dessus.</p>
+            )}
             <div className="row">
               {film.map((f) => (
                 <a key={f.name} className="button-link" href={f.url} download={f.name}>

@@ -131,7 +131,9 @@ def summary(project_id: str, include_unvalidated: bool = Query(False), c: AppCon
             "missing": [s.order + 1 for s in project.scenes if s not in chosen],
             "size_mb": round(sum(c.storage.path(s.video_path).stat().st_size for s in chosen
                                  if c.storage.path(s.video_path).is_file()) / 1e6, 1),
-            "film": _film(c, project)}
+            "film": _film(c, project),
+            # music mode: the shots whose choice changed since the clip was made (0: a shot removed)
+            "film_outdated": music_film.outdated(c, project) if project.mode == "musique" else []}
 
 
 @router.post("/music-film")

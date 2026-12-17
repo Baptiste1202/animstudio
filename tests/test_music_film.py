@@ -41,6 +41,13 @@ def test_the_shots_are_laid_on_the_song_and_a_missing_one_holds_the_previous_pic
     short = project.model_copy(update={"scenes": scenes[:2]})
     assert music_film.slots(short, 5.5) == [(0, 48), (48, 84)]      # 2 s left: the last shot runs to the end
     assert music_film.slots(short, 9.0) == [(0, 48), (48, 36)]      # 5.5 s left: the clip stops with its shot
+    # the film notes what it took: a version chosen since, or a shot put out of the edit, makes it outdated
+    assert music_film.outdated(context, project) == []
+    redone = project.model_copy(update={"scenes": [scenes[0].model_copy(update={"video_path": "autre.mp4"}),
+                                                   *scenes[1:]]})
+    assert music_film.outdated(context, redone) == [1]
+    out_of_edit = project.model_copy(update={"scenes": [*scenes[:2], scenes[2].model_copy(update={"in_edit": False})]})
+    assert music_film.outdated(context, out_of_edit) == [3]
     other = project.model_copy(update={"mode": "dessin_anime"})
     try:
         music_film.build(context, other)

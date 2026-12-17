@@ -1360,3 +1360,13 @@ Sur le tirage 1 du Boulet (129 bpm) : 29 plans de 2,8 à 8,4 s au lieu de 42 mom
 - L'auteur fait chanter à Bardella une ligne de la voix de Léna (« C'est courageux »). La règle d'hier soir coupait
   dans le son envoyé à LTX les paroles d'un personnage absent du plan. Une réplique que la scène donne à quelqu'un
   qui est à l'image est maintenant gardée : c'est l'auteur qui décide qui chante.
+
+### Un film téléchargé qui n'avait pas les bons plans (17 déc., nuit)
+
+- L'auteur télécharge le clip du Boulet et y trouve la v3 de la scène 4, qu'il n'avait pas choisie.
+- La cause : le film avait été monté à 19:43, et la v3 venait d'être générée à 19:40. Une nouvelle génération devient
+  la version courante d'un plan. Le film ne se remonte pas tout seul quand on change ensuite de version, donc le
+  fichier téléchargé gardait les plans de 19:43.
+- Le correctif : au montage, le clip note quelle vidéo il a prise pour chaque plan. L'onglet Export compare cette note
+  aux choix actuels. Si un plan a changé de version, ou est sorti ou rentré dans le montage, il affiche « Ce film date
+  d'avant vos derniers choix (plans …) » et demande de le remonter.

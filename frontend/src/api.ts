@@ -210,7 +210,8 @@ export const api = {
   exportSummary: (id: string, includeUnvalidated: boolean) =>
     request<{ files: { scene_id: string; order: number; name: string; validated: boolean; url: string }[];
               missing: number[]; size_mb: number;
-              film: { label: string; name: string; url: string; size_mb: number; updated_at: number }[] }>(
+              film: { label: string; name: string; url: string; size_mb: number; updated_at: number }[];
+              film_outdated?: number[] }>(
       "GET", `/api/projects/${id}/export/summary${includeUnvalidated ? "?include_unvalidated=true" : ""}`),
   chooseHook: (id: string, variantId: string) =>
     request<Project>("PUT", `/api/projects/${id}/story/hooks/chosen`, { variant_id: variantId }),

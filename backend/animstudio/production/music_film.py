@@ -8,6 +8,7 @@ never cut, never joined back from pieces (joined AAC pieces drift behind the lip
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,6 +20,7 @@ FPS = 24
 FRAME = "scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1"
 ENCODE = ["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 FILM = "episode.mp4"
+MADE_OF = "montage.json"        # the clip each shot of the film was made from (None: the previous picture held)
 TO_END_S = 4.0          # a last shot ending this close to the song's end runs to it; else the music fades out
 FADE_S = 1.5
 
@@ -31,6 +33,18 @@ def _seconds(path: Path) -> float:
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True).stdout.strip()
     return float(out) if out else 0.0
+
+
+def outdated(c: AppContext, project: Project) -> list[int]:
+    """The shots (numbers) whose clip in the film is no longer the one chosen: another version, left out or put back
+    in the edit, a shot added or removed. [] when the film follows the choices, or there is no note of it."""
+    key = f"projects/{project.id}/film/{MADE_OF}"
+    if not c.storage.exists(key):
+        return []
+    made = json.loads(c.storage.read_bytes(key))
+    now = {s.id: (s.video_path if s.in_edit and s.video_path else None) for s in project.scenes}
+    return sorted(s.order + 1 for s in project.scenes if made.get(s.id, "absent") != now[s.id]) \
+        or ([0] if set(made) - set(now) else [])
 
 
 def slots(project: Project, song_s: float) -> list[tuple[int, int]]:
@@ -90,5 +104,7 @@ def build(c: AppContext, project: Project) -> dict:
     key = f"projects/{project.id}/film/{FILM}"
     c.storage.copy_in(out, key)
     c.storage.delete(f"projects/{project.id}/film/episode_sous_titres.mp4")  # a story film's, not this song's
+    c.storage.write_bytes(f"projects/{project.id}/film/{MADE_OF}", json.dumps(
+        {s.id: (None if s.order + 1 in held else s.video_path) for s in scenes}).encode())
     shutil.rmtree(work, ignore_errors=True)
     return {"seconds": round(total, 2), "held": held, "url": f"/media/{key}"}
