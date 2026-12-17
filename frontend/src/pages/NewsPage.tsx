@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api";
 import type { NewsRun, NewsScenario } from "../types";
+import ScenarioProposal from "../components/ScenarioProposal";
 
 // Paid LLM above the threshold: the server answers 428 and the author confirms.
 async function withConfirm<T>(call: (confirmed: boolean) => Promise<T>): Promise<T> {
@@ -115,25 +116,7 @@ function Scenario({ run, index, onRun }: { run: NewsRun; index: number; onRun: (
       {write.error && <p className="error">{write.error.message}</p>}
       {sc && (
         <>
-          <p><strong>{sc.title}</strong> — {sc.logline}</p>
-          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit" }}>{sc.script}</pre>
-          {sc.cast.length > 0 && (
-            <div><strong>Casting existant</strong>
-              <ul>{sc.cast.map((m) => <li key={m.slug}>{m.slug} : {m.role}</li>)}</ul></div>
-          )}
-          {sc.new_characters.length > 0 && (
-            <div><strong>Personnages à créer</strong> <span className="muted">(décoche ceux que tu ne veux pas)</span>
-              <ul>{sc.new_characters.map((n) => (
-                <li key={n.name}>
-                  <label>
-                    <input type="checkbox" checked={!skip.includes(n.name)} disabled={!!projectId}
-                           onChange={(e) => setSkip(e.target.checked ? skip.filter((x) => x !== n.name) : [...skip, n.name])} />
-                    {" "}<strong>{n.name}</strong>{n.public_figure && " (personnalité réelle)"} : {n.role}
-                  </label>
-                  <p className="muted">{n.description} · Tenue : {n.outfit}</p>
-                </li>
-              ))}</ul></div>
-          )}
+          <ScenarioProposal sc={sc} skip={skip} setSkip={setSkip} locked={!!projectId} />
           {projectId ? (
             <p>Projet créé : <Link to={`/projets/${projectId}`}>l'ouvrir</Link>
               {" · "}<button className="link" disabled={toProject.isPending} onClick={() => {

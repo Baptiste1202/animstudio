@@ -137,6 +137,8 @@ def render_levo(song: music.Song, base: Path) -> Path:
     (work / "input.jsonl").write_text(json.dumps({"idx": idx, "gt_lyric": levo_lyrics(song),
                                                   "descriptions": levo_description(song)}, ensure_ascii=False) + "\n")
     env = {**os.environ, "TRANSFORMERS_CACHE": str(LEVO / "third_party/hub"), "OMP_NUM_THREADS": "1",
+           # LeVo's own checkpoints (prompt bank, tokenizers) are full pickles, refused by torch>=2.6's default
+           "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
            "PYTHONPATH": ":".join(str(LEVO / p) for p in ("codeclm/tokenizer", "", "codeclm/tokenizer/Flow1dVAE"))}
     subprocess.run([str(LEVO / ".venv/bin/python"), "generate.py", "--ckpt_path", str(SONG_MODELS / "levo-v2-medium"),
                     "--input_jsonl", str(work / "input.jsonl"), "--save_dir", str(work), "--low_mem",

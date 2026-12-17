@@ -968,6 +968,22 @@ Côté Windows (400 Go, dont 137 utilisés), deux précautions :
 - Sa partition de récupération sépare Windows de Linux : réduire Windows ne peut pas agrandir Linux
   directement. La place libérée deviendra plutôt un second disque de données pour Linux.
 
+### Un carnet d'idées : noter à la volée, lancer quand la carte est libre (17 déc.)
+
+L'auteur a des idées d'épisodes au fil de la journée, souvent pendant que la carte fabrique autre chose. La page
+**Idées** les garde : une phrase ou deux, notée en quelques secondes. Quand il veut, un clic sur « Écrire le
+scénario » donne l'idée au même agent que la page Actualité. Il l'étoffe en pseudo-scénario en suivant les mêmes
+règles de la série : ouverture par une personnalité réelle, fin en boucle, langue d'aujourd'hui.
+
+Trois choix :
+- **On ne bloque pas la page.** Le scénario s'écrit en arrière-plan. Si la carte est occupée (une fabrication, un
+  entraînement), il prend son ticket dans la file et passe entre deux plans. La page dit si la carte est libre.
+- **Rien n'est créé sans validation.** L'auteur relit la proposition. Il peut en demander une autre, avec des
+  consignes, ou la valider. Seule la validation crée le projet et les nouveaux personnages, exactement comme depuis
+  l'Actualité (le code de création est désormais commun aux deux pages).
+- **Les personnages nommés sont reconnus**, même par un nom court (« Le Pen » pour Marine Le Pen), et passent
+  directement au casting proposé à l'agent.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque

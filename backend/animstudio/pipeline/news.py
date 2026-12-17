@@ -314,14 +314,16 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
     featured = set(idea.characters) | {c.slug for c in chars if c.name.strip().lower() in wanted}
     return "\n\n".join([
         "## La série", s.universe.strip(),
-        _library(chars, featured), _headlines(used),
+        _library(chars, featured), *([_headlines(used)] if used else []),
         "## Règles de la satire", rules(s.satire),
         "## Comment on parle", rules(s.language),
         "## Ouverture (les 3 premières secondes)", rules(s.opening),
         "## Fin", rules(s.ending),
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
-        f"## L'idée retenue\nTitre : {idea.title}\nFait réel : {idea.news}\nAngle : {idea.angle}\n"
-        f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
+        f"## L'idée retenue\nTitre : {idea.title or 'à trouver'}\n"
+        + (f"Fait réel : {idea.news}\nAngle : {idea.angle}\n" if idea.news else
+           f"Idée de l'auteur, à étoffer sans trahir son intention : {idea.angle}\n")
+        + f"Personnages prévus : {', '.join(idea.characters) or 'aucun'}"
         + (f" ; à créer : {', '.join(idea.new_characters)}" if idea.new_characters else "")
         + (f"\nPersonnalités réelles (l'une d'elles ouvre l'épisode) : {', '.join(real)}" if (real := real_people(idea, chars)[0]) else "")
         + (f"\nPersonnages inventés (jamais en ouverture) : {', '.join(fake)}" if (fake := real_people(idea, chars)[1]) else ""),
@@ -336,6 +338,21 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         "blessante) et habillé en 1789.",
         *([f"## Consignes de l'auteur pour cette version (prioritaires sur l'angle)\n{notes.strip()}"] if notes.strip() else []),
     ])
+
+
+def author_idea(note: str, chars: list[Character]) -> IdeaOut:
+    """A sentence or two the author jotted down (page Idées), as an idea the scenario agent can flesh out: no
+    headline, the characters it names already cast."""
+    return IdeaOut(title="", headline_ids=[], news="", angle=note.strip(),
+                   characters=[c.slug for c in chars if named(c.name, note) or _surname(c.name, note)],
+                   new_characters=[])
+
+
+def _surname(name: str, text: str) -> bool:
+    """The text names the character by a surname of short words ("Le Pen" for Marine Le Pen)."""
+    words = name.split()[1:]
+    return len(_key("".join(words))) >= 4 and re.search(rf"\b{r'[\s-]*'.join(map(re.escape, words))}\b", text,
+                                                         re.IGNORECASE) is not None
 
 
 def real_people(idea: IdeaOut, chars: list[Character]) -> tuple[list[str], list[str]]:

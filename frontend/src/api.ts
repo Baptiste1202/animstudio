@@ -6,6 +6,7 @@ import type {
   Direction,
   LibraryStyle,
   NewsRun,
+  AuthorIdea,
   ImageRole,
   ModeDefinition,
   Place,
@@ -131,6 +132,14 @@ export const api = {
   newsProject: (day: string, index: number, newCharacters: string[]) =>
     request<{ project_id: string; created_characters: { slug: string; name: string; role: string }[] }>(
       "POST", `/api/news/${day}/ideas/${index}/project`, { new_characters: newCharacters }),
+
+  ideas: () => request<AuthorIdea[]>("GET", "/api/ideas"),
+  addIdea: (text: string) => request<AuthorIdea[]>("POST", "/api/ideas", { text }),
+  editIdea: (id: string, text: string) => request<AuthorIdea[]>("PUT", `/api/ideas/${id}`, { text }),
+  deleteIdea: (id: string) => request<AuthorIdea[]>("DELETE", `/api/ideas/${id}`),
+  writeIdea: (id: string, notes = "") => request<AuthorIdea[]>("POST", `/api/ideas/${id}/scenario`, { notes }),
+  validateIdea: (id: string, newCharacters: string[]) =>
+    request<{ project_id: string; ideas: AuthorIdea[] }>("POST", `/api/ideas/${id}/project`, { new_characters: newCharacters }),
 
   storyBusy: (id: string) => request<{ step: string | null }>("GET", `/api/projects/${id}/story/busy`),
   storyEstimates: (id: string) => request<StoryEstimates>("GET", `/api/projects/${id}/story/estimates`),

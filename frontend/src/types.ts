@@ -470,6 +470,11 @@ export interface NewsScenario { title: string; logline: string; script: string; 
 export interface NewsRun { day: string; fetched_at: string; mock: boolean; failed: string[]; excluded?: number; headlines: Headline[];
   ideas: NewsIdea[]; scenarios: Record<string, NewsScenario>; projects: Record<string, string> }
 
+// The author's own ideas (api/ideas.py): jotted down, fleshed out by the scenario agent, validated into a project
+export interface AuthorIdea { id: string; text: string; created: string;
+  state: "new" | "writing" | "proposed" | "validated" | "failed"; scenario: NewsScenario | null; notes: string;
+  error: string; project_id: string | null }
+
 // One piece of work on the tower's card (core/gpu_queue.py)
 export interface GpuJob {
   id: string;

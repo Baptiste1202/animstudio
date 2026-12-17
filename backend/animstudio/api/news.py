@@ -117,21 +117,28 @@ def make_project(day: str, index: int, body: MakeProject, c: AppContext = Depend
     raw = run["scenarios"].get(str(index))
     if raw is None:
         raise CatalogError("écris d'abord le scénario de cette idée")
-    sc = news.ScenarioOut.model_validate(raw)
-    wanted = None if body.new_characters is None else {n.strip().lower() for n in body.new_characters}
+    out = project_from_scenario(c, news.ScenarioOut.model_validate(raw), body.new_characters)
+    run["projects"][str(index)] = out["project_id"]
+    _save(c, run)
+    return out
+
+
+def project_from_scenario(c: AppContext, sc: news.ScenarioOut, new_characters: list[str] | None,
+                          tags: tuple[str, ...] = ("actu",)) -> dict:
+    """The new characters (all, or those named; without images) and the project with the scenario as its
+    pseudo-script and the whole cast. Shared with the author's ideas (page Idées)."""
+    wanted = None if new_characters is None else {n.strip().lower() for n in new_characters}
     created = []
     for n in sc.new_characters:
         if wanted is not None and n.name.lower() not in wanted:
             continue
         char = c.library.create(n.name.strip(), description=n.description, outfit=n.outfit, personality=n.personality,
-                                voice=Voice(language="fr-FR", notes=n.voice_notes), tags=["actu"], source="generated")
+                                voice=Voice(language="fr-FR", notes=n.voice_notes), tags=list(tags), source="generated")
         created.append({"slug": char.slug, "name": char.name, "role": n.role})
     project = create_project(ProjectCreate(title=sc.title, script=sc.script), c)
     for m in [*sc.cast, *created]:
         slug, role = (m.slug, m.role) if isinstance(m, news.CastOut) else (m["slug"], m["role"])
         add_cast(project["id"], CastAdd(slug=slug, role=role), c)
-    run["projects"][str(index)] = project["id"]
-    _save(c, run)
     return {"project_id": project["id"], "created_characters": created}
 
 

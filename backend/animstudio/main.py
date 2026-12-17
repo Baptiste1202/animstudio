@@ -24,6 +24,7 @@ from animstudio.api import (
     story,
     gpu,
     gpu_queue,
+    ideas,
     system,
     voices,
 )
@@ -56,7 +57,7 @@ def create_app(context: AppContext | None = None) -> FastAPI:
 
     for r in (system.router, catalog.router, projects.router, story.router, scene_images.router, animations.router, export.router,
               voices.router, gpu.router, characters.router, places.router, costs.router, media.router, news.router,
-              series.router, production.router, gpu_queue.router, music.router):
+              series.router, production.router, gpu_queue.router, music.router, ideas.router):
         app.include_router(r)
 
     @app.exception_handler(NotFound)

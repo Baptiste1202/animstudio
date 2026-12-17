@@ -22,6 +22,7 @@ flowchart TD
 | Étape | Où dans l'app | Ce qui travaille |
 |---|---|---|
 | Idées et scénario | Actualité | `pipeline/news.py`, LLM local (Ollama) |
+| Idées de l'auteur (une phrase notée à la volée, étoffée en un clic, validée en projet) | Idées | `api/ideas.py`, même agent de scénario |
 | Analyse, bible, accroche, découpage | Projet, étapes 1 à 4 | `pipeline/story.py` |
 | Retouches d'une scène | Projet, étape « Scènes » | `api/scene_images.py`, `pipeline/director.py` |
 | Fabrication | Projet, « Fabrication et export » | `production/run.py` (une seule commande) |
