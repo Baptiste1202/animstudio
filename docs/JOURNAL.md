@@ -1124,3 +1124,18 @@ ligne et est donc ignoré. « administrative », entendu « innovative », est r
 
 Sur Le Boulet, 8 moments sont retrouvés chantés (marqués « reprise »), et le vrai solo (68 à 75 s) garde son
 image. Un bouton refait seulement les 11 plans qui ne correspondent plus ; les autres gardent leurs images.
+
+### Qui a raison dans l'épisode ? (17 déc.)
+
+Une idée de l'auteur, où Jordan Bardella devait avoir raison, est revenue retournée : Bardella exposait sa thèse,
+puis Léna la démontait et avait le dernier mot. Ce n'était pas seulement le penchant du modèle. La bible de la série
+fait de Léna la voix du bon sens, qui « a presque toujours le dernier mot », et la règle de fin lui fait placer sa
+pique « adressée au politique ». Les consignes de l'auteur ne passaient qu'avant l'angle de l'idée, pas avant ces
+règles.
+
+Chaque idée et chaque projet ont maintenant un réglage « Qui a raison ? ». Par défaut, c'est Léna, comme dans la
+série. Si l'auteur choisit un autre personnage, tous les agents (scénario, analyse, découpage) lisent une section
+prioritaire : l'épisode défend son point de vue, Léna ne le contredit plus (elle peut être sceptique puis se laisser
+convaincre, ou être son alliée), et sa pique finale vise ce que l'épisode dénonce. Les consignes de l'auteur passent
+aussi avant les opinions du modèle. Les règles de la satire restent : aucun fait inventé qui pourrait passer pour
+vrai, aucun propos haineux envers un groupe.

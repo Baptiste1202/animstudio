@@ -102,12 +102,16 @@ def delete_idea(idea_id: str, c: AppContext = Depends(ctx)):
 
 class Write(BaseModel):
     notes: str = ""         # the author's directions for a new version of the proposal
+    stance: str = ""        # who is right in this episode (a character's slug); "": Léna, as usual
 
 
-def _write(c: AppContext, idea_id: str, text: str, notes: str) -> None:
+def _write(c: AppContext, idea_id: str, text: str, notes: str, stance: str = "") -> None:
     try:
         chars = c.library.list()
-        sc = news.write_scenario(c.llm, c.cfg, news.author_idea(text, chars), [], chars, _duration(c), notes)
+        idea = news.author_idea(text, chars)
+        if stance and stance not in idea.characters:
+            idea.characters.append(stance)          # who is right is in the episode
+        sc = news.write_scenario(c.llm, c.cfg, idea, [], chars, _duration(c), notes, stance)
         _change(c, idea_id, state="proposed", scenario=sc.model_dump(), error="")
     except Exception as e:                                  # shown on the idea; the author relaunches it
         _change(c, idea_id, state="failed", error=str(e) or type(e).__name__)
@@ -127,10 +131,10 @@ def write_scenario(idea_id: str, body: Write, c: AppContext = Depends(ctx)):
             raise CatalogError("le scénario de cette idée est déjà en cours d'écriture")
         if idea["project_id"]:
             raise CatalogError("cette idée a déjà son projet : réécris le scénario depuis le projet")
-        idea.update(state="writing", notes=body.notes.strip(), error="")
+        idea.update(state="writing", notes=body.notes.strip(), stance=body.stance, error="")
         _writing.add(idea_id)
         _save(c, ideas)
-    threading.Thread(target=_write, args=(c, idea_id, idea["text"], body.notes), daemon=True,
+    threading.Thread(target=_write, args=(c, idea_id, idea["text"], body.notes, body.stance), daemon=True,
                      name=f"idea-{idea_id}").start()
     return list_ideas(c)
 
@@ -149,5 +153,9 @@ def validate(idea_id: str, body: Validate, c: AppContext = Depends(ctx)):
         raise CatalogError("le projet de cette idée existe déjà")
     out = project_from_scenario(c, news.ScenarioOut.model_validate(idea["scenario"]), body.new_characters,
                                 tags=("idee",))
+    if idea.get("stance"):                       # the later agents keep the episode's point of view
+        project = c.repo.get_project(out["project_id"], with_scenes=False)
+        project.stance = idea["stance"]
+        c.repo.save_project(project)
     _change(c, idea_id, state="validated", project_id=out["project_id"])
     return {**out, "ideas": list_ideas(c)}

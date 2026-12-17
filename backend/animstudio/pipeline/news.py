@@ -23,7 +23,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from animstudio.core.config import AppConfig
-from animstudio.core.series import Series, load_series, rules
+from animstudio.core.series import Series, load_series, rules, stance_rules
 from animstudio.core.schemas import Character, is_public_figure
 from animstudio.llm.base import LLMClient
 from animstudio.pipeline.story import word_count
@@ -305,7 +305,8 @@ class ScenarioOut(BaseModel):
 
 
 def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], chars: list[Character],
-                     duration_s: int, notes: str = "") -> str:
+                     duration_s: int, notes: str = "", stance: str = "") -> str:
+    """`stance`: the slug of who is right in this episode, when the author gives it to someone else than Léna."""
     used = [h for h in headlines if h.id in idea.headline_ids]
     words = int(duration_s * 2.5)
     s = _series(cfg)
@@ -319,6 +320,7 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         "## Comment on parle", rules(s.language),
         "## Ouverture (les 3 premières secondes)", rules(s.opening),
         "## Fin", rules(s.ending),
+        *([stance_rules(right)] if (right := next((c.name for c in chars if c.slug == stance), "")) else []),
         *([cult] if (cult := _cult(chars, idea.characters)) else []),
         f"## L'idée retenue\nTitre : {idea.title or 'à trouver'}\n"
         + (f"Fait réel : {idea.news}\nAngle : {idea.angle}\n" if idea.news else
@@ -336,7 +338,8 @@ def scenario_request(cfg: AppConfig, idea: IdeaOut, headlines: list[Headline], c
         f"déjà créés ({', '.join(c.slug for c in chars)}) ; tout autre personnage va dans new_characters, avec sa "
         "description. Un nouveau personnage réel est décrit fidèlement (traits reconnaissables, sans caricature "
         "blessante) et habillé en 1789.",
-        *([f"## Consignes de l'auteur pour cette version (prioritaires sur l'angle)\n{notes.strip()}"] if notes.strip() else []),
+        *([f"## Consignes de l'auteur pour cette version (prioritaires sur l'angle et sur tes propres opinions)\n"
+           f"{notes.strip()}"] if notes.strip() else []),
     ])
 
 
@@ -416,7 +419,7 @@ def check_scenario(idea: IdeaOut, chars: list[Character], duration_s: int):
 
 
 def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: list[Headline],
-                   chars: list[Character], duration_s: int = 60, notes: str = "") -> ScenarioOut:
+                   chars: list[Character], duration_s: int = 60, notes: str = "", stance: str = "") -> ScenarioOut:
     def mock() -> ScenarioOut:
         cast = [CastOut(slug=s, role="(simulation) témoin") for s in idea.characters if s in {c.slug for c in chars}]
         new = [NewCharacterOut(name=n, public_figure=False, role="(simulation) témoin", description="young woman",
@@ -426,7 +429,7 @@ def write_scenario(llm: LLMClient, cfg: AppConfig, idea: IdeaOut, headlines: lis
         script = "\n".join(f"0–5 s | Boulangerie | {n} au comptoir. | {n.upper()} : « {idea.news} »" for n in names)
         return ScenarioOut(title=idea.title, logline=idea.angle, script=script, cast=cast, new_characters=new)
     return llm.structured(output_model=ScenarioOut, system=NEWS_SYSTEM,
-                          user=scenario_request(cfg, idea, headlines, chars, duration_s, notes), purpose="news_scenario",
+                          user=scenario_request(cfg, idea, headlines, chars, duration_s, notes, stance), purpose="news_scenario",
                           check=check_scenario(idea, chars, duration_s), mock_answer=mock)
 
 

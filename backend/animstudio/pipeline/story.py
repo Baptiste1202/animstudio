@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.catalog import ModeDefinition, Style
 from animstudio.core.config import AppConfig
-from animstudio.core.series import Series
+from animstudio.core.series import Series, stance_rules
 from animstudio.core.schemas import is_hero, is_public_figure
 from animstudio.core.schemas import (
     Analysis,
@@ -197,6 +197,8 @@ def brief(ctx: StoryContext, *, with_answers: bool = True, with_bible: bool = Tr
     lines = [
         *([f"## La série{f' : {s.name}' if s.name else ''}", s.universe.strip(), "Satire :",
            *[f"- {r}" for r in s.satire], ""] if s.universe.strip() else []),
+        *([stance_rules(right), ""] if (right := next((c.name for _, c in ctx.cast if c.slug == p.stance), ""))
+          else []),
         "## Projet",
         f"Titre : {p.title}",
         f"Durée cible : au moins {ctx.planned_s} s de scènes (format vertical 9:16)"

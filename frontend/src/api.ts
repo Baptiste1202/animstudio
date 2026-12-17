@@ -145,7 +145,8 @@ export const api = {
   addIdea: (text: string) => request<AuthorIdea[]>("POST", "/api/ideas", { text }),
   editIdea: (id: string, text: string) => request<AuthorIdea[]>("PUT", `/api/ideas/${id}`, { text }),
   deleteIdea: (id: string) => request<AuthorIdea[]>("DELETE", `/api/ideas/${id}`),
-  writeIdea: (id: string, notes = "") => request<AuthorIdea[]>("POST", `/api/ideas/${id}/scenario`, { notes }),
+  writeIdea: (id: string, notes = "", stance = "") =>
+    request<AuthorIdea[]>("POST", `/api/ideas/${id}/scenario`, { notes, stance }),
   validateIdea: (id: string, newCharacters: string[]) =>
     request<{ project_id: string; ideas: AuthorIdea[] }>("POST", `/api/ideas/${id}/project`, { new_characters: newCharacters }),
 

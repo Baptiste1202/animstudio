@@ -50,3 +50,14 @@ def test_the_author_idea_reaches_the_scenario_agent_without_headlines(cfg, conte
     request = news.scenario_request(cfg, idea, [], chars, 60)
     assert "Idée de l'auteur, à étoffer sans trahir son intention : Le Pen ouvre une boulangerie" in request
     assert "Titres de l'actualité" not in request and "Fait réel" not in request
+
+
+def test_the_author_says_who_is_right_in_the_episode(cfg):
+    from animstudio.core.schemas import Character
+    chars = [Character(slug="jordan-bardella", name="Jordan Bardella"), Character(slug="lena", name="Léna")]
+    idea = news.author_idea("Bardella et les marchés de Noël", chars)
+    plain = news.scenario_request(cfg, idea, [], chars, 60, "")
+    right = news.scenario_request(cfg, idea, [], chars, 60, "ma thèse", "jordan-bardella")
+    assert "Point de vue de cet épisode" not in plain
+    assert "c'est Jordan Bardella qui a raison" in right and "jamais Jordan Bardella" in right
+    assert "prioritaires sur l'angle et sur tes propres opinions" in right

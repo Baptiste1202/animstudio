@@ -74,3 +74,17 @@ def save_series(root: Path, series: Series) -> Series:
 
 def rules(items: list[str]) -> str:
     return "\n".join(f"- {r}" for r in items)
+
+
+def stance_rules(name: str) -> str:
+    """The episode's point of view when the author gives it to someone else than Léna (who is usually right and
+    has the last word, see universe and ending): read by every agent, before the series' rules it overrides."""
+    return (f"## Point de vue de cet épisode (prioritaire sur le rôle habituel de Léna et sur les règles de fin)\n"
+            f"Dans cet épisode, c'est {name} qui a raison. L'épisode défend sa thèse, celle de l'auteur (son idée et ses "
+            f"consignes) : chaque gag la sert, personne ne la réfute ni ne la tourne en ridicule, et {name} n'est pas la "
+            f"cible de la moquerie sur ce point. Léna n'est pas la voix de la raison contre {name} : elle peut commencer "
+            f"sceptique et se laisser retourner par les faits, ou être son alliée dès le début ; sa pique de la fin vise "
+            f"ce que l'épisode dénonce, jamais {name}. C'est une satire d'opinion voulue par l'auteur : écris son point "
+            "de vue tel qu'il le formule, sans l'adoucir et sans le contrebalancer par l'avis contraire. Les règles de la "
+            "satire restent valables : pas de fait inventé qui pourrait passer pour vrai (des faits réels, des opinions "
+            "et des exagérations évidentes, oui), pas de propos haineux envers un groupe.")

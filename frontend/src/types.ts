@@ -208,6 +208,7 @@ export interface Project {
   music_chosen?: string;
   script_history?: { text: string; at: string; note: string }[];
   mode: string;
+  stance: string;
   style: string;
   settings: ProjectSettings;
   target_duration_s: number;
@@ -475,6 +476,7 @@ export interface NewsRun { day: string; fetched_at: string; mock: boolean; faile
 // The author's own ideas (api/ideas.py): jotted down, fleshed out by the scenario agent, validated into a project
 export interface AuthorIdea { id: string; text: string; created: string;
   state: "new" | "writing" | "proposed" | "validated" | "failed"; scenario: NewsScenario | null; notes: string;
+  stance?: string;
   error: string; project_id: string | null }
 
 // One piece of work on the tower's card (core/gpu_queue.py)

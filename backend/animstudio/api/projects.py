@@ -81,6 +81,7 @@ def get_project(project_id: str, c: AppContext = Depends(ctx)):
 class ProjectUpdate(BaseModel):
     title: str | None = None
     mode: str | None = None                   # "dessin_anime" (Histoire) or "musique": the shots follow the song
+    stance: str | None = None                 # who is right in this episode (slug); "": Léna
     episode: int | None = None
     script: str | None = None
     style: str | None = None

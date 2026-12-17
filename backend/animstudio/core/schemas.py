@@ -395,6 +395,8 @@ class Project(BaseModel):
     # chosen by the author (a file of projects/<id>/musique/); empty: an episode with spoken lines
     music_reference: str = ""
     music_chosen: str = ""
+    # Who is right in this episode (a character's slug); "": Léna, as the series has it
+    stance: str = ""
     style: str = "illustratif_2d"
     settings: ProjectSettings = Field(default_factory=ProjectSettings)
     target_duration_s: int = 60

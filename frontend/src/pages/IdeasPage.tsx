@@ -62,10 +62,21 @@ function Idea({ idea }: { idea: AuthorIdea }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(idea.text);
   const [notes, setNotes] = useState("");
+  // who is right in this episode: Léna as usual, or a character the author gives the point to
+  const [stance, setStance] = useState(idea.stance ?? "");
+  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
+  const stancePick = (
+    <label className="row muted" style={{ gap: 6 }}
+           title="Par défaut Léna est la voix du bon sens et a le dernier mot. Choisis un autre personnage pour un épisode qui défend son point de vue : Léna ne le contredit plus, sa pique vise ce que l'épisode dénonce.">
+      Qui a raison ?
+      <select value={stance} onChange={(e) => setStance(e.target.value)}>
+        <option value="">Léna (comme d'habitude)</option>
+        {(chars.data ?? []).filter((c) => c.slug !== "lena").map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
+      </select></label>);
   const [skip, setSkip] = useState<string[]>([]);
   const edit = useMutation({ mutationFn: () => api.editIdea(idea.id, draft), onSuccess: (r) => { set(r); setEditing(false); } });
   const remove = useMutation({ mutationFn: () => api.deleteIdea(idea.id), onSuccess: set });
-  const write = useMutation({ mutationFn: () => api.writeIdea(idea.id, notes), onSuccess: (r) => { set(r); setNotes(""); } });
+  const write = useMutation({ mutationFn: () => api.writeIdea(idea.id, notes, stance), onSuccess: (r) => { set(r); setNotes(""); } });
   const validate = useMutation({
     mutationFn: () => api.validateIdea(idea.id, (idea.scenario?.new_characters ?? []).map((n) => n.name)
       .filter((n) => !skip.includes(n))),
@@ -108,6 +119,7 @@ function Idea({ idea }: { idea: AuthorIdea }) {
       {(idea.state === "new" || idea.state === "failed") && !editing && (
         <div className="row">
           <button className="primary" disabled={write.isPending} onClick={() => write.mutate()}>Écrire le scénario</button>
+          {stancePick}
         </div>
       )}
 
@@ -132,6 +144,7 @@ function Idea({ idea }: { idea: AuthorIdea }) {
                 <button disabled={write.isPending} onClick={() => {
                   if (confirm("Remplacer cette proposition par une nouvelle ?")) write.mutate();
                 }}>Proposer un autre scénario</button>
+                {stancePick}
               </div>
             </>
           )}

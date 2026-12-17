@@ -45,6 +45,8 @@ export default function ProjectPage() {
     mutationFn: (changes: Record<string, unknown>) => api.updateProject(id, changes),
     onSuccess: (p) => qc.setQueryData(["project", id], p),
   });
+  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
+  const nameOf = (slug: string) => chars.data?.find((c) => c.slug === slug)?.name ?? slug;
 
   if (project.isLoading) return <p className="muted">Chargement…</p>;
   if (project.error || !project.data) return <p className="error">{project.error?.message ?? "Projet introuvable"}</p>;
@@ -73,6 +75,12 @@ export default function ProjectPage() {
           }}>
             <option value="dessin_anime">Histoire</option>
             <option value="musique">Musique</option>
+          </select></label>
+        <label className="muted" title="Par défaut Léna est la voix du bon sens et a le dernier mot. Un autre personnage : l'épisode défend son point de vue, tous les agents le lisent (prochaines étapes relancées).">
+          Qui a raison ?{" "}
+          <select value={p.stance} disabled={update.isPending} onChange={(e) => update.mutate({ stance: e.target.value })}>
+            <option value="">Léna (comme d'habitude)</option>
+            {p.cast.filter((m) => m.slug !== "lena").map((m) => <option key={m.slug} value={m.slug}>{nameOf(m.slug)}</option>)}
           </select></label>
       </div>
       <div className="stepper">
