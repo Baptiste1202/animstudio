@@ -1247,3 +1247,20 @@ images dessinées finissent par toutes se ressembler. Il garde donc l'enchaînem
   images de référence, sans attendre que la mesure le juge nécessaire ;
 - l'écran d'un plan enchaîné tient maintenant en une ligne (d'où part la vidéo) et deux boutons, au lieu de trois
   messages empilés.
+
+### Retoucher une image avec ses mots (17 déc., soir)
+
+Deux demandes de l'auteur ne se faisaient pas depuis l'app :
+- scène 13 : « mets Marine à la place de ce monsieur … on garde tout, on remplace juste le personnage » ;
+- scène 20 : « l'ÉNORME boulet, comme dans la scène 1 ».
+
+Redessiner l'image à partir de son prompt aurait tout changé. L'onglet Image a donc un nouveau panneau,
+« Retoucher l'image » : l'auteur écrit en français ce qui change, coche les personnages à reproduire, et peut
+désigner l'image d'une autre scène comme modèle. Un agent traduit la demande en consigne précise pour le modèle
+d'image, qui modifie l'image existante et garde le reste. L'ancienne image reste dans les versions. Sur un plan
+enchaîné, l'image retouchée reste « la fin de la vidéo précédente », donc l'animation la garde.
+
+Le visage redessiné d'un plan enchaîné avait un défaut : la consigne « garde la même expression, la même bouche et
+les mêmes yeux » faisait recopier l'image, yeux mi-clos compris. Elle demande maintenant un visage nettement
+reconnaissable, aux yeux grands ouverts. Elle ne garde que la place de la tête et l'ouverture de la bouche, pour le
+chant.

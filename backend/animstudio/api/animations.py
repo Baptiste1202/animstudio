@@ -245,10 +245,12 @@ FACE_REDRAWS = 2        # a drifted face redrawn at most this many times; the be
 
 
 def face_prompt(name: str) -> str:
-    return (f"Image 1 is a frame of a film. Redraw only the face of {name} so that it is exactly the person of the "
-            "other images: identity, face shape, eyes, nose, mouth, skin and age. Keep everything else of image 1 "
-            "identical: the same expression, mouth and eyes, head angle and position, hair, clothes, lighting, "
-            "colors, framing, background and the other people. No text.")
+    # 17 Dec 2026, Le Boulet scene 3: "the same expression, mouth and eyes" copied the frame, half-closed eyes included
+    return (f"Image 1 is a frame of a film. Redraw the face of {name} so that it is clearly and unmistakably {name}, "
+            "exactly the person of the other images: face shape, eyes, eyebrows, nose, mouth, skin and age. The eyes "
+            "are wide open and clearly visible, looking in the same direction as in image 1. Keep the head angle, "
+            "position and size and the opening of the mouth of image 1, and everything else of image 1 identical: "
+            "hair, clothes, lighting, colors, framing, background and the other people. Photorealistic, no text.")
 
 
 def _measured(c: AppContext, project: Project, frame_key: str, slugs: list[str]) -> list[tuple[str, float, float]]:

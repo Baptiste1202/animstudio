@@ -79,6 +79,7 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
         {faces.error && <span className="error">{faces.error.message}</span>}
         {s.image_error && <span className="error">{s.image_error}</span>}
         <p className="muted">Pour une coupe avec sa propre image dessinée, décoche « Enchaînée » en haut.</p>
+        {s.image_path && <Retouch project={project} scene={s} />}
         <EndImage project={project} scene={s} gen={gen} active={active} />
       </div>
     );
@@ -133,6 +134,7 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
 
       {(images.length > 1 || (images.length > 0 && !s.image_path)) &&
         <Versions scene={s} kind="image" current={s.image_path} onPick={(n) => pick.mutate(n)} />}
+      {s.image_path && <Retouch project={project} scene={s} />}
       <MoreImageActions project={project} scene={s} />
       <EndImage project={project} scene={s} gen={gen} active={active} />
     </div>
@@ -189,6 +191,53 @@ export function Versions({ scene: s, kind, current, onPick }: {
 }
 
 // Import an image, reuse another scene's image, add this one to the style board.
+// The start image changed where the author says, the rest kept (Le Boulet, 17 Dec 2026: « mets Marine à la place de ce
+// monsieur », « l'ÉNORME boulet comme dans la scène 1 »). The old image stays in the versions.
+function Retouch({ project, scene: s }: { project: Project; scene: Scene }) {
+  const qc = useQueryClient();
+  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
+  const name = (slug: string) => chars.data?.find((c) => c.slug === slug)?.name ?? slug;
+  const [text, setText] = useState("");
+  const [who, setWho] = useState<string[]>(s.characters);
+  const [ref, setRef] = useState("");
+  const go = useMutation({
+    mutationFn: () => api.retouchImage(project.id, s.id, { instruction: text, characters: who, scene_ref: ref ? Number(ref) : null }),
+    onSuccess: (p) => { qc.setQueryData(["project", project.id], p); setText(""); },
+  });
+  const running = s.image_status === "running";
+  const others = project.scenes.filter((o) => o.id !== s.id && o.image_path);
+  return (
+    <details className="panel">
+      <summary><strong>Retoucher l'image</strong> <span className="muted">changer un personnage, un objet, un geste ; le reste est gardé</span></summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        <textarea className="short" value={text} onChange={(e) => setText(e.target.value)} disabled={running}
+                  placeholder="Ex. : mets Marine à la place de l'homme, courbée et fatiguée comme lui ; garde tout le reste" />
+        <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
+          <span className="muted">Personnages à reproduire :</span>
+          {project.cast.map((m) => (
+            <label key={m.slug} className="check">
+              <input type="checkbox" checked={who.includes(m.slug)} disabled={running}
+                     onChange={(e) => setWho(e.target.checked ? [...who, m.slug] : who.filter((x) => x !== m.slug))} />
+              {name(m.slug)}</label>))}
+        </div>
+        {others.length > 0 && (
+          <label className="field" style={{ maxWidth: 420 }}>Avec l'image d'une autre scène comme modèle (facultatif)
+            <select value={ref} disabled={running} onChange={(e) => setRef(e.target.value)}>
+              <option value="">Aucune</option>
+              {others.map((o) => <option key={o.id} value={o.order + 1}>{sceneTitle(o)} — {o.summary.slice(0, 50)}</option>)}
+            </select>
+          </label>)}
+        <div className="row">
+          <button className="primary" disabled={!text.trim() || running || go.isPending} onClick={() => go.mutate()}>
+            {running ? "Retouche en cours…" : "Retoucher"}</button>
+          <span className="muted">L'image actuelle reste dans les versions.</span>
+        </div>
+        {go.error && <p className="error">{go.error.message}</p>}
+      </div>
+    </details>
+  );
+}
+
 function MoreImageActions({ project, scene: s }: { project: Project; scene: Scene }) {
   const qc = useQueryClient();
   const set = (p: Project) => qc.setQueryData(["project", project.id], p);

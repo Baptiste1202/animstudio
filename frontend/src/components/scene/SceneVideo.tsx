@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api";
 import type { Project, Scene, VideoOptions } from "../../types";
 import { isChained } from "./state";
+import { chainedStart } from "../StartFrame";
 
 export interface VideoGen {
   resolution: string;
@@ -83,7 +84,9 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
       <div className="row">
         {dirty && <button onClick={() => setDraft(draftOf(s))}>Annuler</button>}
         <button disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)}>Enregistrer</button>
-        <button disabled={!s.image_path || isChained(s) || dirty || running || restage.isPending} onClick={() => restage.mutate()}
+        {/* a chained shot can be fitted once its start is taken from the previous video (Le Boulet scene 3) */}
+        <button disabled={!s.image_path || (isChained(s) && !chainedStart(project, s)?.fresh) || dirty || running || restage.isPending}
+                onClick={() => restage.mutate()}
                 title="Le metteur en scène regarde l'image de départ et réécrit le mouvement pour qu'il se joue depuis elle">
           {restage.isPending ? "Adaptation…" : "Adapter à l'image"}</button>
         <button className={s.video_path ? "" : "primary"} disabled={!canStart || running || gen.busy || dirty || sentDirty}

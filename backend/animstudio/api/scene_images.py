@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from animstudio.api.characters import MAX_UPLOAD_MB, _edit_models
 from animstudio.api.deps import ctx
@@ -330,6 +330,105 @@ def _own_scene(c: AppContext, project_id: str, scene_id: str, target: Target = "
     if _status(scene, target) == Status.RUNNING:
         raise CatalogError("une génération est en cours pour cette scène")
     return scene
+
+
+RETOUCH_SYSTEM = """Tu écris en anglais la consigne de retouche d'une image de dessin animé, pour un modèle d'image qui
+modifie une image existante (image 1) d'après d'autres images de référence. L'auteur a écrit en français ce qu'il
+veut changer : tu en fais une consigne précise et complète, qui nomme les personnages par leur nom et dit à quoi sert
+chaque image de référence (« as in image 3 »), puis tu termines par « Keep everything else of image 1 identical:
+framing, the other people, background, lighting and colors. ». Une personne remplacée par un personnage prend sa
+place, sa posture et son geste exacts, avec le visage, la coiffure et la tenue du personnage. Tu ne rajoutes rien
+que l'auteur n'a pas demandé."""
+
+
+class RetouchOut(BaseModel):
+    prompt: str = Field(description="La consigne de retouche pour le modèle d'image, en anglais")
+
+
+class Retouch(BaseModel):
+    instruction: str                  # the author's words: what changes in the image
+    characters: list[str] = []        # whose references go with it ([]: the scene's characters)
+    scene_ref: int | None = None      # another scene (its number) whose start image goes as a reference too
+
+
+@router.post("/scenes/{scene_id}/retouch")
+async def retouch(project_id: str, scene_id: str, body: Retouch, c: AppContext = Depends(ctx)):
+    """The start image changed where the author says, the rest kept (a new version; the old one stays)."""
+    scene = _own_scene(c, project_id, scene_id)
+    if not scene.image_path:
+        raise CatalogError("cette scène n'a pas encore d'image de départ à retoucher")
+    if not body.instruction.strip():
+        raise CatalogError("écris ce qu'il faut changer dans l'image")
+    other = None
+    if body.scene_ref:
+        other = next((s for s in c.repo.get_project(project_id).scenes if s.order == body.scene_ref - 1), None)
+        if other is None or not other.image_path:
+            raise CatalogError(f"la scène {body.scene_ref} n'a pas d'image de départ")
+    scene.image_status, scene.image_error = Status.RUNNING, ""
+    c.repo.save_scene(scene)
+    task = asyncio.create_task(_retouch(c, project_id, scene_id, body.instruction.strip(), body.characters,
+                                        other.image_path if other else None, body.scene_ref))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return get_project(project_id, c)
+
+
+async def _retouch(c: AppContext, project_id: str, scene_id: str, instruction: str, slugs: list[str],
+                   other_key: str | None, other_n: int | None) -> None:
+    from PIL import Image
+    scene = c.repo.get_scene(scene_id)
+    label = f"{gpu_queue.episode_label(c.repo.get_project(project_id, with_scenes=False))} · retouche image scène {scene.order + 1}"
+    error = ""
+    try:
+        async with gpu_queue.gpu_job_async(label, project_id):
+            project = c.repo.get_project(project_id, with_scenes=False)
+            assets = _assets(c, project)
+            chars = [x for x in (slugs or scene.characters) if x in assets.characters]
+            refs, lines = [scene.image_path], [f"Ce que l'auteur veut changer : {instruction}", "Image 1 : l'image à retoucher."]
+            for x in chars:
+                keys = assets.characters[x][1][:2]
+                lines.append(f"Image{'s' if len(keys) > 1 else ''} {', '.join(str(len(refs) + 1 + i) for i in range(len(keys)))} : "
+                             f"{assets.characters[x][0].name} (référence).")
+                refs += keys
+            if other_key:
+                refs.append(other_key)
+                lines.append(f"Image {len(refs)} : l'image de la scène {other_n}, à laquelle l'auteur renvoie.")
+            out = await asyncio.to_thread(
+                c.llm.structured, output_model=RetouchOut, system=RETOUCH_SYSTEM, user="\n".join(lines),
+                purpose="retouch_image", project_id=project_id,
+                mock_answer=lambda: RetouchOut(prompt=f"{instruction}. Keep everything else of image 1 identical."))
+            n = 1 + max((v.n for v in scene.versions if v.kind == "image"), default=0)
+            try:
+                size = Image.open(c.storage.path(scene.image_path)).size
+            except Exception:                       # noqa: BLE001 - not an image PIL reads: the usual size
+                size = SCENE_QUALITIES["hd"][1]
+            res = await c.providers.get("image", FINAL_MODEL).generate(
+                out.prompt, f"projects/{project_id}/scenes/{scene_id}/image_v{n}.png", references=refs,
+                size=(round(size[0] / 16) * 16, round(size[1] / 16) * 16), negative_prompt=assets.style.negative,
+                style=assets.style.id)
+            fixed = await fix_faces(c, FINAL_MODEL, assets, chars, res.key)
+            scene = c.repo.get_scene(scene_id)
+            current = next((v for v in scene.versions if v.kind == "image" and v.path == scene.image_path), None)
+            # a chained shot's start stays "the end of the previous video" (kept at animation), retouched
+            chained = current is not None and current.provider == "dernière image"
+            note = (current.note + " · " if chained else "") + f"retouchée : {instruction}" + (
+                f" · visages retouchés : {', '.join(fixed)}" if fixed else "")
+            scene.versions.append(Version(n=n, kind="image", prompt=out.prompt, path=res.key, cost_usd=res.cost_usd,
+                                          provider="dernière image" if chained else c.cfg.provider("image", FINAL_MODEL).label,
+                                          note=note))
+            scene.image_path = res.key
+            c.repo.save_scene(scene)
+    except gpu_queue.JobCancelled:
+        pass
+    except Exception as e:                          # noqa: BLE001 - the image stays as it was
+        log.warning("retouch of scene %s failed: %s", scene_id, e)
+        error = f"retouche impossible ({e}) : l'image reste telle quelle"
+    try:
+        scene = c.repo.get_scene(scene_id)
+    except NotFound:
+        return
+    scene.image_status, scene.image_error = Status.READY, error
+    c.repo.save_scene(scene)
 
 
 @router.post("/scenes/{scene_id}/upload")

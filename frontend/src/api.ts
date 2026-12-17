@@ -188,6 +188,8 @@ export const api = {
     request<Project>("DELETE", `/api/projects/${id}/images/scenes/${sceneId}/end`),
   sceneImageToBoard: (id: string, sceneId: string) =>
     request<{ style: string; name: string }>("POST", `/api/projects/${id}/images/scenes/${sceneId}/to-board`),
+  retouchImage: (id: string, sceneId: string, body: { instruction: string; characters: string[]; scene_ref: number | null }) =>
+    request<Project>("POST", `/api/projects/${id}/images/scenes/${sceneId}/retouch`, body),
   setCurrentImage: (id: string, sceneId: string, version: number, target: ImageTarget = "start") =>
     request<Project>("PUT", `/api/projects/${id}/images/scenes/${sceneId}/current`, { version, target }),
   videoOptions: (id: string) => request<VideoOptions>("GET", `/api/projects/${id}/videos/options`),

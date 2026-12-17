@@ -369,3 +369,29 @@ def test_a_costume_for_one_shot_replaces_the_characters_own(root):
     assert "Macron wears: a refined bourgeois coat with an oversized white cravat." in prompt
     assert "does not wear the outfit of their reference images" in prompt
     assert not own or own not in prompt
+
+
+def test_an_image_is_retouched_with_the_authors_words(live, context):
+    """Le Boulet, 17 Dec 2026: « mets Marine à la place de ce monsieur … on garde tout », « l'ÉNORME boulet comme
+    dans la scène 1 »: the start image changed where the author says, with the characters' references and another
+    scene's image; the old one stays in the versions."""
+    live.post("/api/characters", json={"name": "Léna"})
+    live.post("/api/characters/lena/images", files=[("files", ("a.png", b"\x89PNG", "image/png"))])
+    pid = live.post("/api/projects", json={"title": "Film", "script": "Léna pétrit la pâte toute la nuit."}).json()["id"]
+    live.post(f"/api/projects/{pid}/cast", json={"slug": "lena"})
+    s1 = context.repo.save_scene(Scene(project_id=pid, order=0, is_hook=True, duration_s=4, characters=["lena"],
+                                       image_prompt="close-up of Léna kneading dough"))
+    s2 = context.repo.save_scene(Scene(project_id=pid, order=1, duration_s=4, characters=[], image_prompt="a man"))
+    live.post(f"/api/projects/{pid}/images/generate", json={})
+    _wait(live, pid)
+    live.put(f"/api/projects/{pid}/images/scenes/{s2.id}/copy", json={"source_scene_id": s1.id})   # the man's image
+    url = f"/api/projects/{pid}/images/scenes/{s2.id}/retouch"
+    assert live.post(url, json={"instruction": " "}).status_code == 400
+    assert live.post(url, json={"instruction": "x", "scene_ref": 9}).status_code == 400
+    r = live.post(url, json={"instruction": "remplace l'homme par Léna, courbée comme lui", "characters": ["lena"],
+                             "scene_ref": 1})
+    assert r.status_code == 200
+    s = _wait(live, pid)["scenes"][1]
+    assert s["image_status"] == "ready" and not s["image_error"] and s["image_path"].endswith("image_v2.png")
+    assert s["versions"][-1]["note"] == "retouchée : remplace l'homme par Léna, courbée comme lui"
+    assert context.llm.calls[-1]["purpose"] == "retouch_image"
