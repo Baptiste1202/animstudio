@@ -431,7 +431,9 @@ def test_a_new_cut_keeps_the_shots_of_the_moments_it_did_not_change():
                {"start": 3.0, "duration": 2.0, "sung": True, "text": "b", "lines": [{"singer": "gang", "text": "b"}]},
                {"start": 5.0, "duration": 3.5, "sung": False, "text": "", "lines": []},
                {"start": 8.5, "duration": 3.5, "sung": False, "text": "", "lines": []}]
-    assert {i: s.order for i, s in unchanged(old, moments).items()} == {0: 0, 1: 1}
+    kept = unchanged(old, moments)
+    assert {i: s.order for i, s in kept.items()} == {0: 0, 1: 1, 2: 2}     # the solo cut in two: its first half
+    assert kept[2].duration_s == 3.5                                         # keeps the shot, shortened
 
 
 def test_no_lip_movement_makes_the_lines_a_voice_off_but_the_dance_stays():
@@ -474,3 +476,20 @@ def test_lines_the_composer_sings_again_are_found_in_the_silences(monkeypatch):
         ("marine", ["C'est une simple formalité", "administrative."])]
     assert any(not m["sung"] and m["picture"] == "le boulet tournoie" for m in moments)
     assert listen.wordless(listen.timeline(song, info, None, {"marine": "Marine"}))[0][0] == 12.0
+
+
+def test_a_new_cut_loses_nothing_already_made():
+    from animstudio.api.story import carry_over, unchanged
+    from animstudio.core.schemas import DialogueLine, Scene, Version
+    img = lambda n: [Version(n=1, kind="image", path=f"projects/p/scenes/{n}/image_v1.png")]
+    old = [Scene(project_id="p", order=0, start_s=0.0, duration_s=2.5, dialogues=[DialogueLine(character="m", line="a")],
+                 image_path="projects/p/scenes/s0/image_v1.png", versions=img("s0")),
+           Scene(project_id="p", order=1, start_s=2.5, duration_s=4.0, summary="le boulet brille", versions=img("s1"))]
+    moments = [{"start": 0.0, "duration": 3.5, "sung": True, "text": "a", "lines": [{"singer": "m", "text": "a"}]},
+               {"start": 3.5, "duration": 3.0, "sung": True, "text": "b", "lines": [{"singer": "g", "text": "b"}]}]
+    kept = unchanged(old, moments)
+    assert list(kept) == [0] and kept[0].duration_s == 3.5 and kept[0].image_path   # longer, image kept
+    new = [kept[0], Scene(project_id="p", order=1, start_s=3.5, duration_s=3.0)]
+    carry_over(old, new, kept)
+    assert [v.path for v in new[1].versions] == ["projects/p/scenes/s1/image_v1.png"]
+    assert "le boulet brille" in new[1].staging_note and new[1].image_path is None

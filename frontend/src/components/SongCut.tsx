@@ -11,10 +11,11 @@ const MIN_S = 0.5;          // shortest moment the editor makes
 
 const linesOf = (m: SongMoment) => (m.sung ? m.lines ?? [{ singer: m.singer, text: m.text }] : []);
 
-// The shot still made for this moment (same start, length and sung lines): it is kept when the cut changes
+// The shot still made for this moment (same start and sung lines): it is kept when the cut changes, at the
+// moment's length (its images still fit)
 function shotOf(m: SongMoment, scenes: Scene[]): Scene | undefined {
   const lines = linesOf(m).map((x) => x.text);
-  return scenes.find((s) => Math.abs(s.start_s - m.start) < 0.06 && Math.abs(s.duration_s - m.duration) < 0.06
+  return scenes.find((s) => Math.abs(s.start_s - m.start) < 0.06
     && s.dialogues.length === lines.length && s.dialogues.every((d, i) => d.line === lines[i]));
 }
 
@@ -87,7 +88,7 @@ export default function SongCut({ project, create }: { project: Project; create?
       const redo = scenes.length ? shown.length - kept : 0;
       if (scenes.length && !confirm(redo
         ? `${redo} plan${redo > 1 ? "s" : ""} sur ${shown.length} change${redo > 1 ? "nt" : ""} : le metteur en scène les réécrit `
-          + `(leurs images et vidéos seront à refaire) ; les ${kept} autres restent tels quels. Continuer ?`
+          + `(leurs images passent dans les versions des nouveaux plans au même moment) ; les ${kept} autres restent tels quels. Continuer ?`
         : "Aucun plan ne change. Enregistrer ce découpage ?")) return null;
       const out = await api.saveCuts(project.id, cuts);
       if (scenes.length && redo) {
@@ -108,7 +109,7 @@ export default function SongCut({ project, create }: { project: Project; create?
   const touched = useMutation({
     mutationFn: async () => {
       if (!confirm(`${stale} plan${stale > 1 ? "s" : ""} ne correspond${stale > 1 ? "ent" : ""} plus à la chanson : le `
-        + `metteur en scène les réécrit (leurs images et vidéos seront à refaire) ; les ${kept} autres restent tels quels. Continuer ?`)) return null;
+        + `metteur en scène les réécrit ; leurs images passent dans les versions des nouveaux plans au même moment de la chanson. Les ${kept} autres restent tels quels. Continuer ?`)) return null;
       return api.storyRun(project.id, "breakdown", { confirmed: true, replace: true, keep_unchanged: true });
     },
     onSuccess: (r) => { if (r) qc.setQueryData(["project", project.id], r.project); },
@@ -165,7 +166,8 @@ export default function SongCut({ project, create }: { project: Project; create?
               <td><span className={`badge ${m.energy === "pic" || m.burst ? "badge-warn" : ""}`}>
                 {ENERGY[m.energy]}{m.rise && `, ${m.rise}`}{m.burst && ", explosion"}</span></td>
               <td className="muted">{m.picture}</td>
-              {scenes.length > 0 && <td>{shot ? <span className="muted">plan {shot.order + 1}</span>
+              {scenes.length > 0 && <td>{shot ? <span className="muted">plan {shot.order + 1}
+                  {Math.abs(shot.duration_s - m.duration) >= 0.06 && " (gardé, durée ajustée)"}</span>
                                                 : <span className="badge badge-warn">à refaire</span>}</td>}
               <td style={{ whiteSpace: "nowrap" }}>
                 <button className="link" disabled={m.duration < 2 * MIN_S} title="Couper ce moment en deux plans, au milieu (déplace ensuite la coupure)"

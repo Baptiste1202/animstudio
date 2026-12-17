@@ -147,16 +147,49 @@ class BreakdownRun(Run):
 
 
 def unchanged(scenes: list, moments: list[dict]) -> dict[int, object]:
-    """Music mode: the shots still matching a moment (same start, length and sung lines), by moment index."""
+    """Music mode: the shots still matching a moment (same start and sung lines), by moment index. A shot whose
+    moment got longer or shorter is kept with its new length: its images still fit, a video made at the old
+    length goes to its versions."""
     kept = {}
     for i, m in enumerate(moments):
         lines = [x["text"] for x in (m.get("lines") or ([{"text": m["text"]}] if m["sung"] else []))]
         for s in scenes:
-            if (abs(s.start_s - m["start"]) < 0.06 and abs(s.duration_s - m["duration"]) < 0.06
-                    and [d.line for d in s.dialogues] == lines):
+            if abs(s.start_s - m["start"]) < 0.06 and [d.line for d in s.dialogues] == lines:
+                if abs(s.duration_s - m["duration"]) >= 0.06:
+                    s = s.model_copy(deep=True)
+                    if s.video_path:
+                        s.versions.append(Version(n=1 + max((v.n for v in s.versions if v.kind == "video"), default=0),
+                                                  kind="video", path=s.video_path,
+                                                  note=f"vidéo de {s.duration_s:g} s, d'avant le recoupage"))
+                        s.video_path, s.video_status, s.video_validated = None, Status.DRAFT, False
+                    s.duration_s = m["duration"]
                 kept[i] = s
                 break
     return kept
+
+
+def carry_over(old: list, new: list, kept: dict[int, object]) -> None:
+    """Music mode, shots written again after a new cut: the images of the old shots that were dropped go to the
+    versions of the new shot playing at the same time in the song (the author takes one back in a click), and
+    their story to its note. Nothing made is lost."""
+    kept_ids = {s.id for s in kept.values()}
+    fresh = [s for i, s in enumerate(new) if i not in kept]
+    for o in old:
+        if o.id in kept_ids or not fresh:
+            continue
+        end = o.start_s + o.duration_s
+        to = max(fresh, key=lambda s: min(end, s.start_s + s.duration_s) - max(o.start_s, s.start_s))
+        if min(end, to.start_s + to.duration_s) - max(o.start_s, to.start_s) <= 0:
+            continue
+        made = [v for v in o.versions if v.path and v.kind in ("image", "end_image", "video")]
+        for v in made:
+            n = 1 + max((x.n for x in to.versions if x.kind == v.kind), default=0)
+            to.versions.append(v.model_copy(update={"n": n, "note": f"plan {o.order + 1} d'avant le recoupage"
+                                                                       + (f" · {v.note}" if v.note else "")}))
+        if made or o.summary.strip():
+            to.staging_note = (to.staging_note + " " if to.staging_note else "") + \
+                f"Avant le recoupage, le plan {o.order + 1} ({o.start_s:.1f} s) : {o.summary.strip()}" + \
+                (f" — {len(made)} image(s) gardée(s) dans les versions." if made else "")
 
 
 @router.post("/breakdown")
@@ -172,6 +205,7 @@ def breakdown(project_id: str, body: BreakdownRun, c: AppContext = Depends(ctx))
                 raise CatalogError(str(e)) from None
             kept = unchanged(project.scenes, moments) if body.keep_unchanged else {}
             scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg, moments, heard, kept)
+            carry_over(project.scenes, scenes, kept)          # even when all of them are written again
         else:
             scenes, caption, hashtags = story.breakdown(c.llm, sc, c.cfg)
         c.repo.replace_scenes(project.id, scenes)
