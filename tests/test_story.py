@@ -509,3 +509,14 @@ def test_the_agent_that_follows_the_story_draws_the_action_underway():
     from animstudio.pipeline import director, story
     assert story.ACTION_POSE in director.FOLLOW_SYSTEM
     assert "tournoyer le boulet" in story.ACTION_POSE
+
+
+def test_every_agent_that_writes_a_motion_asks_for_explicit_movements():
+    """Le Boulet scene 3 (17 Dec 2026): « Marine is singing » gave a still shot; the author wants detailed motion
+    prompts with explicit movements, from every agent that writes one."""
+    from animstudio.pipeline import director, story
+    from animstudio.core.schemas import Scene
+    assert "jamais un état vague" in story.MOTION_DETAIL
+    assert "{MOTION_DETAIL}" not in story.breakdown_task.__code__.co_consts.__str__()   # formatted, not literal
+    assert "une action simple par personnage" not in story.breakdown_task.__code__.co_consts.__str__()
+    assert "une animation vague" in director.IMAGE_STAGING_SYSTEM

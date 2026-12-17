@@ -159,3 +159,15 @@ def test_a_drifted_face_is_redrawn_on_the_last_frame_until_it_looks_like_the_cha
     assert saved["scene"].versions[0].note == "fin de la vidéo de la scène 1 · visage redessiné : Léna"
     redrawn = Image.open(c.storage.path(frame))
     assert redrawn.size == (704, 1280) and redrawn.getpixel((5, 5)) != (10, 10, 10)   # redrawn, at the frame's size
+
+
+    # the author forces it (Le Boulet scenes 17 and 18): redrawn whatever the measure, the best redraw kept even
+    # when it scores lower than the frame (0.80 on the frame, 0.55 then 0.75: two redraws, the second kept)
+    Image.new("RGB", (704, 1280), (10, 10, 10)).save(c.storage.path(frame))
+    scene.versions[0].note = "fin de la vidéo de la scène 1"
+    monkeypatch.setattr(animations, "_drifted", lambda *a: [])
+    tries = iter([0.80, 0.55, 0.75, 0.99])
+    assert asyncio.run(animations.restore_faces(c, pid, scene)) == []          # nothing drifted, nothing forced
+    assert asyncio.run(animations.restore_faces(c, pid, scene, force=["lena"])) == ["Léna"]
+    assert next(tries) == 0.99
+    assert Image.open(c.storage.path(frame)).getpixel((5, 5)) != (10, 10, 10)

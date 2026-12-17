@@ -551,8 +551,9 @@ class SceneOut(BaseModel):
     end_image_prompt: str = Field(description="Image de fin imposée, en anglais (cadrage où la caméra doit arriver, "
                                               "jamais plus serré que l'image de départ, mêmes personnages), "
                                               "ou chaîne vide (le plus souvent)")
-    animation_prompt: str = Field(description="Mouvement des personnages et de la caméra, en anglais : qui parle, comment "
-                                              "réagissent ceux qui écoutent, caméra fixe ou lente ; se termine par "
+    animation_prompt: str = Field(description="Mouvement des personnages et de la caméra, en anglais : les gestes "
+                                              "explicites de chacun dans l'ordre, qui parle, comment réagissent ceux "
+                                              "qui écoutent, caméra fixe ou lente ; se termine par "
                                               "'no background music'")
     camera: str = Field(description="Valeur de plan et mouvement de caméra, en anglais, quelques mots (ex. 'medium close-up, slow push-in on Léna') ; jamais de plan large quand quelqu'un parle")
     dialogues: list[DialogueOut] = Field(description="Répliques dans l'ordre, deux personnages au plus ; liste vide si personne")
@@ -576,6 +577,14 @@ ACTION_POSE = """Un plan qui porte une action (un geste, un objet manié) la mon
   dans sa pose la plus parlante, avec les mains libres pour elle (« fait tournoyer le boulet au-dessus de sa tête » :
   le boulet tenu par sa chaîne, en l'air au-dessus de sa tête, les deux mains sur la chaîne) ; jamais une pose
   d'attente où l'objet est seulement tenu."""
+
+# what a motion prompt says (shared by the breakdown, the director, the restaging on the image and the follow-up)
+MOTION_DETAIL = """Le prompt d'animation donne vie au plan : des mouvements explicites et détaillés, dans l'ordre
+  du plan, pour chaque personnage à l'image, ce que font son corps, sa tête, ses mains et son visage, avec leur
+  ampleur et leur énergie (« she throws her head back, plants a fist on her hip, sweeps her free arm wide toward the
+  crowd, then leans forward with a wide grin »). Deux à quatre gestes qui s'enchaînent sur la durée du plan, à vitesse
+  naturelle, plutôt qu'une pose tenue ; des verbes concrets (lève, pivote, frappe du pied, se penche, pointe du
+  doigt), jamais un état vague (« is singing », « stands confidently », « looks determined »)."""
 
 SOUND_RULE = """- Son (en anglais) : `ambience` est le fond sonore continu de la scène, présent même dans les
   silences (celui du lieu de la bible, adapté : foule plus forte, pluie, cloches lointaines) ;
@@ -608,7 +617,7 @@ def breakdown_task(ctx: StoryContext) -> str:
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
   référence sont fournies au modèle). {ACTION_POSE} Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
   (quelques mots, entre guillemets dans le prompt).
-- Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
+- Le prompt d'animation décrit seulement le mouvement et la caméra. {MOTION_DETAIL}
 - Rythme des réseaux : un plan porte une réplique courte ou une action, puis on coupe. De préférence un
   seul personnage à l'image, deux au plus.
 - Plans d'insert : rares (un ou deux par film), seulement quand l'objet se comprend seul (une
@@ -967,7 +976,7 @@ laisse `sfx` et `ambience` vides, la chanson est la bande-son).
   finit sur l'image de départ du premier (même lieu, même cadre, même personnage, même pose), pour qu'au retour de la
   boucle la coupe ne se voie pas.
 - Les règles d'image, de raccord et de mise en scène ci-dessus valent toujours (pas de dos, pas de figurants en gros
-  plan, pas de mouvement rapide, une action simple par personnage). Donne aussi la légende TikTok et les hashtags."""
+  plan, pas de mouvement rapide, des gestes explicites et détaillés). Donne aussi la légende TikTok et les hashtags."""
 
 
 def _mock_music_breakdown(ctx: StoryContext, moments: list[dict]) -> BreakdownOut:

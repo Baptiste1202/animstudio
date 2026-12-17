@@ -38,6 +38,9 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
   const save = useMutation({ mutationFn: (changes: Record<string, unknown>) => api.updateScene(project.id, s.id, changes), onSuccess: set });
   const pick = useMutation({ mutationFn: (n: number) => api.setCurrentImage(project.id, s.id, n), onSuccess: set });
   const lastFrame = useMutation({ mutationFn: () => api.takeLastFrame(project.id, s.id), onSuccess: set });
+  const faces = useMutation({ mutationFn: () => api.redrawFaces(project.id, s.id), onSuccess: set });
+  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
+  const names = s.characters.map((slug) => chars.data?.find((c) => c.slug === slug)?.name ?? slug).join(" et ");
   const running = s.image_status === "running";
   const images = s.versions.filter((v) => v.kind === "image" && v.path);
   // Camera axes of the scene's place that have a plate in the project's style
@@ -51,22 +54,31 @@ export default function SceneImage({ project, scene: s, gen, active, onDirty }: 
     // the drift check went back to the previous scene's drawn image (a face it judged changed at the end of the
     // video, Le Boulet scene 2: a close-up taken for a drift): the author can start from the last frame anyway
     const redrawn = current?.note.startsWith("le visage avait dérivé");
+    // One line says what the video will start from, one button changes it (Le Boulet scene 28, 17 Dec 2026: three
+    // stacked notices, the author did not know what to do)
+    const prevDone = !!chain?.prev?.video_path;
+    const state = !prevDone ? `La scène ${s.order} n'est pas encore animée : son image de fin sera prise à l'animation.`
+      : redrawn ? `Départ actuel : l'image dessinée de la scène ${s.order}, pas sa fin (le visage avait semblé changer).`
+      : chain?.fresh ? `Départ : la fin de la vidéo de la scène ${s.order}.`
+      : `Départ : la fin de la vidéo de la scène ${s.order}, prise à l'animation (sa vidéo a changé).`;
     return (
       <div className="stack">
-        <p className="notice">Plan continu : cette scène démarre sur la dernière image de la vidéo de la scène {s.order}
-          {chain?.prev?.video_path ? "" : " (pas encore animée)"}. Rien à générer ici ; décoche « Enchaînée » en haut
-          pour lui donner sa propre image.</p>
-        {redrawn && <p className="notice">À la dernière animation, le visage a semblé changer à la fin de la scène {s.order} :
-          elle est repartie de l'image dessinée de la scène {s.order}, pas de sa dernière image.</p>}
-        {chain?.prev?.video_path && (redrawn || !chain.fresh) && (
-          <div className="row">
-            <button className={redrawn ? "primary" : ""} disabled={lastFrame.isPending || running}
-                    onClick={() => lastFrame.mutate()}
-                    title="L'image de départ devient la dernière image de la vidéo actuelle de la scène précédente, telle quelle ; l'animation la garde">
-              Repartir de la dernière image de la scène {s.order}</button>
-            {lastFrame.error && <span className="error">{lastFrame.error.message}</span>}
-          </div>)}
-        {s.image_path && <img className="scene-image" src={thumb(`/media/${s.image_path}`, 640)} alt="" style={{ maxWidth: 260 }} />}
+        <div className="panel row" style={{ alignItems: "center", gap: 12 }}>
+          {s.image_path && <img src={thumb(`/media/${s.image_path}`, 320)} alt="" style={{ width: 90 }} />}
+          <span style={{ flex: 1 }}>{state}</span>
+          {prevDone && (redrawn || !chain?.fresh) && (
+            <button className="primary" disabled={lastFrame.isPending || running} onClick={() => lastFrame.mutate()}
+                    title="Prend tout de suite la dernière image de la vidéo de la scène précédente, telle quelle ; l'animation la garde">
+              Partir de la fin de la scène {s.order}</button>)}
+          {prevDone && s.characters.length > 0 && (
+            <button disabled={faces.isPending || running} onClick={() => faces.mutate()}
+                    title={`Reprend la fin de la vidéo de la scène ${s.order} et redessine le visage de ${names} d'après ses images de référence (tout le reste de l'image est gardé). L'ancienne image reste dans les versions.`}>
+              {running ? "Visage en cours…" : `Redessiner le visage de ${names}`}</button>)}
+        </div>
+        {lastFrame.error && <span className="error">{lastFrame.error.message}</span>}
+        {faces.error && <span className="error">{faces.error.message}</span>}
+        {s.image_error && <span className="error">{s.image_error}</span>}
+        <p className="muted">Pour une coupe avec sa propre image dessinée, décoche « Enchaînée » en haut.</p>
         <EndImage project={project} scene={s} gen={gen} active={active} />
       </div>
     );

@@ -1224,3 +1224,26 @@ Deux suites le même soir :
 - **« Faire suivre les prompts » connaît la règle de l'action engagée.** La règle n'était donnée qu'à l'agent du
   découpage. Relancé sur la scène 8, l'agent qui réécrit les prompts avait corrigé le mouvement mais laissé
   « holding the iron ball » dans l'image. Les deux agents partagent maintenant la même règle.
+
+### Des mouvements explicites, et un visage qu'on redessine à la main (17 déc., soir)
+
+En regardant les plans de Le Boulet côte à côte, l'auteur a vu que tout se joue dans le prompt d'animation :
+- la scène 2 (« slow heroic walk, chest out, chin high, dragging the ball with pride ») est pleine d'énergie ;
+- la scène 3 (« Marine is singing ») reste figée ;
+- la scène 19, où l'auteur avait mis un emoji 🤏 dans ce qui se passe, est devenue un geste précis (« elle pince le
+  pouce et l'index »), très bien animé.
+
+Tous les agents qui écrivent un mouvement suivent maintenant la même règle : le découpage, le metteur en scène, le
+mouvement adapté à l'image, et « faire suivre les prompts ». Ils écrivent des gestes explicites, dans l'ordre du
+plan : le corps, la tête, les mains, le visage, avec leur ampleur. Deux à quatre gestes s'enchaînent sur la durée du
+plan, avec des verbes concrets, jamais un état vague. Un mouvement vague existant est à réécrire.
+
+La scène 3 révélait aussi un oubli : c'était une ligne du chœur, perdue dans le plan. Sans paroles, les lèvres
+n'avaient rien à suivre.
+
+Sur les plans enchaînés, l'auteur préfère le mouvement continu à une coupe vers une image redessinée, parce que les
+images dessinées finissent par toutes se ressembler. Il garde donc l'enchaînement et répare le visage :
+- un bouton « Redessiner le visage de … » reprend la fin de la vidéo précédente et redessine ce visage d'après les
+  images de référence, sans attendre que la mesure le juge nécessaire ;
+- l'écran d'un plan enchaîné tient maintenant en une ligne (d'où part la vidéo) et deux boutons, au lieu de trois
+  messages empilés.

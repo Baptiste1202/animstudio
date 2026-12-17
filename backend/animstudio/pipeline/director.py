@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.schemas import Scene, story_text
 from animstudio.llm.base import LLMClient
-from animstudio.pipeline.story import ACTION_POSE, StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
+from animstudio.pipeline.story import ACTION_POSE, MOTION_DETAIL, StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
 
 
 class DirectionOut(BaseModel):
@@ -90,8 +90,8 @@ def director_request(ctx: StoryContext, scene: Scene) -> str:
               f"Image de fin actuelle : {scene.end_image_prompt or '(aucune)'}", "",
               "Écris chaque prompt au propre, complet, sans renvoyer à l'ancien. L'image de départ nomme chaque personnage "
               "visible avec sa place, son orientation (facing camera, three-quarter view), son regard et son expression. "
-              "Un personnage dessiné en entier n'apparaît qu'une fois. Le prompt d'animation dit qui fait quoi, dans l'ordre, "
-              "avec des gestes naturels ; ceux qui écoutent réagissent (hochement, regard, respiration), jamais immobiles. "
+              "Un personnage dessiné en entier n'apparaît qu'une fois. Le prompt d'animation dit qui fait quoi, dans l'ordre. "
+              + MOTION_DETAIL + " Ceux qui écoutent réagissent (hochement, regard, respiration), jamais immobiles. "
               "Puis la caméra : fixe ou lente (slow push-in, gentle handheld) pendant une réplique, mouvement à vitesse "
               "naturelle sinon (travelling, recul lent, panoramique), jamais rapide (fast, quick, whip, crash zoom). "
               "Réduis-le à une action par personnage et retire les sauts, les courses et les grands gestes de bras "
@@ -181,7 +181,8 @@ dans le vide). De même pour un personnage dessiné deux fois ou une personne qu
 l'image est ratée (fits_story à false), et tu ne leur donnes aucun rôle dans l'animation.
 Le film se regarde sur un téléphone, dans TikTok : vérifie aussi que les personnages de la scène sont grands
 dans l'image et que le visage de celui qui parle se voit ; sinon dis-le dans les remarques (image à refaire
-plus serrée). Si l'ancienne animation va déjà avec l'image, tu la rends telle quelle."""
+plus serrée). Si l'ancienne animation va déjà avec l'image et donne des gestes explicites, tu la rends telle
+quelle ; une animation vague (un état, une pose tenue) est à réécrire."""
 
 
 def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> list[dict]:
@@ -200,8 +201,8 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
     lines += [f"Prompt qui a servi à dessiner l'image : {scene.image_prompt or '(image importée)'}",
               f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
               f"Caméra actuelle : {scene.camera or '(vide)'}", "",
-              "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, une action "
-              "simple par personnage, à vitesse naturelle ; ceux qui écoutent réagissent (hochement, regard, "
+              "Décris d'abord ce que montre l'image, puis écris l'animation : qui fait quoi, dans l'ordre, à vitesse "
+              "naturelle. " + MOTION_DETAIL + " Ceux qui écoutent réagissent (hochement, regard, "
               "respiration), jamais immobiles. Puis la caméra : fixe ou lente pendant une réplique, à vitesse naturelle "
               "sinon, jamais rapide (fast, quick, whip, crash zoom). " + SILENT_ACTING + " "
               "Les répliques ne vont pas dans le prompt d'animation."]
@@ -297,7 +298,8 @@ def follow_request(ctx: StoryContext, scene: Scene, before: str) -> str:
               ("Réécris ce qui raconte encore l'ancienne version ; " if before else
                "Vérifie que ces prompts racontent bien la scène ; corrige seulement ce qui ne colle pas ; ")
               + "recopie mot pour mot le reste. Les répliques ne vont pas dans les prompts. Le prompt d'animation "
-                "dit qui fait quoi, dans l'ordre, avec des gestes naturels, et se termine par 'no background music'.",
+                "dit qui fait quoi, dans l'ordre, et se termine par 'no background music'. " + MOTION_DETAIL
+              + " Un prompt d'animation vague (un état, une pose tenue) ne colle pas : tu le réécris.",
               "Quand la scène découvre pendant le plan un cadrage que l'image de départ ne montre pas (la caméra part "
               "d'un gros plan sur un objet et remonte jusqu'au visage de celui qui le porte, ou découvre quelqu'un), "
               "il faut deux images : image_prompt est le cadrage de départ (l'objet seul, le visage hors du cadre) et "

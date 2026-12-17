@@ -251,23 +251,42 @@ def face_prompt(name: str) -> str:
             "colors, framing, background and the other people. No text.")
 
 
-async def restore_faces(c: AppContext, project_id: str, scene: Scene) -> list[str]:
+def _measured(c: AppContext, project: Project, frame_key: str, slugs: list[str]) -> list[tuple[str, float, float]]:
+    """The faces the author asked to redraw, with their resemblance on the frame now (as before and after)."""
+    import cv2
+    from animstudio.api.scene_images import _assets
+    from animstudio.pipeline import clip_check
+    assets, frame = _assets(c, project), cv2.imread(str(c.storage.path(frame_key)))
+    out = []
+    for slug in slugs:
+        if slug in assets.characters:
+            score = clip_check.identity(c.storage, frame, assets.characters[slug][1])
+            out.append((slug, score, score))
+    return out
+
+
+async def restore_faces(c: AppContext, project_id: str, scene: Scene, force: list[str] | None = None) -> list[str]:
     """Chained scene, its start image just taken from the previous clip: a face whose resemblance dropped too low
     there is redrawn on that frame from the character's references (everything else kept), again if still too low,
-    the best kept. Faces that held stay as they are. Returns the names redrawn."""
+    the best kept. Faces that held stay as they are. Returns the names redrawn.
+    force: the characters the author asked to redraw, whatever the measure: the best redraw always replaces the face
+    (one redraw, a second when the first looks less like the character than the frame did)."""
     import cv2
     from animstudio.api.scene_images import FINAL_MODEL, _assets
     from animstudio.pipeline import clip_check
     from PIL import Image
     project = c.repo.get_project(project_id)
     prev = _previous(project, scene)
-    drifted = await asyncio.to_thread(_drifted, c, project, scene, prev, scene.image_path) if prev else []
+    if force is not None:
+        drifted = await asyncio.to_thread(_measured, c, project, scene.image_path, force)
+    else:
+        drifted = await asyncio.to_thread(_drifted, c, project, scene, prev, scene.image_path) if prev else []
     if not drifted:
         return []
     assets, provider, key, names = _assets(c, project), c.providers.get("image", FINAL_MODEL), scene.image_path, []
     for slug, before, after in drifted:
         char, refs = assets.characters[slug]
-        best, score = None, after
+        best, score = None, (-2.0 if force is not None else after)
         for _ in range(FACE_REDRAWS):
             w, h = Image.open(c.storage.path(key)).size
             size = (round(w * 1.5 / 16) * 16, round(h * 1.5 / 16) * 16)
@@ -360,6 +379,49 @@ def _fresh_frame(c: AppContext, project_id: str, scene: Scene) -> bool:
     return (prev is not None and current is not None and made is not None and current.provider == "dernière image"
             and current.note.split(" · ")[0] == f"fin de la vidéo de la scène {prev.order + 1}"   # retouched or not
             and current.created_at >= made)
+
+
+class RedrawFaces(BaseModel):
+    characters: list[str] = []         # []: every character of the scene
+
+
+@router.post("/scenes/{scene_id}/redraw-faces")
+async def redraw_faces(project_id: str, scene_id: str, body: RedrawFaces, c: AppContext = Depends(ctx)):
+    """The author forces it: the chained scene starts from the previous video's last frame, taken again as it is,
+    with the faces redrawn from the references (in the GPU queue); the old start image stays in the versions."""
+    scene = c.repo.get_scene(scene_id)
+    if scene.project_id != project_id or not _chained(scene):
+        raise CatalogError("cette scène ne démarre pas sur la fin de la précédente (case « plan continu »)")
+    if Status.RUNNING in (scene.image_status, scene.video_status):
+        raise CatalogError("cette scène est déjà en cours de génération")
+    slugs = [x for x in body.characters if x in scene.characters] or list(scene.characters)
+    if not slugs:
+        raise CatalogError("aucun personnage dans cette scène")
+    scene = _take_last_frame(c, project_id, scene)
+    scene.image_status, scene.image_error = Status.RUNNING, ""
+    c.repo.save_scene(scene)
+    task = asyncio.create_task(_redraw_faces(c, project_id, scene_id, slugs))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+    return get_project(project_id, c)
+
+
+async def _redraw_faces(c: AppContext, project_id: str, scene_id: str, slugs: list[str]) -> None:
+    scene = c.repo.get_scene(scene_id)
+    label = (f"{gpu_queue.episode_label(c.repo.get_project(project_id, with_scenes=False))} · visage redessiné "
+             f"scène {scene.order + 1}")
+    error = ""
+    try:
+        async with gpu_queue.gpu_job_async(label, project_id):
+            await restore_faces(c, project_id, scene, force=slugs)
+    except gpu_queue.JobCancelled:
+        pass
+    except Exception as e:                          # noqa: BLE001 - the last frame stays, as it is
+        log.exception("face redraw of scene %s failed", scene.order + 1)
+        error = f"visage non redessiné ({e}) : la dernière image reste telle quelle"
+    scene = c.repo.get_scene(scene_id)
+    scene.image_status, scene.image_error = Status.READY, error
+    c.repo.save_scene(scene)
 
 
 @router.post("/scenes/{scene_id}/last-frame")
