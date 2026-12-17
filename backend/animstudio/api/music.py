@@ -47,39 +47,60 @@ def project_music(project_id: str, c: AppContext = Depends(ctx)):
             "composers": [{"id": k, "name": v} for k, v in song.COMPOSERS.items()]}
 
 
+class Lyrics(BaseModel):
+    reference: str                 # the song whose style the lyrics and the music follow
+
+
 class Compose(BaseModel):
     reference: str
     n: int = 3                     # versions by each composer
     models: list[str] = ["heartmula_rl"]    # composers (song.COMPOSERS), the author ticks them
-    rewrite: bool = False          # the lyricist writes the song again (else the versions use the same lyrics)
 
 
-@router.post("/api/projects/{project_id}/music")
-def compose(project_id: str, body: Compose, c: AppContext = Depends(ctx)):
+def _start(c: AppContext, project_id: str, reference: str, args: list[str]) -> None:
+    """The song's work in its own process (it outlives a reload of the app), followed through statut.json."""
     if c.cfg.mock:
         raise CatalogError("mode simulation : la musique utilise les vrais modèles de la tour, désactive-le")
-    if not (c.storage.root / music.SONGS / body.reference / "musique.json").is_file():
-        raise CatalogError(f"morceau de référence inconnu : {body.reference}")
-    if not body.models or set(body.models) - set(song.COMPOSERS):
-        raise CatalogError("choisis au moins un compositeur parmi : " + ", ".join(song.COMPOSERS.values()))
-    if not 1 <= body.n <= 6 or body.n * len(body.models) > 12:
-        raise CatalogError("de 1 à 6 versions par compositeur, 12 au plus à la fois")
+    if not (c.storage.root / music.SONGS / reference / "musique.json").is_file():
+        raise CatalogError(f"morceau de référence inconnu : {reference}")
     if _status(c, project_id).get("state") == "running":
-        raise CatalogError("une chanson est déjà en cours pour ce projet")
+        raise CatalogError("la chanson de ce projet est déjà en cours (paroles ou composition) : attends qu'elle finisse")
     project = c.repo.get_project(project_id, with_scenes=False)
-    if project.music_reference != body.reference:
-        project.music_reference = body.reference
+    if project.music_reference != reference:
+        project.music_reference = reference
         c.repo.save_project(project)
     out = song.folder(c, project_id)
     out.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, "-m", "animstudio.production.song", project_id, "--reference", body.reference,
-           "--n", str(body.n), "--composers", ",".join(body.models)] + (["--rewrite"] if body.rewrite else [])
+    cmd = [sys.executable, "-m", "animstudio.production.song", project_id, "--reference", reference, *args]
     with open(out / "musique.log", "a", encoding="utf-8") as log:
         log.write(f"\n### {' '.join(cmd[1:])}\n")
         log.flush()
         p = subprocess.Popen(cmd, cwd=c.cfg.root, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
                              env={**os.environ, "PYTHONUNBUFFERED": "1"})
-    song.save_status(c, project_id, state="running", pid=p.pid, error="")
+    song.save_status(c, project_id, state="running", pid=p.pid, error="",
+                     task="lyrics" if args[:2] == ["--n", "0"] else "compose")
+
+
+@router.post("/api/projects/{project_id}/music/lyrics")
+def write_lyrics(project_id: str, body: Lyrics, c: AppContext = Depends(ctx)):
+    """Step Chanson, 1: the lyricist writes the song from the pseudo-script (replaces the lyrics; the versions
+    already composed stay)."""
+    _start(c, project_id, body.reference, ["--n", "0", "--rewrite"])
+    return project_music(project_id, c)
+
+
+@router.post("/api/projects/{project_id}/music")
+def compose(project_id: str, body: Compose, c: AppContext = Depends(ctx)):
+    """Step Chanson, 2: versions of the lyrics as they are, by the composers ticked."""
+    if not body.models or set(body.models) - set(song.COMPOSERS):
+        raise CatalogError("choisis au moins un compositeur parmi : " + ", ".join(song.COMPOSERS.values()))
+    if not 1 <= body.n <= 6 or body.n * len(body.models) > 12:
+        raise CatalogError("de 1 à 6 versions par compositeur, 12 au plus à la fois")
+    if not (song.folder(c, project_id) / "chanson.json").is_file():
+        raise CatalogError("écris d'abord les paroles")
+    if song.lyrics_stale(c, project_id):
+        raise CatalogError("le pseudo-scénario a changé depuis ces paroles : réécris-les d'abord")
+    _start(c, project_id, body.reference, ["--n", str(body.n), "--composers", ",".join(body.models)])
     return project_music(project_id, c)
 
 
@@ -146,6 +167,20 @@ def save_cuts(project_id: str, body: Cuts, c: AppContext = Depends(ctx)):
     except ValueError as e:
         raise CatalogError(str(e)) from None
     return listen_to_chosen(project_id, c)
+
+
+class FromSong(BaseModel):
+    name: str                      # a version's file name, or a bench trial's (essais/)
+
+
+@router.post("/api/projects/{project_id}/music/new-project")
+def project_from_song(project_id: str, body: FromSong, c: AppContext = Depends(ctx)):
+    """A song the author likes starts a new project (this one's story, without its shots; the song chosen)."""
+    try:
+        p = song.new_project(c, project_id, body.name)
+    except ValueError as e:
+        raise CatalogError(str(e)) from None
+    return {"id": p.id, "title": p.title}
 
 
 class Adopt(BaseModel):

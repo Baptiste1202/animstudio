@@ -518,5 +518,5 @@ export interface ProjectMusic {
   reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; trials?: SongTrial[];
   lyrics_stale?: boolean;
   composers?: { id: string; name: string }[];
-  status: { state?: string; step?: string; error?: string };
+  status: { state?: string; step?: string; error?: string; task?: "lyrics" | "compose" };
 }

@@ -122,6 +122,9 @@ def _without(text: str, words: tuple[str, ...]) -> str:
 
 
 def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style, audio: bool) -> str:
+    # Music mode: the song's moment is the soundtrack (imposed): the lines are sung over it, no voice to describe,
+    # no sound to make (author, 17 Dec 2026: Marine's lips followed the song in the trial of the Boulet's scene 1)
+    sung = getattr(project, "mode", "") == "musique"
     parts = []
     motion = _clean(_without(scene.animation_prompt, ("music", "subtitle", "caption", "text")))
     if motion:
@@ -139,7 +142,10 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
         how = EMOTION_ADVERBS.get(d.emotion.strip().lower(), "with a " + _clean(d.emotion) + " tone")
         line = _clean(d.line)
         line += "" if line[-1:] in "!?…" else "."
-        if scene.lips_off:                   # a voice off, even from someone on screen: no mouth moves
+        if sung:                             # a chorus off screen or a voice off: heard in the song, nobody sings it
+            if not scene.lips_off and d.character in scene.characters:
+                parts.append(f"{lead}{name} sings {how} in French over the music, lips moving with the sung words: {line}")
+        elif scene.lips_off:                   # a voice off, even from someone on screen: no mouth moves
             if audio and scene.voice_method in ("native", "native_vc"):
                 parts.append(f"{lead}the voice of {name} is heard {how}: {line}")
         elif audio and scene.voice_method in ("native", "native_vc"):
@@ -159,8 +165,9 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
     if scene.on_beat and scene.characters:
         parts.append(on_beat_sentence(scene, characters))
     if scene.characters:
-        parts.append("Every face keeps the look of the first frame, with natural, relaxed expressions and calm eyes.")
-    if audio and project.settings.sfx:
+        parts.append("Every face keeps the look of the first frame, with natural"
+                     + (" expressions." if sung else ", relaxed expressions and calm eyes."))
+    if audio and project.settings.sfx and not sung:
         if scene.ambience.strip():
             parts.append(f"Background sound: {_clean(scene.ambience)}.")
         if scene.sfx.strip():

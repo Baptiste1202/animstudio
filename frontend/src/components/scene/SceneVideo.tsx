@@ -10,6 +10,7 @@ export interface VideoGen {
   resolution: string;
   busy: boolean;
   generate: () => void;
+  note?: string;             // what this animation is (music mode: a trial of the motion, without the song)
 }
 
 const draftOf = (s: Scene) => ({ animation_prompt: s.animation_prompt, camera: s.camera });
@@ -89,6 +90,7 @@ export default function SceneVideo({ project, scene: s, options, gen, active, on
                 onClick={gen.generate} title={!canStart ? "Il faut d'abord une image de départ (onglet Image)" : dirty || sentDirty ? "Enregistre d'abord" : ""}>
           {running ? "Animation en cours…" : s.video_path ? "Réanimer" : "Animer"} en {gen.resolution}</button>
       </div>
+      {gen.note && <p className="muted">{gen.note}</p>}
       {!canStart && <span className="muted">Il faut d'abord une image de départ (onglet Image).</span>}
       {s.video_status === "failed" && <p className="error">Échec : {s.video_error}</p>}
       {(save.error || pick.error || restage.error) && <p className="error">{(save.error ?? pick.error ?? restage.error)?.message}</p>}

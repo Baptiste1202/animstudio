@@ -1139,3 +1139,54 @@ prioritaire : l'épisode défend son point de vue, Léna ne le contredit plus (e
 convaincre, ou être son alliée), et sa pique finale vise ce que l'épisode dénonce. Les consignes de l'auteur passent
 aussi avant les opinions du modèle. Les règles de la satire restent : aucun fait inventé qui pourrait passer pour
 vrai, aucun propos haineux envers un groupe.
+
+### Le mode Musique remis dans l'ordre du travail (17 déc.)
+
+Les demandes de l'auteur se sont empilées au fil de la journée, et l'onglet Chanson était devenu un « plat de
+spaghetti » : des boutons qui faisaient plusieurs choses à la fois, deux tableaux qui répétaient les paroles, deux
+boutons « découper en scènes ». Le parcours a été repris pour suivre le travail dans l'ordre, avec à chaque fois un
+seul bouton mis en avant : la prochaine chose à faire.
+
+- **Chanson** : trois étapes numérotées. 1. Les paroles : le parolier les écrit, sur un bouton à lui. 2. Composer :
+  les versions sont composées sur ces paroles. 3. Écouter et choisir. Avant, composer pouvait réécrire les paroles
+  en silence quand le pseudo-scénario avait changé : l'auteur ne savait plus quelles paroles il écoutait.
+  Désormais, l'application refuse de composer sur des paroles périmées et demande de les réécrire d'abord.
+- **Découpage** : un seul bouton, qui change selon l'état : « Créer les N plans », puis « Mettre à jour les plans :
+  X à réécrire, Y gardés », puis « passer aux scènes → ». Le découpage à la main se cache derrière « Modifier le
+  découpage » et s'enregistre tout de suite. Les plans qui ne suivent plus la chanson sont marqués « à réécrire ».
+- **Scènes** : ce qui touche à la musique est regroupé sur une ligne sous le résumé (écouter le moment, « En
+  rythme », « Pas de mouvement de lèvres »). L'onglet Voix disparaît, puisque la voix est la chanson.
+
+Un bug est apparu en chemin. Le chœur (« Gang »), passé en voix off, était refusé par la vérification du découpage
+(« parlent sans être au casting »), si bien que la mise à jour des plans échouait après trois relances. Le chœur
+est maintenant admis. La limite de deux personnes qui parlent ne s'applique plus en mode Musique, puisque les
+lignes viennent de la chanson.
+
+Leçon de méthode : modifier le code du serveur pendant qu'une requête de l'auteur tourne a bloqué l'application
+18 minutes, parce que le rechargement attend la fin des requêtes en cours. Les changements du serveur sont donc
+d'abord testés sur une copie du dépôt, puis appliqués seulement quand l'application est inactive.
+
+### Animer un plan sur la chanson (17 déc.)
+
+Les premières animations du mode Musique passaient par le chemin du mode histoire : le modèle vidéo inventait une
+voix parlée, et les lèvres ne suivaient pas la chanson. L'auteur a jugé ces vidéos ratées. Un essai sur le plan 1
+de Le Boulet a donc repris la méthode de la production, qui impose à LTX-2.5 la voix de chaque politique : cette
+fois, la bande-son imposée est le moment de la chanson sous le plan. LTX fabrique l'image autour, et Marine chante
+bien sa ligne (2 minutes de carte graphique pour 3,4 s en 720p). L'auteur a validé : « c'est très bien ».
+
+C'est maintenant le bouton « Animer » du mode Musique. Chaque plan reçoit son moment de la chanson, un peu plus
+long que le plan, parce que LTX fabrique les images par blocs de 8. Le prompt dit « chante sur la musique » et ne
+décrit plus de voix. La chanson d'origine est replacée comme son de la vidéo. Un chœur hors champ ou une ligne
+« Pas de mouvement de lèvres » s'entend dans la chanson, mais personne ne la chante à l'image.
+
+Le premier essai avait gardé la bouche fermée. L'agent qui adapte le mouvement à l'image avait écrit « les lèvres
+serrées » en voyant un visage silencieux. Il sait désormais que la ligne est chantée.
+
+### Une chanson qu'on aime lance un nouveau projet (17 déc.)
+
+Sur le banc d'essai de Le Boulet, l'auteur a noté 5 étoiles une composition de 2 min 12, alors que l'épisode était
+déjà découpé sur une autre. Chaque chanson, version ou essai, a maintenant deux liens :
+- « télécharger », pour récupérer le fichier ;
+- « nouveau projet », qui crée un projet avec la même histoire (pseudo-scénario, casting, bible, réglages), sans
+  les plans. La chanson y est déjà choisie, avec ses paroles et les images prévues par le parolier : on passe
+  directement au découpage.

@@ -121,6 +121,78 @@ def adopt(c: AppContext, pid: str, name: str) -> str:
     return info["adopted"]
 
 
+def new_project(c: AppContext, pid: str, name: str):
+    """A song the author likes (a version, or a bench trial) becomes the song of a new project: this project's
+    story (pseudo-script, cast, bible, settings), without its shots, with the song as its only version, chosen.
+    A trial is cut and its lines placed like any version (a minute at most); the shots are made in the new
+    project's Découpage. The lyrics are the song's: not "older than the pseudo-script"."""
+    from animstudio.core.schemas import new_id, utc_now
+    src, root = c.repo.get_project(pid), folder(c, pid)
+    if "/" in name or "\\" in name:
+        raise ValueError(f"chanson inconnue : {name}")
+    trial = not (name.startswith("proposition_") and (root / name).is_file())
+    audio = (root / "essais" / name) if trial else root / name
+    if not audio.is_file() or not audio.with_suffix(".json").is_file():
+        raise ValueError(f"chanson inconnue : {name}")
+    info = json.loads(audio.with_suffix(".json").read_text())
+    current = root / "chanson.json"
+    song = listen.version_song(info, music.Song.model_validate_json(current.read_text()) if current.is_file() else None)
+    if song is None:
+        raise ValueError("les paroles de cette chanson ne sont plus connues : elle ne peut pas lancer un projet")
+    raw = next((f for f in audio.parent.glob(f"{audio.stem}_brut.*") if f.is_file()), None)
+    if trial and raw is None:
+        raise ValueError(f"la composition brute de cet essai n'existe plus : {name}")
+    label = (f"{COMPOSERS.get(info.get('model', ''), info.get('model', ''))}, tirage {info.get('seed')}" if trial
+             else f"version {info.get('n', audio.stem.split('_')[1])}")
+    title = f"{src.title} · {label}"
+    new = src.model_copy(deep=True, update={
+        "id": new_id("prj"), "slug": c.repo.unique_slug(title), "title": title, "episode": None,
+        "music_chosen": "", "script_history": [], "scenes": [], "current_step": 4,
+        "created_at": utc_now(), "updated_at": utc_now()})
+    cast = c.storage.path(f"projects/{pid}/cast")
+    if cast.is_dir():                       # the characters as this project has them (their snapshots)
+        shutil.copytree(cast, c.storage.path(f"projects/{new.id}/cast"))
+    for m in new.cast:
+        if m.snapshot_dir:
+            m.snapshot_dir = m.snapshot_dir.replace(f"projects/{pid}/", f"projects/{new.id}/", 1)
+    c.repo.save_project(new)
+    try:
+        out = folder(c, new.id)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "chanson.json").write_text(song.model_dump_json(indent=1), encoding="utf-8")
+        lines = project_lines(c, new.id)[0]
+        (out / "chanson_source.json").write_text(json.dumps({"lines_key": lines_key(lines), "lines": lines},
+                                                            ensure_ascii=False, indent=1), encoding="utf-8")
+        (out / "paroles.txt").write_text(music.ace_lyrics(music.fit_bars(song.model_copy(deep=True)), {}) + "\n",
+                                         encoding="utf-8")
+        origin = f"{src.title}, {name}"
+        if trial:
+            kept = out / f"proposition_1_brut{raw.suffix}"
+            shutil.copy2(raw, kept)
+            cut(c, new.id, 1, kept, song, {"n": 1, "seed": info.get("seed"), "model": info.get("model", ""),
+                                           "tags": info.get("tags", ""), "bpm": song.bpm,
+                                           "lyrics": info.get("lyrics", ""), "compute_s": info.get("compute_s", 0),
+                                           "from": origin, "made_at": datetime.now().isoformat(timespec="seconds")})
+            chosen = "proposition_1.flac"
+        else:                               # a version is already cut: copied as it is
+            chosen = f"proposition_1{audio.suffix}"
+            shutil.copy2(audio, out / chosen)
+            if raw is not None:
+                shutil.copy2(raw, out / f"proposition_1_brut{raw.suffix}")
+                info["raw"] = f"proposition_1_brut{raw.suffix}"
+            (out / "proposition_1.json").write_text(json.dumps({**info, "n": 1, "song": song.model_dump(), "from": origin},
+                                                               ensure_ascii=False, indent=1), encoding="utf-8")
+        stars = ratings(c, pid).get(name)
+        if stars is not None:
+            (out / "notes.json").write_text(json.dumps({chosen: stars}))
+    except Exception:
+        c.repo.delete_project(new.id)
+        shutil.rmtree(c.storage.path(f"projects/{new.id}"), ignore_errors=True)
+        raise
+    new.music_chosen = chosen
+    return c.repo.save_project(new)
+
+
 LISTEN_VERSION = 3       # bumped when pipeline/listen.py hears differently: the kept timelines are made again
 
 
@@ -298,8 +370,9 @@ def save_status(c: AppContext, project_id: str, **data) -> None:
 
 def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
         composers: list[str] = ("heartmula_rl",)) -> None:
-    """Writes the lyrics if needed, then n versions by each composer (in order: versions k, k+1… of the first,
-    then the next composer's)."""
+    """The lyrics written (`rewrite`, or none yet), then n versions by each composer (in order: versions k, k+1…
+    of the first, then the next composer's) on the lyrics as they are. The app runs the two apart (step Chanson:
+    1. write the lyrics, n=0; 2. compose them): the lyrics are never rewritten behind the author's back."""
     if unknown := [x for x in composers if x not in COMPOSERS]:
         raise ValueError(f"compositeur inconnu : {', '.join(unknown)}")
     out = folder(c, pid)
@@ -308,14 +381,7 @@ def run(c: AppContext, pid: str, ref_slug: str, n: int, rewrite: bool,
     ref = music.reference(c.storage.root, ref_slug)
     song_file = out / "chanson.json"
     lines, names = project_lines(c, pid)
-    stale = lyrics_stale(c, pid, lines)
-    if stale and not rewrite:
-        print("le pseudo-scénario a changé depuis les paroles : elles sont réécrites", flush=True)
-    too_long = song_file.is_file() and \
-        music.seconds(music.fit_bars(music.Song.model_validate_json(song_file.read_text()))) > music.MAX_SONG_S + 0.5
-    if too_long and not rewrite:
-        print("les paroles dépassent une minute : elles sont réécrites", flush=True)
-    if rewrite or stale or too_long or not song_file.is_file():
+    if rewrite or not song_file.is_file():
         save_status(c, pid, step="paroles")
         if not lines:
             raise RuntimeError("aucune réplique à chanter : écris le scénario d'abord")

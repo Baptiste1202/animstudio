@@ -285,6 +285,18 @@ def ltx25_lora(g: dict, lora: str, strength: float = 1.0) -> dict:
     return g
 
 
+def ltx25_imposed_audio(g: dict, audio: str) -> dict:
+    """Gives an ltx25_i2v graph its soundtrack, kept as is (frozen latent): the picture is made around it, lips on
+    the voice, bodies on the beat (our voices in production, the song's moment in music mode). Before
+    ltx25_end_image, which rewires the same latents."""
+    g["50"] = {"class_type": "LoadAudio", "inputs": {"audio": audio}}
+    g["51"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["50", 0], "audio_vae": ["3", 0]}}
+    g["53"] = {"class_type": "LTXVFreezeLatent", "inputs": {"latent": ["51", 0]}}
+    del g["22"]
+    g["23"]["inputs"]["audio_latent"] = g["33"]["inputs"]["audio_latent"] = ["53", 0]
+    return g
+
+
 def ltx25_end_image(g: dict, image: str) -> dict:
     """Adds a last frame to an ltx25_i2v graph: the video moves from the start image to this one (a camera
     pull-back, a character who has come in). The image is a guide appended to the latent at the last frame

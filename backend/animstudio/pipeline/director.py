@@ -187,6 +187,10 @@ def image_staging_request(ctx: StoryContext, scene: Scene, image_b64: str) -> li
     lines = [f"## Scène {scene.order + 1} ({scene.duration_s:g} s)", f"Ce qui se passe : {scene.summary}",
              f"Personnages prévus à l'image : {', '.join(names.get(s, s) for s in scene.characters) or 'aucun'}."]
     lines += [f"Réplique de {names.get(d.character, d.character)} ({d.emotion}) : {d.line}" for d in scene.dialogues]
+    if getattr(ctx.project, "mode", "") == "musique" and scene.dialogues and not scene.lips_off:
+        # 17 Dec 2026, Le Boulet scene 1: "her lips firmly set" kept Marine's mouth shut over her line
+        lines.append("Clip musical : ces répliques sont chantées, la chanson est la bande-son du plan. Celui qui chante "
+                     "n'a jamais la bouche fermée ni les lèvres serrées dans l'animation ; ne décris pas ses lèvres.")
     lines += [f"Prompt qui a servi à dessiner l'image : {scene.image_prompt or '(image importée)'}",
               f"Animation actuelle : {scene.animation_prompt or '(vide)'}",
               f"Caméra actuelle : {scene.camera or '(vide)'}", "",

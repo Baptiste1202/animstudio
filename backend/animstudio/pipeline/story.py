@@ -831,11 +831,12 @@ def check_breakdown(ctx: StoryContext, moments: list[dict] | None = None):
             if views and s.view not in views and not s.continues_previous:
                 problems.append(f"scène {i} : axe « {s.view} » inconnu pour {s.location} ({', '.join(views)})")
             speakers = {d.character for d in s.dialogues}
-            if len(speakers) > 2:
+            # music mode: the lines are the song's (imposed), the chorus outside the cast sings them as a voice off
+            if len(speakers) > 2 and moments is None:
                 problems.append(f"scène {i} : {len(speakers)} personnages parlent, deux au plus")
-            if speakers - set(ctx.slugs):
-                problems.append(f"scène {i} : {sorted(speakers - set(ctx.slugs))} parlent sans être au casting")
-            if s.dialogues and (wide := wide_framing(s)):
+            if speakers - set(ctx.slugs) - {CHORUS}:
+                problems.append(f"scène {i} : {sorted(speakers - set(ctx.slugs) - {CHORUS})} parlent sans être au casting")
+            if speakers - {CHORUS} and (wide := wide_framing(s)):
                 problems.append(f"scène {i} : plan large sur une réplique (« {wide} ») ; cadrer en plan moyen, "
                                 "rapproché ou gros plan pour que les visages se lisent sur un téléphone")
             prev = b.scenes[i - 2] if i > 1 else None

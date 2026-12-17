@@ -171,3 +171,69 @@ def test_a_composers_trial_becomes_a_version_and_the_episodes_song(client, conte
     assert r["trials"][0]["adopted"] == "proposition_1.flac"
     again = client.post(f"/api/projects/{pid}/music/adopt", json={"name": "heartmula_rl_s1.flac"}).json()
     assert len(again["proposals"]) == 1                   # chosen twice: still one version
+
+
+def test_the_lyrics_are_written_apart_and_composing_never_rewrites_them(client, context, monkeypatch):
+    """Step Chanson: 1. the lyricist writes the lyrics (their own button), 2. the composers sing them as they are;
+    composing without lyrics, or on lyrics older than the pseudo-script, is refused instead of rewriting them."""
+    import json as _json
+    from animstudio.api import music as music_api
+    from animstudio.production import song as song_mod
+    pid = client.post("/api/projects", json={"title": "Chanson", "mode": "musique"}).json()["id"]
+    ref = context.storage.root / music_api.music.SONGS / "ref"
+    ref.mkdir(parents=True)
+    (ref / "musique.json").write_text("{}")
+    context.cfg.mock = False                    # the songs use the tower's models: nothing is started here
+    started = []
+
+    class Process:
+        pid = 4242
+
+        def __init__(self, cmd, **kw):
+            started.append(cmd)
+
+    monkeypatch.setattr(music_api.subprocess, "Popen", Process)
+    monkeypatch.setattr(music_api, "_alive", lambda pid: False)
+    url = f"/api/projects/{pid}/music"
+    r = client.post(url, json={"reference": "ref", "n": 2, "models": ["heartmula_rl"]})
+    assert r.status_code == 400 and "paroles" in r.json()["detail"] and not started
+
+    r = client.post(f"{url}/lyrics", json={"reference": "ref"})
+    assert r.status_code == 200, r.text
+    assert started[-1][-3:] == ["--n", "0", "--rewrite"]
+    assert _json.loads((song_mod.folder(context, pid) / "statut.json").read_text())["task"] == "lyrics"
+
+    root = song_mod.folder(context, pid)
+    (root / "chanson.json").write_text("{}")
+    monkeypatch.setattr(song_mod, "lyrics_stale", lambda c, p, lines=None: True)
+    r = client.post(url, json={"reference": "ref", "n": 2, "models": ["heartmula_rl"]})
+    assert r.status_code == 400 and "réécris" in r.json()["detail"] and len(started) == 1
+
+    monkeypatch.setattr(song_mod, "lyrics_stale", lambda c, p, lines=None: False)
+    r = client.post(url, json={"reference": "ref", "n": 2, "models": ["heartmula_rl"]})
+    assert r.status_code == 200, r.text
+    assert "--rewrite" not in started[-1] and started[-1][-4:] == ["--n", "2", "--composers", "heartmula_rl"]
+    assert _json.loads((root / "statut.json").read_text())["task"] == "compose"
+
+
+def test_a_song_the_author_likes_starts_a_new_project(client, context):
+    """A version (or a bench trial) becomes the chosen song of a new project with this one's story, no shots."""
+    import json as _json
+    pid = client.post("/api/projects", json={"title": "Chanson", "mode": "musique", "script": "LÉNA : Mon pain."}).json()["id"]
+    root = context.storage.path(f"projects/{pid}/musique")
+    root.mkdir(parents=True)
+    song = _song(SongSection(kind="couplet", bars=4, lines=[SongLine(singer="lena", text="Mon pain")], picture="Léna pétrit"))
+    (root / "chanson.json").write_text(song.model_dump_json())
+    (root / "proposition_3.flac").write_bytes(b"flac")
+    (root / "proposition_3.json").write_text(_json.dumps({"n": 3, "model": "heartmula_rl", "seconds": 12,
+                                                          "song": song.model_dump(), "lines": []}))
+    (root / "notes.json").write_text(_json.dumps({"proposition_3.flac": 5}))
+    r = client.post(f"/api/projects/{pid}/music/new-project", json={"name": "proposition_3.flac"})
+    assert r.status_code == 200, r.text
+    new = client.get(f"/api/projects/{r.json()['id']}").json()
+    assert new["title"] == "Chanson · version 3" and new["mode"] == "musique" and new["script"] == "LÉNA : Mon pain."
+    assert new["music_chosen"] == "proposition_1.flac" and new["scenes"] == []
+    m = client.get(f"/api/projects/{new['id']}/music").json()
+    assert m["song"]["sections"][0]["picture"] == "Léna pétrit" and not m["lyrics_stale"]
+    assert [v["name"] for v in m["proposals"]] == ["proposition_1.flac"] and m["ratings"] == {"proposition_1.flac": 5}
+    assert client.post(f"/api/projects/{pid}/music/new-project", json={"name": "../x.flac"}).status_code == 400

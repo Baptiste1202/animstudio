@@ -1,6 +1,7 @@
-// Music mode, step Découpage: the chosen song cut into moments, one shot each, as the director hears it. The
-// author listens to each moment alone, and can cut it again by hand (move a cut, split a moment, merge two):
-// validated, the shots of the moments that changed are written again, the others keep their images and videos.
+// Music mode, step Découpage: the chosen song cut into moments, one shot each, as the director hears it. One
+// button does the next thing to do: create the shots, update those the song no longer fits (the others keep
+// everything made), or go on to the scenes. Each moment is heard alone (▶); the cut is changed by hand behind
+// "Modifier le découpage" (saved at once). SongSegment: one moment played alone, in the scene workshop.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
@@ -48,8 +49,8 @@ export function SongSegment({ project, start, end }: { project: Project; start: 
   );
 }
 
-export default function SongCut({ project, create, openScene }: {
-  project: Project; create?: React.ReactNode; openScene?: (sceneId: string) => void;
+export default function SongCut({ project, openScene, goTo }: {
+  project: Project; openScene: (sceneId: string) => void; goTo: (step: number) => void;
 }) {
   const qc = useQueryClient();
   const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
@@ -57,17 +58,18 @@ export default function SongCut({ project, create, openScene }: {
   // a singer outside the cast (the lyricist's chorus, "Gang") is a voice off: nobody sings it on screen
   const name = (slug: string) => (cast.has(slug) ? chars.data?.find((c) => c.slug === slug)?.name ?? slug
                                                  : `${slug === "choeur" ? "Chœur" : slug} (voix off)`);
-  const saved = useQuery({ queryKey: ["music-listen", project.id, project.music_chosen],
-                           queryFn: () => api.listenMusic(project.id), enabled: !!project.music_chosen });
-  // the cut being edited (start time of each moment), null when the saved one is shown
-  const [draft, setDraft] = useState<number[] | null>(null);
-  useEffect(() => setDraft(null), [project.music_chosen]);
-  const preview = useQuery({ queryKey: ["music-cut-preview", project.id, draft], enabled: draft !== null,
-                             queryFn: () => api.previewCuts(project.id, draft), placeholderData: (p) => p });
-  const shown = (draft !== null ? preview.data : saved.data)?.moments ?? [];
-  const starts = shown.map((m) => m.start);
-  const total = shown.length ? shown[shown.length - 1].end : 0;
-  const edit = (next: number[]) => setDraft([...next].sort((a, b) => a - b));
+  const key = ["music-listen", project.id, project.music_chosen];
+  const heard = useQuery({ queryKey: key, queryFn: () => api.listenMusic(project.id), enabled: !!project.music_chosen });
+  const moments = heard.data?.moments ?? [];
+  const starts = moments.map((m) => m.start);
+  const total = moments.length ? moments[moments.length - 1].end : 0;
+  const [editing, setEditing] = useState(false);
+
+  // a change of the cut is saved at once: the shots it no longer fits show "à réécrire" until the update
+  const recut = useMutation({
+    mutationFn: (cuts: number[] | null) => api.saveCuts(project.id, cuts && [...cuts].sort((a, b) => a - b)),
+    onSuccess: (out) => qc.setQueryData(key, out),
+  });
 
   // one player for every moment: it plays [start, end] and stops
   const audio = useRef<HTMLAudioElement>(null);
@@ -77,127 +79,136 @@ export default function SongCut({ project, create, openScene }: {
     const a = audio.current;
     if (!a) return;
     if (playing === i) { a.pause(); setPlaying(null); return; }
-    a.currentTime = shown[i].start;
-    stopAt.current = shown[i].end;
+    a.currentTime = moments[i].start;
+    stopAt.current = moments[i].end;
     setPlaying(i);
     void a.play();
   };
 
+  // an agent already working on the project (started from here before leaving the page, or elsewhere): the shots
+  // show once it is done
+  const agent = useQuery({ queryKey: ["storyBusy", project.id], queryFn: () => api.storyBusy(project.id),
+                           refetchInterval: 3000 });
+  const working = agent.data?.step ?? null;
+  const wasWorking = useRef<string | null>(null);
+  useEffect(() => {
+    if (wasWorking.current && !working) qc.invalidateQueries({ queryKey: ["project", project.id] });
+    wasWorking.current = working;
+  }, [working, project.id, qc]);
+
   const scenes = project.scenes;
-  const kept = shown.filter((m) => shotOf(m, scenes)).length;
-  const validate = useMutation({
-    mutationFn: async (cuts: number[] | null) => {
-      const redo = scenes.length ? shown.length - kept : 0;
-      if (scenes.length && !confirm(redo
-        ? `${redo} plan${redo > 1 ? "s" : ""} sur ${shown.length} change${redo > 1 ? "nt" : ""} : le metteur en scène les réécrit `
-          + `(leurs images passent dans les versions des nouveaux plans au même moment) ; les ${kept} autres restent tels quels. Continuer ?`
-        : "Aucun plan ne change. Enregistrer ce découpage ?")) return null;
-      const out = await api.saveCuts(project.id, cuts);
-      if (scenes.length && redo) {
-        const r = await api.storyRun(project.id, "breakdown", { confirmed: true, replace: true, keep_unchanged: true });
-        qc.setQueryData(["project", project.id], r.project);
-      }
-      return out;
-    },
-    onSuccess: (out) => {
-      if (!out) return;
-      qc.setQueryData(["music-listen", project.id, project.music_chosen], out);
-      setDraft(null);
-    },
+  const kept = moments.filter((m) => shotOf(m, scenes)).length;
+  const toWrite = scenes.length ? moments.length - kept : moments.length;
+  // the shots made (all of them, or only those the song no longer fits); the others keep everything made
+  const shots = useMutation({
+    mutationFn: (all: boolean) => api.storyRun(project.id, "breakdown",
+      { confirmed: true, replace: scenes.length > 0, keep_unchanged: scenes.length > 0 && !all }),
+    onSuccess: (r) => { qc.setQueryData(["project", project.id], r.project); setEditing(false); },
   });
 
-  // the moments heard again differently (a line found sung a second time): only their shots are written again
-  const stale = scenes.length && draft === null ? shown.length - kept : 0;
-  const touched = useMutation({
-    mutationFn: async () => {
-      if (!confirm(`${stale} plan${stale > 1 ? "s" : ""} ne correspond${stale > 1 ? "ent" : ""} plus à la chanson : le `
-        + `metteur en scène les réécrit ; leurs images passent dans les versions des nouveaux plans au même moment de la chanson. Les ${kept} autres restent tels quels. Continuer ?`)) return null;
-      return api.storyRun(project.id, "breakdown", { confirmed: true, replace: true, keep_unchanged: true });
-    },
-    onSuccess: (r) => { if (r) qc.setQueryData(["project", project.id], r.project); },
-  });
-
-  if (!project.music_chosen) return null;
+  if (!project.music_chosen) {
+    return (
+      <div className="card stack">
+        <p>Choisis d'abord la chanson de l'épisode : le clip est découpé sur elle.</p>
+        <div className="row"><button className="primary" onClick={() => goTo(6)}>Aller à l'étape Chanson</button></div>
+      </div>
+    );
+  }
+  const busy = shots.isPending || recut.isPending || !!working;
   return (
-    <div className="stack">
+    <div className="card stack">
       <audio ref={audio} preload="auto" src={`/media/projects/${project.id}/musique/${project.music_chosen}`}
              onTimeUpdate={(e) => { if (playing !== null && e.currentTarget.currentTime >= stopAt.current) {
                e.currentTarget.pause(); setPlaying(null); } }}
              onPause={() => setPlaying(null)} />
       <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-        <strong>Les {shown.length} moments de la chanson</strong>
-        <span className="muted">
-          {draft !== null ? "découpage modifié, pas encore validé" : saved.data?.manual ? "découpés à la main" : "découpés automatiquement"}
-          {" "}· un plan chacun</span>
-        <span className="spacer" />
-        {draft !== null ? (
-          <>
-            <button onClick={() => setDraft(null)} disabled={validate.isPending}>Annuler</button>
-            <button className="primary" disabled={validate.isPending || preview.isFetching} onClick={() => validate.mutate(draft)}>
-              {validate.isPending ? "Le metteur en scène réécrit les plans… (une à trois minutes)"
-                : scenes.length ? "Valider ce découpage et refaire les plans touchés" : "Valider ce découpage"}</button>
-          </>
-        ) : saved.data?.manual && (
-          <button className="link" disabled={validate.isPending} onClick={() => validate.mutate(null)}>
-            revenir au découpage automatique</button>
-        )}
+        <h3 style={{ margin: 0 }}>Le clip sur la chanson</h3>
+        <span className="muted">{project.music_chosen.replace("proposition_", "version ").replace(/\.\w+$/, "")}
+          {" "}· {Math.round(total)} s · {moments.length} moments, un plan chacun</span>
+        <button className="link" onClick={() => goTo(6)}>changer de chanson</button>
       </div>
-      {(saved.error || preview.error || validate.error) && (
-        <p className="error">{(saved.error ?? preview.error ?? validate.error)!.message}</p>)}
+      <p className="muted" style={{ margin: 0 }}>Écoute chaque moment avec ▶. Le metteur en scène écrit le plan de chaque
+        moment d'après ce qu'on y entend et l'image prévue par le parolier.</p>
+
+      {/* the one thing to do next */}
+      <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+        {!scenes.length ? (
+          <button className="primary" disabled={busy || !moments.length} onClick={() => shots.mutate(false)}>
+            Créer les {moments.length} plans</button>
+        ) : toWrite > 0 || scenes.length > kept ? (
+          <button className="primary" disabled={busy} onClick={() => shots.mutate(false)}
+                  title="Les plans marqués « à réécrire » sont réécrits ; les autres gardent tout ce qui est fait. Les images des plans réécrits restent dans les versions des nouveaux.">
+            Mettre à jour les plans : {toWrite > 0 ? `${toWrite} à réécrire, ${kept} gardés`
+                                                   : `${scenes.length - kept} en trop à retirer`}</button>
+        ) : (
+          <button className="primary" onClick={() => goTo(5)}>Les {scenes.length} plans suivent la chanson : passer aux scènes →</button>
+        )}
+        {(shots.isPending || working === "découpage") && <span className="muted">Le metteur en scène écrit les plans… (une à trois minutes)</span>}
+        {working && working !== "découpage" && <span className="muted">Un agent travaille sur ce projet ({working}) : attends qu'il finisse.</span>}
+        <span className="spacer" />
+        <button className="link" disabled={busy} onClick={() => setEditing(!editing)}>
+          {editing ? "Terminer les modifications" : "Modifier le découpage"}</button>
+        {scenes.length > 0 && !editing && (
+          <button className="link" disabled={busy}
+                  onClick={() => confirm(`Le metteur en scène réécrit les ${moments.length} plans, même ceux qui suivent la chanson. `
+                    + "Les images déjà faites restent dans les versions des nouveaux plans. Continuer ?") && shots.mutate(true)}>
+            tout réécrire</button>)}
+      </div>
+      {editing && (
+        <p className="notice" style={{ margin: 0 }}>Change l'heure de début d'un moment, coupe-le en deux ou fusionne-le avec le
+          suivant : c'est enregistré tout de suite, et les plans qui ne suivent plus sont marqués « à réécrire ».
+          {heard.data?.manual && <>{" "}<button className="link" disabled={busy}
+            onClick={() => confirm("Revenir au découpage automatique de la chanson ?") && recut.mutate(null)}>
+            Revenir au découpage automatique</button></>}</p>)}
+      {heard.isLoading && <p className="muted">Écoute de la chanson… (jusqu'à une minute la première fois)</p>}
+      {[heard.error, recut.error, shots.error].filter(Boolean).map((e, i) => <p key={i} className="error">{e!.message}</p>)}
+
       <table>
         <thead><tr><th /><th className="num">Début</th><th className="num">Durée</th><th>Chanté</th><th>Musique</th>
-          <th>Image prévue par le parolier</th>{scenes.length > 0 && <th>Le plan</th>}<th /></tr></thead>
-        <tbody>{shown.map((m, i) => {
+          <th>Image prévue par le parolier</th><th>Le plan</th>{editing && <th />}</tr></thead>
+        <tbody>{moments.map((m, i) => {
           const shot = shotOf(m, scenes);
           return (
             <tr key={`${m.start}-${i}`} style={playing === i ? { background: "var(--accent-soft)" } : undefined}>
               <td><button className="link" onClick={() => play(i)} title="Écouter ce moment seul">
                 {playing === i ? "■" : "▶"} {i + 1}</button></td>
-              <td className="num">{i === 0 ? "0,0 s" : (
+              <td className="num">{editing && i > 0 ? (
                 <input type="number" step={0.1} style={{ width: 72 }} defaultValue={m.start.toFixed(1)} key={m.start}
-                       title="Déplace la coupure entre ce moment et le précédent"
+                       disabled={busy} title="Déplace la coupure entre ce moment et le précédent"
                        onBlur={(e) => {
                          const v = Math.min(Math.max(Number(e.target.value), starts[i - 1] + MIN_S), (starts[i + 1] ?? total) - MIN_S);
-                         if (Number.isFinite(v) && Math.abs(v - m.start) >= 0.05) edit(starts.map((x, j) => (j === i ? Math.round(v * 100) / 100 : x)));
-                       }} />)}</td>
+                         if (Number.isFinite(v) && Math.abs(v - m.start) >= 0.05)
+                           recut.mutate(starts.map((x, j) => (j === i ? Math.round(v * 100) / 100 : x)));
+                       }} />) : `${m.start.toFixed(1)} s`}</td>
               <td className="num">{m.duration.toFixed(1)} s</td>
-              <td>{m.again && <span className="badge" title="Le compositeur chante cette ligne une deuxième fois (entendue par Whisper dans ce passage)">reprise</span>}
+              <td>{m.again && <span className="badge" title="Le compositeur chante cette ligne une deuxième fois">reprise</span>}
                 {m.sung
-                ? linesOf(m).map((x, j) => <div key={j}><span className="muted">{name(x.singer)} :</span> {x.text}</div>)
-                : <span className="muted">sans paroles{m.kind && ` (${m.kind})`}</span>}</td>
+                  ? linesOf(m).map((x, j) => <div key={j}><span className="muted">{name(x.singer)} :</span> {x.text}</div>)
+                  : <span className="muted">sans paroles{m.kind && ` (${m.kind})`}</span>}</td>
               <td><span className={`badge ${m.energy === "pic" || m.burst ? "badge-warn" : ""}`}>
                 {ENERGY[m.energy]}{m.rise && `, ${m.rise}`}{m.burst && ", explosion"}</span></td>
               <td className="muted">{m.picture}</td>
-              {scenes.length > 0 && <td>{shot ? <span>
-                  <button className="link" onClick={() => openScene?.(shot.id)} title="Ouvrir ce plan dans l'atelier (étape Scènes)">
+              <td>{shot ? (
+                <span>
+                  <button className="link" onClick={() => openScene(shot.id)} title="Ouvrir ce plan (étape Scènes)">
                     plan {shot.order + 1}{shot.validated ? " ✓" : ""}</button>
-                  {Math.abs(shot.duration_s - m.duration) >= 0.06 && <span className="muted"> (gardé, durée ajustée)</span>}
                   {" "}{shot.summary}
-                  {shot.on_beat && <span className="badge" style={{ marginLeft: 6 }}>en rythme</span>}</span>
-                                                : <span className="badge badge-warn">à refaire</span>}</td>}
-              <td style={{ whiteSpace: "nowrap" }}>
-                <button className="link" disabled={m.duration < 2 * MIN_S} title="Couper ce moment en deux plans, au milieu (déplace ensuite la coupure)"
-                        onClick={() => edit([...starts, Math.round((m.start + m.end) * 50) / 100])}>couper</button>
-                {i + 1 < shown.length && <>{" · "}
-                  <button className="link" title="Un seul plan pour ce moment et le suivant"
-                          onClick={() => edit(starts.filter((_, j) => j !== i + 1))}>fusionner avec le suivant</button></>}
-              </td>
+                  {shot.on_beat && <span className="badge" style={{ marginLeft: 6 }}>en rythme</span>}
+                  {Math.abs(shot.duration_s - m.duration) >= 0.06 && <span className="muted"> (sa durée suivra)</span>}
+                </span>) : scenes.length ? <span className="badge badge-warn">à réécrire</span>
+                                         : <span className="muted">à créer</span>}</td>
+              {editing && (
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <button className="link" disabled={busy || m.duration < 2 * MIN_S}
+                          title="Deux plans au lieu d'un, coupés au milieu (déplace ensuite la coupure)"
+                          onClick={() => recut.mutate([...starts, Math.round((m.start + m.end) * 50) / 100])}>couper</button>
+                  {i + 1 < moments.length && <>{" · "}
+                    <button className="link" disabled={busy} title="Un seul plan pour ce moment et le suivant"
+                            onClick={() => recut.mutate(starts.filter((_, j) => j !== i + 1))}>fusionner avec le suivant</button></>}
+                </td>)}
             </tr>);
         })}</tbody>
       </table>
-      {stale > 0 && (
-        <div className="row" style={{ alignItems: "center" }}>
-          <button className="primary" disabled={touched.isPending} onClick={() => touched.mutate()}>
-            {touched.isPending ? "Le metteur en scène réécrit les plans… (une à trois minutes)"
-              : `Refaire les ${stale} plan${stale > 1 ? "s" : ""} qui ne correspond${stale > 1 ? "ent" : ""} plus`}</button>
-          <span className="muted">les plans marqués « à refaire » ; les autres gardent leurs images et vidéos</span>
-          {touched.error && <span className="error">{touched.error.message}</span>}
-        </div>)}
-      {create && (draft === null
-        ? <div className="row" style={{ alignItems: "center" }}>{create}
-            <span className="muted">un plan par moment ; le metteur en scène écrit chacun d'après ce qu'on y entend et l'image
-              prévue par le parolier</span></div>
-        : <p className="muted">Valide ou annule d'abord ce découpage, puis crée les scènes.</p>)}
     </div>
   );
 }

@@ -1,10 +1,13 @@
-// Music mode, step "Chanson": the episode sung on a track in the spirit of a reference song. Read top to bottom:
-// the song chosen for the episode, then 1. the lyrics (the lyricist turns the pseudo-script into a song of a minute
-// at most, with what we see on each part), 2. the composers ticked make their versions, 3. the author listens,
-// rates and chooses. The old bench tests (other composers, voice conversions) are folded at the bottom.
+// Music mode, step Chanson. Three stages, in the order the author goes through them, with one button that stands
+// out at a time (the next thing to do):
+//   1. Paroles: the lyricist turns the pseudo-script into a song (a minute at most) and imagines what we see on
+//      each part (the director uses it at the cut). Written on demand, never behind the author's back.
+//   2. Composer: the composers ticked make versions of these lyrics.
+//   3. Écouter et choisir: listen, rate, choose; then on to the cut (step Découpage).
+// The bench's old tests (other composers, voice conversions) are folded at the bottom.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { remember } from "../prefs";
 import type { Project, ProjectMusic, SongVersion } from "../types";
@@ -20,13 +23,13 @@ const KIND: Record<string, string> = { intro: "Intro", couplet: "Couplet", "pré
 const composerOf = (model?: string) => (model ? COMPOSER[model] ?? model : "—");
 const duration = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")}`;
 
-export default function MusicPanel({ project }: { project: Project }) {
+export default function MusicPanel({ project, goTo }: { project: Project; goTo: (step: number) => void }) {
   const qc = useQueryClient();
   const refs = useQuery({ queryKey: ["music-references"], queryFn: api.musicReferences });
   const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
   const music = useQuery({
     queryKey: ["music", project.id], queryFn: () => api.projectMusic(project.id),
-    refetchInterval: (q) => (q.state.data?.status.state === "running" ? 5000 : false),
+    refetchInterval: (q) => (q.state.data?.status.state === "running" ? 4000 : false),
   });
   const set = (m: ProjectMusic) => {
     qc.setQueryData(["music", project.id], m);
@@ -37,11 +40,11 @@ export default function MusicPanel({ project }: { project: Project }) {
     if (!reference && refs.data?.length) setReference(project.music_reference || refs.data[0].slug);
   }, [refs.data, reference, project.music_reference]);
   const [n, setN] = useState(3);
-  // the composers ticked for the next versions (all of them by default), remembered in this browser
+  // the composers ticked (all of them by default), remembered in this browser
   const [models, setModels] = useState<string[]>(() => remember("music-composers").split(",").filter(Boolean));
   const [byRating, setByRating] = useState(() => remember("music-sort") === "note");
-  const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite, ticked),
-                                onSuccess: set });
+  const lyrics = useMutation({ mutationFn: () => api.writeLyrics(project.id, reference), onSuccess: set });
+  const compose = useMutation({ mutationFn: () => api.composeMusic(project.id, reference, n, ticked), onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
   const rate = useMutation({ mutationFn: ({ name, stars }: { name: string; stars: number | null }) =>
     api.rateMusic(project.id, name, stars), onSuccess: set });
@@ -55,6 +58,7 @@ export default function MusicPanel({ project }: { project: Project }) {
     setModels(next.length ? next : ["-"]);              // "-": none ticked (an empty list means all)
   };
   const running = m?.status.state === "running";
+  const writing = running && (m?.status.task === "lyrics" || m?.status.step === "paroles");
   const ref = refs.data?.find((r) => r.slug === reference);
   const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
   const notes = m?.ratings ?? {};
@@ -62,118 +66,156 @@ export default function MusicPanel({ project }: { project: Project }) {
   const versions = [...(m?.proposals ?? [])].sort((a, b) =>
     byRating ? (notes[b.name] ?? -1) - (notes[a.name] ?? -1) || b.n - a.n : b.n - a.n);   // newest first
   const chosen = m?.proposals.find((v) => v.name === m.chosen);
+  const hasLyrics = !!m?.song;
+  const stale = hasLyrics && !!m?.lyrics_stale;
   const lines = m?.song?.sections.reduce((t, s) => t + s.lines.length, 0) ?? 0;
   const songSeconds = m?.song ? m.song.sections.reduce((t, s) => t + s.bars, 0) * 240 / m.song.bpm : 0;
+  const count = n * ticked.length;
+  // the one thing to do next is the button that stands out
+  const next = !hasLyrics || stale ? "lyrics" : !versions.length ? "compose" : chosen ? "cut" : "choose";
+  // a song the author likes: downloaded, or the start of a new project (this one's story, no shots)
+  const navigate = useNavigate();
+  const fromSong = useMutation({
+    mutationFn: (name: string) => api.projectFromSong(project.id, name),
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["projects"] }); navigate(`/projets/${r.id}`); },
+  });
+  const extra = (name: string, key: string, label: string) => (
+    <SongActions file={key} download={`${project.title} - ${label}.flac`} busy={fromSong.isPending}
+                 pending={fromSong.isPending && fromSong.variables === name}
+                 onProject={() => confirm(`Créer un nouveau projet avec cette chanson (${label}) ? Il reprend le pseudo-scénario, `
+                   + "le casting et la bible de ce projet, sans les plans ; la chanson y est déjà choisie : tu passes "
+                   + "directement au découpage.") && fromSong.mutate(name)} />);
+  const error = [lyrics, compose, choose, rate, fromSong].find((x) => x.error)?.error;
 
   return (
     <div className="stack">
-      {/* the song chosen for the episode */}
-      <div className="card stack">
-        <h3>La chanson de l'épisode</h3>
-        {chosen ? (
-          <>
-            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <b>Version {chosen.n}</b>
-              <span className="muted">{composerOf(chosen.model)} · {duration(chosen.seconds)}</span>
-              <audio controls preload="none" src={`/media/${chosen.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-              {stars(chosen.name)}
-              <button className="link" disabled={choose.isPending} onClick={() => choose.mutate("")}>ne plus la choisir</button>
-            </div>
-            <p className="muted">Étape suivante : <Link to="?etape=4">Découpage</Link>, le clip découpé sur cette chanson.</p>
-          </>
-        ) : <p className="muted">Pas encore choisie : compose des versions (2), écoute-les, puis choisis-en une (3).</p>}
-      </div>
+      {chosen && (
+        <div className="card row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+          <span>Chanson de l'épisode : <b>version {chosen.n}</b>{" "}
+            <span className="muted">· {composerOf(chosen.model)} · {duration(chosen.seconds)}</span></span>
+          <audio controls preload="none" src={`/media/${chosen.key}`} style={{ height: 32, flex: 1, minWidth: 240 }} />
+          <button className={next === "cut" ? "primary" : ""} onClick={() => goTo(4)}>Découper le clip sur cette chanson →</button>
+        </div>
+      )}
+      {running && <p className="notice">{writing ? "Le parolier écrit les paroles…" : `Composition en cours : ${m?.status.step || "démarrage"}…`}
+        {" "}<span className="muted">(la page se met à jour toute seule)</span></p>}
+      {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
+      {error && <p className="error">{error.message}</p>}
 
       {/* 1. the lyrics */}
       <div className="card stack">
-        <h3>1. Paroles</h3>
-        <span className="muted">Le parolier chante les répliques du pseudo-scénario mot pour mot, en une minute au plus,
-          et imagine ce qu'on voit sur chaque partie. La chanson tourne en boucle : sa dernière ligne relance la première.</span>
+        <h3 style={{ margin: 0 }}>1. Les paroles</h3>
+        <span className="muted">Le parolier fait chanter les répliques du pseudo-scénario mot pour mot, en une minute au
+          plus, et imagine ce qu'on voit sur chaque partie : le metteur en scène s'en sert au découpage.</span>
         <label className="row" style={{ alignItems: "center", gap: 8 }}>Dans l'esprit de
           <select value={reference} onChange={(e) => setReference(e.target.value)} disabled={running} style={{ flex: 1 }}>
             {(refs.data ?? []).map((r) => <option key={r.slug} value={r.slug}>{r.artist} · {r.title} ({r.bpm} BPM)</option>)}
           </select></label>
         {ref && <span className="muted">Son style : {ref.style_tags}</span>}
-        {m?.song ? (
-          <>
-            {m.lyrics_stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : elles seront
-              réécrites avant les prochaines versions.</p>}
-            <details>
-              <summary>Les paroles : {lines} lignes chantées, environ {duration(songSeconds)}, {m.song.bpm} BPM</summary>
-              <div className="stack" style={{ marginTop: 8 }}>
-                {m.song.sections.map((s, i) => (
-                  <div key={i}>
-                    <strong>{KIND[s.kind] ?? s.kind}</strong>
-                    {s.lines.length
-                      ? s.lines.map((l, j) => <div key={j}><span className="muted">{names[l.singer] ?? l.singer} :</span> {l.text}</div>)
-                      : <div className="muted">sans paroles</div>}
-                    {s.picture && <div className="muted">à l'image : {s.picture}</div>}
-                  </div>
-                ))}
-              </div>
-            </details>
-            <div className="row">
-              <button disabled={!reference || running || compose.isPending}
-                      onClick={() => confirm("Le parolier réécrit la chanson et des versions sont composées dessus ; les "
-                                             + "versions déjà faites restent. Continuer ?") && compose.mutate(true)}>
-                Réécrire les paroles</button>
-            </div>
-          </>
-        ) : <p className="muted">Pas encore écrites : elles le sont au premier « Composer ».</p>}
+        {stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : réécris-les avant de composer.</p>}
+        {hasLyrics && <SongText song={m!.song!} names={names} open={!versions.length}
+                                summary={`${lines} lignes chantées · environ ${duration(songSeconds)} · ${m!.song!.bpm} BPM`} />}
+        <div className="row">
+          <button className={next === "lyrics" ? "primary" : ""} disabled={!reference || running || lyrics.isPending}
+                  onClick={() => (!hasLyrics || confirm("Le parolier réécrit toute la chanson. Les versions déjà composées "
+                    + "restent, sur les anciennes paroles. Continuer ?")) && lyrics.mutate()}>
+            {hasLyrics ? "Réécrire les paroles" : "Écrire les paroles"}</button>
+          <span className="muted">une à deux minutes</span>
+        </div>
       </div>
 
       {/* 2. the composers */}
       <div className="card stack">
-        <h3>2. Composer</h3>
-        <div className="row" style={{ flexWrap: "wrap", alignItems: "center", gap: 16 }}>
-          {offered.map((o) => (
-            <label key={o.id} className="row" style={{ gap: 6 }}>
-              <input type="checkbox" style={{ width: "auto" }} checked={ticked.includes(o.id)} disabled={running}
-                     onChange={(e) => tick(o.id, e.target.checked)} />{o.name}</label>))}
-          <label className="row" style={{ gap: 6, alignItems: "center" }}>
-            <input type="number" min={1} max={6} value={n} style={{ width: 56 }} onChange={(e) => setN(Number(e.target.value))} />
-            versions chacun</label>
-        </div>
-        <div className="row">
-          <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending}
-                  onClick={() => compose.mutate(false)}>
-            {!m?.song || m.lyrics_stale ? "Écrire les paroles et composer" : "Composer"} {n * ticked.length} version
-            {n * ticked.length > 1 ? "s" : ""}</button>
-          <span className="muted">une à deux minutes par version, chacune à son tour sur la carte graphique</span>
-        </div>
-        {running && <p className="notice">En cours : {m?.status.step || "démarrage"}…</p>}
-        {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
-        {compose.error && <p className="error">{compose.error.message}</p>}
+        <h3 style={{ margin: 0 }}>2. Composer</h3>
+        {!hasLyrics || stale ? <p className="muted">D'abord les paroles (1).</p> : (
+          <>
+            <div className="row" style={{ flexWrap: "wrap", alignItems: "center", gap: 16 }}>
+              {offered.map((o) => (
+                <label key={o.id} className="row" style={{ gap: 6 }}>
+                  <input type="checkbox" style={{ width: "auto" }} checked={ticked.includes(o.id)} disabled={running}
+                         onChange={(e) => tick(o.id, e.target.checked)} />{o.name}</label>))}
+              <label className="row" style={{ gap: 6, alignItems: "center" }}>
+                <input type="number" min={1} max={6} value={n} style={{ width: 56 }} onChange={(e) => setN(Number(e.target.value))} />
+                versions chacun</label>
+            </div>
+            <div className="row">
+              <button className={next === "compose" ? "primary" : ""} disabled={!count || running || compose.isPending}
+                      onClick={() => compose.mutate()}>
+                Composer {count} version{count > 1 ? "s" : ""}</button>
+              <span className="muted">une à deux minutes par version, chacune à son tour sur la carte graphique</span>
+            </div>
+          </>
+        )}
       </div>
 
       {/* 3. listen, rate, choose */}
-      {versions.length > 0 && (
-        <div className="card stack">
-          <div className="row" style={{ alignItems: "center" }}>
-            <h3 style={{ margin: 0 }}>3. Écouter, noter et choisir</h3>
-            <span className="spacer" />
+      <div className="card stack">
+        <div className="row" style={{ alignItems: "center" }}>
+          <h3 style={{ margin: 0 }}>3. Écouter et choisir</h3>
+          <span className="spacer" />
+          {versions.length > 1 && (
             <label className="row muted" style={{ gap: 6 }}>
               <input type="checkbox" style={{ width: "auto" }} checked={byRating}
                      onChange={(e) => { remember("music-sort", e.target.checked ? "note" : ""); setByRating(e.target.checked); }} />
-              les mieux notées d'abord</label>
-          </div>
+              les mieux notées d'abord</label>)}
+        </div>
+        {!versions.length ? <p className="muted">Pas encore de version (2).</p> : (
           <table>
             <thead><tr><th>Version</th><th>Compositeur</th><th>Écouter</th><th className="num">Durée</th>
-              <th className="num" title="Part des paroles que Whisper comprend">Paroles</th><th>Ta note</th><th /></tr></thead>
+              <th className="num" title="Part des paroles que Whisper comprend">Paroles</th><th>Ta note</th><th /><th /></tr></thead>
             <tbody>{versions.map((v) => <VersionRow key={v.name} v={v} chosen={m!.chosen === v.name} stars={stars(v.name)}
-                                                     onChoose={() => choose.mutate(v.name)} busy={choose.isPending} />)}</tbody>
+                                                     onChoose={() => choose.mutate(v.name)} busy={choose.isPending}
+                                                     onUnchoose={() => choose.mutate("")}
+                                                     extra={extra(v.name, v.key, `version ${v.n}`)} />)}</tbody>
           </table>
-          {(choose.error || rate.error) && <p className="error">{(choose.error ?? rate.error)!.message}</p>}
-        </div>
-      )}
+        )}
+      </div>
 
-      {m && <OldTests project={project} m={m} names={names} stars={stars} running={running} set={set} />}
+      {m && <OldTests project={project} m={m} names={names} stars={stars} running={running} set={set} extra={extra} />}
     </div>
   );
 }
 
-function VersionRow({ v, chosen, stars, onChoose, busy }: {
-  v: SongVersion; chosen: boolean; stars: React.ReactNode; onChoose: () => void; busy: boolean;
+// The lyrics as the lyricist wrote them: each part, who sings what, and what we see
+function SongText({ song, names, open, summary }: {
+  song: NonNullable<ProjectMusic["song"]>; names: Record<string, string>; open: boolean; summary: string;
+}) {
+  return (
+    <details open={open}>
+      <summary>Les paroles : {summary}</summary>
+      <div className="stack" style={{ marginTop: 8 }}>
+        {song.sections.map((s, i) => (
+          <div key={i}>
+            <strong>{KIND[s.kind] ?? s.kind}</strong>
+            {s.lines.length
+              ? s.lines.map((l, j) => <div key={j}><span className="muted">{names[l.singer] ?? l.singer} :</span> {l.text}</div>)
+              : <div className="muted">sans paroles</div>}
+            {s.picture && <div className="muted">à l'image : {s.picture}</div>}
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+// Download a song, or start a new project with it
+function SongActions({ file, download, onProject, busy, pending }: {
+  file: string; download: string; onProject: () => void; busy: boolean; pending: boolean;
+}) {
+  return (
+    <span className="muted" style={{ whiteSpace: "nowrap" }}>
+      <a href={`/media/${file}`} download={download} title="Télécharger la chanson (FLAC)">télécharger</a>
+      {" · "}
+      <button className="link" disabled={busy} onClick={onProject}
+              title="Un nouveau projet avec cette chanson déjà choisie (le pseudo-scénario, le casting et la bible de ce projet, sans les plans)">
+        {pending ? "création… (une minute)" : "nouveau projet"}</button>
+    </span>
+  );
+}
+
+function VersionRow({ v, chosen, stars, onChoose, onUnchoose, busy, extra }: {
+  v: SongVersion; chosen: boolean; stars: React.ReactNode; onChoose: () => void; onUnchoose: () => void; busy: boolean;
+  extra: React.ReactNode;
 }) {
   return (
     <tr style={chosen ? { background: "var(--accent-soft)" } : undefined}>
@@ -184,17 +226,20 @@ function VersionRow({ v, chosen, stars, onChoose, busy }: {
       <td className="num" title={v.missing?.length ? "Lignes mal comprises :\n" + v.missing.join("\n") : "Toutes les lignes sont comprises"}>
         {v.heard_share != null ? `${Math.round(v.heard_share * 100)} %` : "—"}</td>
       <td>{stars}</td>
-      <td>{chosen ? <span className="badge badge-ok">✓ choisie</span>
-                  : <button disabled={busy} onClick={onChoose}>Choisir</button>}</td>
+      <td style={{ whiteSpace: "nowrap" }}>{chosen
+        ? <><span className="badge badge-ok">✓ choisie</span>{" "}
+            <button className="link" disabled={busy} onClick={onUnchoose} title="Ne plus la choisir">retirer</button></>
+        : <button disabled={busy} onClick={onChoose}>Choisir</button>}</td>
+      <td>{extra}</td>
     </tr>
   );
 }
 
 // The bench's tests, folded: other composers on the same lyrics (one can still become a version) and the voice
 // conversions tried on some versions (rejected, 17 Dec 2026)
-function OldTests({ project, m, names, stars, running, set }: {
+function OldTests({ project, m, names, stars, running, set, extra }: {
   project: Project; m: ProjectMusic; names: Record<string, string>; stars: (name: string) => React.ReactNode;
-  running: boolean; set: (m: ProjectMusic) => void;
+  running: boolean; set: (m: ProjectMusic) => void; extra: (name: string, key: string, label: string) => React.ReactNode;
 }) {
   const adopt = useMutation({ mutationFn: (name: string) => api.adoptMusic(project.id, name), onSuccess: set });
   const trials = m.trials ?? [];
@@ -206,7 +251,7 @@ function OldTests({ project, m, names, stars, running, set }: {
       {trials.length > 0 && (
         <table style={{ marginTop: 8 }}>
           <thead><tr><th>Compositeur</th><th>Écouter</th><th className="num">Durée</th><th className="num">Paroles</th>
-            <th>Ta note</th><th /></tr></thead>
+            <th>Ta note</th><th /><th /></tr></thead>
           <tbody>{trials.map((t) => (
             <tr key={t.name}>
               <td>{composerOf(t.model)} · tirage {t.seed}
@@ -222,6 +267,7 @@ function OldTests({ project, m, names, stars, running, set }: {
                 : <button disabled={adopt.isPending || running} onClick={() => adopt.mutate(t.name)}
                           title="Cet essai devient une version (ses lignes sont placées, une minute environ) et la chanson de l'épisode">
                     {adopt.isPending && adopt.variables === t.name ? "Placement des lignes…" : "En faire une version"}</button>}</td>
+              <td>{extra(t.name, t.key, `${composerOf(t.model)}, tirage ${t.seed}`)}</td>
             </tr>))}</tbody>
         </table>
       )}

@@ -323,9 +323,12 @@ def test_the_opening_shows_a_politician_not_the_hero(root):
 
 
 @needs_ffmpeg
-def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context):
+def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context, monkeypatch):
     import json
     import subprocess
+    from animstudio.production import song as song_mod
+    # nothing sung again in the silences (Whisper is not run: minutes on a busy processor)
+    monkeypatch.setattr(song_mod.clip_check, "transcribe_words", lambda wavs: [{"text": "", "words": []} for _ in wavs])
     for name in ("Léna", "Macron"):
         client.post("/api/characters", json={"name": name})
     pid = client.post("/api/projects", json={"title": "Chanson", "mode": "musique",
@@ -336,7 +339,8 @@ def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context)
     assert p["analysis"] and p["bible"]["locations"] and p["hook"]["variants"] == []    # the song opens the clip
     assert "choisis d'abord la chanson" in client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["detail"]
 
-    # a version of 12 s: Macron sings 0.4-3 s, a 4 s break, Léna sings 7-11 s, the last second stays with her line
+    # a version of 12 s: Macron sings 0.4-3 s, a 4 s break, Léna sings 7-9 s, the chorus (Gang, outside the cast:
+    # a voice off) 9-11.5 s, the last half second stays with its line
     root = context.storage.path(f"projects/{pid}/musique")
     root.mkdir(parents=True)
     subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=12",
@@ -344,20 +348,25 @@ def test_music_mode_cuts_one_shot_per_moment_of_the_chosen_song(client, context)
     song = {"title": "t", "tags": "rock, male vocals", "bpm": 120, "sections": [
         {"kind": "couplet", "bars": 2, "lines": [{"singer": "macron", "text": "Ton pain est à moi"}], "picture": "Macron entre"},
         {"kind": "break", "bars": 2, "lines": [], "picture": "le roi renverse les miches"},
-        {"kind": "refrain", "bars": 2, "lines": [{"singer": "lena", "text": "Jamais de la vie"}], "picture": "Léna tient bon"}]}
+        {"kind": "refrain", "bars": 2, "lines": [{"singer": "lena", "text": "Jamais de la vie"},
+                                                 {"singer": "Gang", "text": "Le prix du pain"}], "picture": "Léna tient bon"}]}
     (root / "proposition_1.json").write_text(json.dumps({"n": 1, "seconds": 12, "song": song, "lines": [
         {"i": 0, "singer": "macron", "text": "Ton pain est à moi", "start": 0.4, "end": 3.0},
-        {"i": 1, "singer": "lena", "text": "Jamais de la vie", "start": 7.0, "end": 11.0}]}))
+        {"i": 1, "singer": "lena", "text": "Jamais de la vie", "start": 7.0, "end": 9.0},
+        {"i": 2, "singer": "Gang", "text": "Le prix du pain", "start": 9.0, "end": 11.5}]}))
     client.put(f"/api/projects/{pid}/music/chosen", json={"name": "proposition_1.flac"})
 
     heard = client.get(f"/api/projects/{pid}/music/listen").json()
     assert [(m["start"], m["end"], m["sung"], m["kind"]) for m in heard["moments"]] == [
-        (0.0, 3.0, True, "couplet"), (3.0, 7.0, False, "break"), (7.0, 12.0, True, "refrain")]
+        (0.0, 3.0, True, "couplet"), (3.0, 7.0, False, "break"), (7.0, 9.0, True, "refrain"), (9.0, 12.0, True, "refrain")]
     assert "le roi renverse les miches" in heard["text"]
 
-    scenes = client.post(f"/api/projects/{pid}/story/breakdown", json={}).json()["project"]["scenes"]
-    assert [s["duration_s"] for s in scenes] == [3.0, 4.0, 5.0]
-    assert [[d["line"] for d in s["dialogues"]] for s in scenes] == [["Ton pain est à moi"], [], ["Jamais de la vie"]]
+    r = client.post(f"/api/projects/{pid}/story/breakdown", json={})
+    assert r.status_code == 200, r.text
+    scenes = r.json()["project"]["scenes"]
+    assert [s["duration_s"] for s in scenes] == [3.0, 4.0, 2.0, 3.0]
+    assert [[(d["character"], d["line"]) for d in s["dialogues"]] for s in scenes] == [
+        [("macron", "Ton pain est à moi")], [], [("lena", "Jamais de la vie")], [("choeur", "Le prix du pain")]]
     assert "macron" in scenes[0]["characters"] and scenes[0]["ambience"] == ""
 
 

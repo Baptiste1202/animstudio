@@ -231,3 +231,50 @@ def test_ltx_video_lora_on_every_transformer():
     # full recipe: dev model (stage 1, behind its guidance nodes) and distilled model (stage 2)
     assert full["61"]["inputs"]["model"] == ["75", 0] and full["75"]["inputs"]["model"] == ["60", 0]
     assert full["25"]["inputs"]["model"] == ["62", 0] and full["35"]["inputs"]["model"] == ["70", 0]
+
+
+def test_music_mode_lines_are_sung_over_the_song(cfg, root):
+    """Music mode: the song's moment is the soundtrack: the line is sung over it, no voice described, no sound
+    asked for; a chorus off screen or a line with no lip movement is heard in the song, sung by nobody on screen."""
+    from animstudio.core.config import ProviderConfig
+    project = Project(slug="t", title="T", mode="musique")
+    chars = {"lena": Character(slug="lena", name="Léna", voice=Voice(notes="warm Parisian accent")),
+             "macron": Character(slug="macron", name="Macron")}
+    style = load_styles(root)[0]
+    pcfg = ProviderConfig(kind="ltx25_comfyui", label="LTX", params={})
+    scene = _scene(voice_method="native", characters=["lena", "macron"], sfx="door creak", ambience="night street",
+                   dialogues=[DialogueLine(character="lena", line="Jamais de la vie !", emotion="angry"),
+                              DialogueLine(character="choeur", line="Le prix du pain", emotion="angry")])
+    prompt, _ = video_prompt(project, scene, chars, style, pcfg)
+    assert "Léna sings angrily in French over the music, lips moving with the sung words: Jamais de la vie !" in prompt
+    assert "Le prix du pain" not in prompt and "has a voice" not in prompt and "door creak" not in prompt
+    assert "Macron keeps quiet, mouth closed." in prompt and "with natural expressions." in prompt
+    off = scene.model_copy(update={"lips_off": True})
+    prompt, _ = video_prompt(project, off, chars, style, pcfg)
+    assert "sings" not in prompt and "Léna and Macron keep quiet, mouth closed, lips still" in prompt
+
+
+def test_an_imposed_soundtrack_replaces_the_generated_one_before_the_end_image():
+    from animstudio.providers import comfy_graphs as cg
+    g = cg.ltx25_end_image(cg.ltx25_imposed_audio(cg.ltx25_i2v("a.jpg", "p", 4, 480, 832, 1, "x"), "s.wav"), "b.jpg")
+    assert "22" not in g and g["50"]["inputs"]["audio"] == "s.wav"
+    assert g["23"]["inputs"]["audio_latent"] == g["33"]["inputs"]["audio_latent"] == ["53", 0]
+    assert g["23"]["inputs"]["video_latent"] == ["16", 2]
+
+
+@needs_ffmpeg
+def test_music_mode_cuts_the_songs_moment_as_long_as_the_video(context):
+    import subprocess
+    from animstudio.api.animations import _song_moment
+    project = Project(slug="t", title="T", mode="musique", music_chosen="proposition_1.flac")
+    song = context.storage.path(f"projects/{project.id}/musique/proposition_1.flac")
+    song.parent.mkdir(parents=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=220:duration=12", str(song)], check=True)
+    scene = _scene(project_id=project.id, start_s=4.0, duration_s=3.08)
+    context.storage.path(f"projects/{project.id}/scenes/{scene.id}").mkdir(parents=True)
+    key, clip_s = _song_moment(context, project, scene, 2)
+    assert key.endswith("/chanson_v2.wav") and clip_s >= 3.08 and (clip_s * 24 - 1) % 8 == 0
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                          str(context.storage.path(key))], capture_output=True, text=True).stdout
+    assert abs(float(out) - clip_s) < 0.03
+    assert _song_moment(context, project.model_copy(update={"mode": "dessin_anime"}), scene, 2) is None

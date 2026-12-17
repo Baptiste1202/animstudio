@@ -73,6 +73,7 @@ class VideoRequest:
     generate_audio: bool = False
     camera_fixed: bool = False
     seed: int = -1
+    audio: str | None = None           # storage key of a soundtrack imposed as is (music mode: the song's moment)
 
 
 class Provider(Protocol):

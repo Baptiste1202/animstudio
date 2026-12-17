@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import subprocess
 import zlib
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -23,7 +25,7 @@ from animstudio.core.catalog import CatalogError, load_styles
 from animstudio.core.repository import NotFound
 from animstudio.core.schemas import Character, Project, Scene, Status, Version
 from animstudio.pipeline.animation import video_prompt
-from animstudio.providers import specs
+from animstudio.providers import comfy_graphs, specs
 from animstudio.providers.base import VideoRequest
 from animstudio.providers.registry import ProviderRegistry
 
@@ -269,6 +271,32 @@ async def _animate_one(c: AppContext, project_id: str, scene_id: str, resolution
         c.repo.save_scene(scene)
 
 
+def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple[str, float] | None:
+    """Music mode: the moment of the chosen song under this shot, as long as the video LTX makes (whole blocks
+    of frames: a little more than the shot, the song goes on), to impose as its soundtrack. None otherwise."""
+    if project.mode != "musique" or not project.music_chosen:
+        return None
+    song = c.storage.path(f"projects/{project.id}/musique/{project.music_chosen}")
+    if not song.is_file():
+        return None
+    frames = comfy_graphs.ltx_frames(scene.duration_s)
+    while frames / comfy_graphs.LTX_FPS < scene.duration_s:
+        frames += 8
+    clip_s = frames / comfy_graphs.LTX_FPS
+    key = f"projects/{project.id}/scenes/{scene.id}/chanson_v{n}.wav"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{scene.start_s:.3f}", "-i", str(song), "-af",
+                    f"apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(c.storage.path(key))], check=True)
+    return key, clip_s
+
+
+def _with_sound(video: Path, sound: Path) -> None:
+    """The song laid back as the clip's sound (LTX's own is the song encoded and decoded again)."""
+    tmp = video.with_name(video.stem + "_son.mp4")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-i", str(sound), "-map", "0:v", "-map", "1:a",
+                    "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(tmp)], check=True)
+    tmp.replace(video)
+
+
 async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: str) -> None:
     try:
         project = c.repo.get_project(project_id, with_scenes=False)
@@ -280,13 +308,19 @@ async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: st
         pcfg = c.cfg.provider("video", scene.video_provider)
         n = 1 + max((v.n for v in scene.versions if v.kind == "video"), default=0)
         provider = c.providers.get("video", scene.video_provider)
+        song = _song_moment(c, project, scene, n) if pcfg.kind in specs.LTX_KINDS else None
+        if song:
+            req.audio, req.duration_s = song
         res = await provider.generate(req, f"projects/{project_id}/scenes/{scene_id}/video_v{n}.mp4")
+        if song and not c.cfg.mock:
+            await asyncio.to_thread(_with_sound, c.storage.path(res.key), c.storage.path(song[0]))
         ProviderRegistry.record(c.costs, res, "video", project_id=project_id, scene_id=scene_id,
                                 note=f"scène {scene.order + 1} · {pcfg.label} {resolution}"
-                                     + (" · son natif" if req.generate_audio else ""))
+                                     + (" · sur la chanson" if song else " · son natif" if req.generate_audio else ""))
         scene = c.repo.get_scene(scene_id)
         scene.versions.append(Version(n=n, kind="video", prompt=req.prompt, path=res.key, provider=pcfg.label,
-                                      cost_usd=res.cost_usd, note=resolution + (" · son" if req.generate_audio else "")))
+                                      cost_usd=res.cost_usd, note=resolution + (" · sur la chanson" if song else
+                                                                                " · son" if req.generate_audio else "")))
         scene.video_path, scene.video_status, scene.video_error = res.key, Status.READY, ""
         scene.video_validated = False
         c.repo.save_scene(scene)

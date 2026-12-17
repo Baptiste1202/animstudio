@@ -179,9 +179,14 @@ class ComfyEndpoint:
         finally:
             dest.unlink(missing_ok=True)
 
+    def _input_b64(self, name: str, key: str) -> str:
+        if name.lower().endswith((".wav", ".flac", ".mp3")):     # a soundtrack: sent as it is
+            return base64.b64encode(self.storage.path(key).read_bytes()).decode("ascii")
+        return self._image_b64(key)
+
     async def _run(self, workflow: dict, images: list[tuple[str, str]]) -> tuple[dict, float]:
         """images: (name in the graph, storage key). Returns the RunPod response and its cost."""
-        encoded = [{"name": n, "image": await asyncio.to_thread(self._image_b64, k)} for n, k in images]
+        encoded = [{"name": n, "image": await asyncio.to_thread(self._input_b64, n, k)} for n, k in images]
         gpu_session.touch()
         try:
             resp = await self.client.run_and_wait(self.cfg.endpoint_id, {"workflow": workflow, "images": encoded},
@@ -341,6 +346,9 @@ class LTX25ComfyUI(ComfyEndpoint):
         seed = req.seed if req.seed >= 0 else random.randint(1, 2**31 - 1)
         graph = comfy_graphs.ltx25_i2v(name, req.prompt, req.duration_s, width, height, seed, f"animstudio/{tag}")
         files = [(name, req.image)]
+        if req.audio:                       # before the end image: both rewire the latents
+            comfy_graphs.ltx25_imposed_audio(graph, f"animstudio_{tag}.wav")
+            files.append((f"animstudio_{tag}.wav", req.audio))
         if req.last_image:
             comfy_graphs.ltx25_end_image(graph, f"animstudio_{tag}_end.jpg")
             files.append((f"animstudio_{tag}_end.jpg", req.last_image))

@@ -119,11 +119,7 @@ async def shot(c, client, image: Path, prompt: str, voice: Path, total: float, r
         cg.ltx25_full(g)
     for lora in loras:
         cg.ltx25_lora(g, *lora)
-    g["50"] = {"class_type": "LoadAudio", "inputs": {"audio": f"{tag}.wav"}}
-    g["51"] = {"class_type": "LTXVAudioVAEEncode", "inputs": {"audio": ["50", 0], "audio_vae": ["3", 0]}}
-    g["53"] = {"class_type": "LTXVFreezeLatent", "inputs": {"latent": ["51", 0]}}   # the voice is kept as is
-    del g["22"]
-    g["23"]["inputs"]["audio_latent"] = g["33"]["inputs"]["audio_latent"] = ["53", 0]
+    cg.ltx25_imposed_audio(g, f"{tag}.wav")         # the voice is kept as is
     sources = [(f"{tag}.jpg", jpg), (f"{tag}.wav", padded)]
     if end is not None:
         end_jpg = work / "tmp" / f"{tag}_end.jpg"

@@ -25,10 +25,9 @@ function useCharacters() {
 }
 
 /** Button running one agent step (local LLM), with the scene replacement confirmation. */
-function RunButton({ project, step, again, primary = true, disabled = false, onDone, label: named }: {
+function RunButton({ project, step, again, primary = true, disabled = false, onDone }: {
   project: Project;
   step: StoryStep;
-  label?: string;
   again?: boolean;
   primary?: boolean;
   disabled?: boolean;
@@ -50,7 +49,7 @@ function RunButton({ project, step, again, primary = true, disabled = false, onD
       onDone?.();
     },
   });
-  const label = named ?? (again ? `Refaire : ${STEP_LABELS[step].toLowerCase()}` : STEP_LABELS[step]);
+  const label = again ? `Refaire : ${STEP_LABELS[step].toLowerCase()}` : STEP_LABELS[step];
   return (
     <span className="row">
       <button className={primary ? "primary" : ""} disabled={disabled || run.isPending} onClick={() => run.mutate()}>
@@ -287,7 +286,9 @@ function CastReferences({ project, library }: { project: Project; library: Map<s
 
 // --- step 4 -------------------------------------------------------------------------------
 
-export function StepBreakdown({ project, openScene }: { project: Project; openScene: (sceneId: string) => void }) {
+export function StepBreakdown({ project, openScene, goTo }: {
+  project: Project; openScene: (sceneId: string) => void; goTo: (step: number) => void;
+}) {
   const qc = useQueryClient();
   const library = useCharacters();
   const choose = useMutation({
@@ -299,29 +300,18 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
   const total = project.scenes.reduce((t, s) => t + s.duration_s, 0);
   const validated = project.scenes.filter((s) => s.validated).length;
 
-  const music = project.mode === "musique";
+  // music mode: the shots follow the chosen song (components/SongCut), no hook to choose
+  if (project.mode === "musique") {
+    return (
+      <div className="stack">
+        <SongCut project={project} openScene={openScene} goTo={goTo} />
+        {project.scenes.length > 0 && <CaptionCard project={project} />}
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
-      {music ? (
-        <div className="card stack">
-          <h3 style={{ margin: 0 }}>Découpage sur la chanson</h3>
-          <p className="muted">Le metteur en scène écoute la version choisie (étape Chanson) : un plan par ligne chantée
-            et par moment sans paroles, à la durée de la musique. Les moments sans paroles reçoivent une action qui fait
-            avancer l'histoire ; plus la musique est forte, plus le plan est spectaculaire.</p>
-          {project.music_chosen ? (
-            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span>Chanson choisie : <b>{project.music_chosen.replace("proposition_", "version ").replace(/\.\w+$/, "")}</b></span>
-              <audio controls preload="none" src={`/media/projects/${project.id}/musique/${project.music_chosen}`}
-                     style={{ height: 32, flex: 1, minWidth: 260 }} />
-            </div>
-          ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
-          {project.music_chosen && (
-            <SongCut project={project} openScene={openScene} create={
-              <RunButton project={project} step="breakdown" primary={project.scenes.length === 0}
-                         label={project.scenes.length ? "Recréer toutes les scènes" : "Créer les scènes"} />} />)}
-        </div>
-      ) : (
       <div className="card stack">
         <div className="row">
           <h3 style={{ margin: 0 }}>Accroche (0 à 4 s)</h3>
@@ -344,39 +334,31 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
         {variants.length > 0 && <p className="muted">Tu peux modifier chaque variante ; la version enregistrée sert au
           prochain découpage. Une fois le découpage fait, l'accroche se modifie dans sa scène ci-dessous.</p>}
       </div>
-      )}
 
       <div className="card stack">
         <div className="row">
           <h3 style={{ margin: 0 }}>Découpage</h3>
-          {music ? <span className="muted">{Math.round(total)} s</span> :
           <span className={`badge ${total >= project.target_duration_s ? "badge-ok" : "badge-warn"}`}>
-            {Math.round(total)} s / {project.target_duration_s} s visés</span>}
+            {Math.round(total)} s / {project.target_duration_s} s visés</span>
           {project.scenes.length > 0 && <span className="muted">{validated} / {project.scenes.length} scènes validées</span>}
           <span className="spacer" />
-          {!music && <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
-                                primary={project.scenes.length === 0} />}
+          <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
+                     primary={project.scenes.length === 0} />
         </div>
-        {!music && <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>}
+        <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>
         <p className="muted">Chaque personnage du casting a au moins une scène. Chaque scène se travaille ensuite dans
           l'atelier (étape Scènes) : plan, personnages, image, animation et voix au même endroit.</p>
       </div>
 
-      {project.scenes.length > 0 && !music && (
+      {project.scenes.length > 0 && (
         <div className="card">
           <table>
-            <thead><tr><th>Scène</th>{music && <><th className="num">Temps</th><th>Chanté</th></>}
-              <th>Ce qui se passe</th><th>Personnages</th><th className="num">Durée</th><th /></tr></thead>
+            <thead><tr><th>Scène</th><th>Ce qui se passe</th><th>Personnages</th><th className="num">Durée</th><th /></tr></thead>
             <tbody>
               {project.scenes.map((s) => (
                 <tr key={s.id} className="clickable" onClick={() => openScene(s.id)}>
-                  <td>{music ? s.order + 1 : s.is_hook ? "Accroche" : s.order + 1}{s.validated ? " ✓" : ""}</td>
-                  {music && <>
-                    <td className="num">{s.start_s.toFixed(1)} s</td>
-                    <td>{s.dialogues.length
-                      ? s.dialogues.map((d, j) => <div key={j}><span className="muted">{d.character === "choeur" ? "Chœur" : name(d.character)} :</span> {d.line}</div>)
-                      : <span className="muted">musique seule</span>}</td></>}
-                  <td>{s.summary}{s.on_beat && <span className="badge" style={{ marginLeft: 6 }}>en rythme</span>}</td>
+                  <td>{s.is_hook ? "Accroche" : s.order + 1}{s.validated ? " ✓" : ""}</td>
+                  <td>{s.summary}</td>
                   <td>{s.characters.map((c) => name(c)).join(", ") || "—"}</td>
                   <td className="num">{s.duration_s} s</td>
                   <td><button onClick={(e) => { e.stopPropagation(); openScene(s.id); }}>Ouvrir</button></td>

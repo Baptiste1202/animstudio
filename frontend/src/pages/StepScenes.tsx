@@ -88,6 +88,10 @@ export function StepScenes({ project, sceneId, onSelect }: {
   };
 
   if (!scenes.length) return <div className="card notice">Fais d'abord le découpage en scènes (étape Découpage).</div>;
+  // Music mode: each shot is animated on its moment of the song (imposed on the video model, kept as the sound)
+  const music = project.mode === "musique";
+  const trial = music ? "Mode Musique : chaque plan est animé sur son moment de la chanson, qui reste sa bande-son ; "
+    + "les personnages chantent dessus (sauf « Pas de mouvement de lèvres »)." : undefined;
   const current = scenes.find((s) => s.id === sceneId) ?? scenes[0];
 
   return (
@@ -107,7 +111,8 @@ export function StepScenes({ project, sceneId, onSelect }: {
           <button disabled={!model || !toMake || genImages.isPending} onClick={() => genImages.mutate(undefined)}
                   title={missingEnds.length ? `dont ${missingEnds.length} image(s) de fin` : ""}>
             Générer les {toMake} image(s) manquante(s)</button>
-          <button disabled={!ready.length || genVideos.isPending} onClick={() => genVideos.mutate(undefined)}>
+          <button disabled={!ready.length || genVideos.isPending} onClick={() => genVideos.mutate(undefined)}
+                  title={trial}>
             Animer les {ready.length} scène(s) prête(s)</button>
           <button disabled={!stale || follow.isPending} onClick={() => follow.mutate(false)}
                   title="Les prompts suivent ce que tu as changé dans « ce qui se passe » et les répliques">
@@ -117,6 +122,7 @@ export function StepScenes({ project, sceneId, onSelect }: {
             {follow.isPending ? "Relecture…" : "Tout revérifier"}</button>
           {running > 0 && <span className="badge badge-warn">{running} en cours…</span>}
         </div>
+        {trial && <p className="muted" style={{ margin: 0 }}>{trial}</p>}
         {!model && imgOpts.data && <p className="error">Aucun modèle d'image disponible : ComfyUI tourne-t-il sur la tour ?</p>}
         {(genImages.error || genVideos.error || follow.error) && <p className="error">{(genImages.error ?? genVideos.error ?? follow.error)?.message}</p>}
       </div>
@@ -128,7 +134,7 @@ export function StepScenes({ project, sceneId, onSelect }: {
                     imageGen={{ model: model?.id ?? "", busy: genImages.isPending,
                                 generate: (target) => genImages.mutate({ ids: [current.id], target }),
                                 draft: draftModel ? () => genImages.mutate({ ids: [current.id], model: draftModel.id }) : null }}
-                    videoGen={{ resolution, busy: genVideos.isPending, generate: () => genVideos.mutate([current.id]) }} />
+                    videoGen={{ resolution, busy: genVideos.isPending, generate: () => genVideos.mutate([current.id]), note: trial }} />
       </div>
     </div>
   );
@@ -142,7 +148,8 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
   // open tab: in the URL (?onglet=image), else the last one used
   const [params, setParams] = useSearchParams();
   const fromUrl = TABS.find(([t]) => t === params.get("onglet"))?.[0];
-  const tab: Tab = fromUrl ?? ((remember("scene-tab") as Tab) || "plan");
+  const wanted: Tab = fromUrl ?? ((remember("scene-tab") as Tab) || "plan");
+  const tab: Tab = project.mode === "musique" && wanted === "voice" ? "plan" : wanted;   // the voice is the song
   const setTab = (t: Tab) => {
     remember("scene-tab", t);
     const next = new URLSearchParams(params);
@@ -170,6 +177,11 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
   const next = project.scenes[i + 1];
   const iState = imageState(s);
   const vState = videoState(s);
+  const music = project.mode === "musique";
+  const lipsBox = s.dialogues.length > 0 && (
+    <label className="check" title="Comme une voix off : on entend les répliques, mais personne ne bouge les lèvres (ni à l'image, ni à la synchronisation des lèvres). Les personnages jouent quand même, et dansent si « En rythme » est coché.">
+      <input type="checkbox" checked={s.lips_off} disabled={lips.isPending || s.video_status === "running"}
+             onChange={(e) => lips.mutate(e.target.checked)} />Pas de mouvement de lèvres</label>);
   const voiceNote = !s.dialogues.length ? "Personne ne parle dans cette scène."
     : !s.video_path ? "La voix se règle une fois la scène animée." : null;
 
@@ -186,20 +198,18 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
             <input type="checkbox" checked={s.use_last_image} disabled={chain.isPending || s.image_status === "running"}
                    onChange={(e) => chain.mutate(e.target.checked)} />Enchaînée sur la précédente</label>
         )}
-        {s.dialogues.length > 0 && (
-          <label className="check" title="Comme une voix off : on entend les répliques, mais personne ne bouge les lèvres (ni à l'image, ni à la synchronisation des lèvres). Les personnages jouent quand même, et dansent si « En rythme » est coché.">
-            <input type="checkbox" checked={s.lips_off} disabled={lips.isPending || s.video_status === "running"}
-                   onChange={(e) => lips.mutate(e.target.checked)} />Pas de mouvement de lèvres</label>
-        )}
-        {project.mode === "musique" && (
-          <label className="check" title="Les personnages bougent en rythme : tête qui hoche, épaules, quelques pas de danse (dit au modèle vidéo, qui entend la musique)">
-            <input type="checkbox" checked={s.on_beat} disabled={beat.isPending || s.video_status === "running"}
-                   onChange={(e) => beat.mutate(e.target.checked)} />En rythme</label>
-        )}
+        {!music && lipsBox}
         <SceneActions project={project} scene={s} />
       </div>
       <p className="muted" style={{ margin: 0 }}>{s.summary}</p>
-      {project.mode === "musique" && <SongSegment project={project} start={s.start_s} end={s.start_s + s.duration_s} />}
+      {music && (
+        <div className="row panel" style={{ alignItems: "center", flexWrap: "wrap", gap: 16 }}>
+          <SongSegment project={project} start={s.start_s} end={s.start_s + s.duration_s} />
+          <label className="check" title="Les personnages bougent en rythme : tête qui hoche, épaules, quelques pas de danse (dit au modèle vidéo, qui entend la musique)">
+            <input type="checkbox" checked={s.on_beat} disabled={beat.isPending || s.video_status === "running"}
+                   onChange={(e) => beat.mutate(e.target.checked)} />En rythme</label>
+          {lipsBox}
+        </div>)}
 
       <div className="scene-media">
         <figure>
@@ -216,7 +226,7 @@ function ScenePanel({ project, scene: s, dirty, onSelect, videoOptions, imageGen
       </div>
 
       <div className="tabs" role="tablist">
-        {TABS.map(([t, label]) => (
+        {TABS.filter(([t]) => !(music && t === "voice")).map(([t, label]) => (
           <button key={t} role="tab" aria-selected={tab === t} className={`tab ${tab === t ? "active" : ""}`} onClick={() => setTab(t)}>
             {label}</button>
         ))}
