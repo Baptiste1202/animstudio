@@ -116,26 +116,41 @@ def levo_description(song: music.Song) -> str:
     return f"{gender}, hard rock, intense, electric guitar and drums, the bpm is {song.bpm}."
 
 
-def render_heartmula(song: music.Song, base: Path) -> Path:
+# HeartMuLa reads short tags, one genre first (its training used one genre per song); long descriptions such as
+# ACE-Step's are mostly ignored (17 Dec 2026: the author heard good singing in the wrong style). "metal" is said
+# to be weak: rock is its closest anchor.
+HEART_GENRES = (("metal", "rock"), ("punk", "rock"), ("rock", "rock"), ("hip hop", "hip-hop"), ("rap", "hip-hop"),
+                ("electro", "electronic"), ("disco", "disco"), ("funk", "funk"), ("reggae", "reggae"),
+                ("jazz", "jazz"), ("folk", "folk"), ("country", "country"), ("pop", "pop"))
+HEART_EXTRAS = {"rock": "electric guitar,drums,energetic,powerful,rebellious,intense", "hip-hop": "drums,bass,confident"}
+
+
+def heartmula_tags(song: music.Song) -> str:
+    t = song.tags.lower()
+    genre = next((g for k, g in HEART_GENRES if k in t), "pop")
+    return f"{genre},{'female' if 'female' in t else 'male'},{HEART_EXTRAS.get(genre, 'energetic')}"
+
+
+def render_heartmula(song: music.Song, base: Path, tags: str, version: str = "3B") -> Path:
     work = base.parent / f"{base.name}_entrees"
     work.mkdir(exist_ok=True)
     (work / "lyrics.txt").write_text(heartmula_lyrics(song), encoding="utf-8")
-    (work / "tags.txt").write_text(",".join(t.strip() for t in song.tags.split(",") if t.strip()), encoding="utf-8")
+    (work / "tags.txt").write_text(tags, encoding="utf-8")
     dst = base.parent / f"{base.name}.mp3"
     subprocess.run([str(HEART / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path", "./ckpt",
-                    "--version", "3B", "--lyrics", str(work / "lyrics.txt"), "--tags", str(work / "tags.txt"),
+                    "--version", version, "--lyrics", str(work / "lyrics.txt"), "--tags", str(work / "tags.txt"),
                     "--save_path", str(dst), "--max_audio_length_ms", str(int((music.seconds(song) + 30) * 1000)),
                     "--lazy_load", "true"], cwd=HEART, check=True)
     return dst
 
 
-def render_levo(song: music.Song, base: Path) -> Path:
+def render_levo(song: music.Song, base: Path, tags: str) -> Path:
     """The mixed song; its voice alone and its band alone are kept next to it (_voix, _musique) for the voices."""
     work = base.parent / f"{base.name}_entrees"
     work.mkdir(exist_ok=True)
     idx = base.name
     (work / "input.jsonl").write_text(json.dumps({"idx": idx, "gt_lyric": levo_lyrics(song),
-                                                  "descriptions": levo_description(song)}, ensure_ascii=False) + "\n")
+                                                  "descriptions": tags}, ensure_ascii=False) + "\n")
     env = {**os.environ, "TRANSFORMERS_CACHE": str(LEVO / "third_party/hub"), "OMP_NUM_THREADS": "1",
            # LeVo's own checkpoints (prompt bank, tokenizers) are full pickles, refused by torch>=2.6's default
            "TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD": "1",
@@ -151,7 +166,9 @@ def render_levo(song: music.Song, base: Path) -> Path:
     return dst
 
 
-EXTERNAL = {"heartmula": render_heartmula, "levo": render_levo}
+EXTERNAL = {"heartmula": render_heartmula, "levo": render_levo,
+            # the January 2026 version, trained further to follow styles and tags
+            "heartmula_rl": lambda song, base, tags: render_heartmula(song, base, tags, version="RL3B")}
 
 
 # --- train-voice: a singing voice model per character (RVC, Applio), 17 Dec 2026 ---------------------------
@@ -194,7 +211,7 @@ def train_voice(c, slug: str, dataset: Path, epochs: int) -> None:
 
 
 def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None,
-            timbre: str | None = None) -> None:
+            timbre: str | None = None, tags: str | None = None) -> None:
     out = song_run.folder(c, pid) / "essais"
     out.mkdir(parents=True, exist_ok=True)
     project = c.repo.get_project(pid)
@@ -203,16 +220,18 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
     for model in models:
         # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
         name = (f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}".replace(".", "p") if shift else "")
-                + (f"_voix-{timbre}" if timbre else ""))
+                + (f"_voix-{timbre}" if timbre else "") + (f"_tags-{tags.split(',')[0].strip()}" if tags else ""))
+        sent = tags or (heartmula_tags(song) if model.startswith("heartmula") else levo_description(song)
+                        if model == "levo" else song.tags)
         graph = None
         with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai chanson {model}", pid):
             free_comfyui(c.cfg.comfyui.url, need_gb=22 if model in EXTERNAL else 20, wait_s=60)
             asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
             t = time.time()
             if model in EXTERNAL:       # no seed option in their scripts: each run is a new draw
-                raw = EXTERNAL[model](song, out / f"{name}_brut")
+                raw = EXTERNAL[model](song, out / f"{name}_brut", sent)
             else:
-                graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S,
+                graph = music.ace_graph(sent, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S,
                                         seed=seed, prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
                 if timbre:      # the composer sings in the character's own timbre: no separation, no conversion
                     music.with_timbre(graph, timbre_reference(c, timbre))
@@ -228,7 +247,7 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
         song_run.trim(raw, dst, a, b)
         share, missing = music.lyrics_heard(song, heard["text"])
         info = {"model": model, "seed": seed, "cfg": graph and graph["3"]["inputs"]["cfg"],
-                "shift": graph and graph["78"]["inputs"]["shift"], "timbre": timbre,
+                "shift": graph and graph["78"]["inputs"]["shift"], "timbre": timbre, "tags": sent,
                 "compute_s": round(took), "heard_share": share, "missing": missing,
                 "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
                 "seconds": round(b - a, 1), "heard": heard["text"], "lyrics": lyrics}
@@ -367,6 +386,7 @@ def main() -> None:
     a.add_argument("--cfg", type=float, help="classifier-free guidance (default: the model's)")
     a.add_argument("--shift", type=float, help="sampling shift (default 3)")
     a.add_argument("--timbre", help="character whose real voice clips set the singing timbre")
+    a.add_argument("--tags", help="style sent to the composer instead of the song's (HeartMuLa: short tags)")
     v = sub.add_parser("voices")
     v.add_argument("project")
     v.add_argument("song")
@@ -379,7 +399,7 @@ def main() -> None:
     args = ap.parse_args()
     c = build_context(load_config())
     if args.cmd == "compose":
-        compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift, args.timbre)
+        compose(c, args.project, args.models.split(","), args.seed, args.cfg, args.shift, args.timbre, args.tags)
     elif args.cmd == "train-voice":
         train_voice(c, args.slug, args.dataset, args.epochs)
     else:

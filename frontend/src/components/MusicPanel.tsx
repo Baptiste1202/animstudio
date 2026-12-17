@@ -9,7 +9,7 @@ import type { Project, ProjectMusic } from "../types";
 // Composer models and voice converters tried on the bench (scripts/music_bench.py), 16 Dec 2026
 const MODEL: Record<string, string> = { turbo: "ACE-Step turbo 2B, 8 étapes (celui de l'application)",
   xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)",
-  heartmula: "HeartMuLa 3B (licence Apache)", levo: "LeVo 2 medium (Tencent)" };
+  heartmula: "HeartMuLa 3B (licence Apache)", heartmula_rl: "HeartMuLa 3B RL (janvier 2026, suit mieux le style)", levo: "LeVo 2 medium (Tencent)" };
 const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2",
   rvc: "RVC (modèle entraîné sur la voix du personnage)" };
 
@@ -123,7 +123,9 @@ export default function MusicPanel({ project }: { project: Project }) {
               <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}
                 {t.cfg != null && t.model === "xl_sft" && <span className="muted"> · CFG {t.cfg}{t.shift != null && t.shift !== 3 ? ` · shift ${t.shift}` : ""}</span>}
                 {t.timbre && <span title="Le compositeur chante directement avec le timbre de ses vrais extraits de voix (30 s au plus), sans séparation ni conversion">
-                  {" "}· voix de référence : <strong>{names[t.timbre] ?? t.timbre}</strong></span>}</span>
+                  {" "}· voix de référence : <strong>{names[t.timbre] ?? t.timbre}</strong></span>}
+                {t.tags && !t.model.startsWith("turbo") && !t.model.startsWith("xl") &&
+                  <span className="muted"> · style demandé : {t.tags}</span>}</span>
               {t.lyrics_set && <span className="badge">paroles {t.lyrics_set}</span>}
               <audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
               <span className="muted">{Math.round(t.seconds)} s · {Math.round(t.compute_s)} s de calcul</span>
