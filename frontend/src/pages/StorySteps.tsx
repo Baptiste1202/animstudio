@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { api } from "../api";
 import type { Bible, Character, HookVariant, Project, StoryStep } from "../types";
 import { preview } from "../media";
+import { Listening } from "../components/MusicPanel";
 
 const STEP_LABELS: Record<StoryStep, string> = {
   analyze: "Analyser le scénario",
@@ -316,6 +317,7 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
                          primary={project.scenes.length === 0} />
             </div>
           ) : <p className="badge badge-warn">Choisis d'abord la chanson de l'épisode (étape Chanson).</p>}
+          {project.music_chosen && <Listening project={project} />}
         </div>
       ) : (
       <div className="card stack">
@@ -345,12 +347,13 @@ export function StepBreakdown({ project, openScene }: { project: Project; openSc
       <div className="card stack">
         <div className="row">
           <h3 style={{ margin: 0 }}>Découpage</h3>
+          {music ? <span className="muted">{Math.round(total)} s</span> :
           <span className={`badge ${total >= project.target_duration_s ? "badge-ok" : "badge-warn"}`}>
-            {Math.round(total)} s / {project.target_duration_s} s visés</span>
+            {Math.round(total)} s / {project.target_duration_s} s visés</span>}
           {project.scenes.length > 0 && <span className="muted">{validated} / {project.scenes.length} scènes validées</span>}
           <span className="spacer" />
-          <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
-                     primary={project.scenes.length === 0} />
+          {!music && <RunButton project={project} step="breakdown" again={project.scenes.length > 0}
+                                primary={project.scenes.length === 0} />}
         </div>
         {!music && <p className="muted">Scène 1 : {project.hook.chosen ? "l'accroche choisie" : "l'ouverture du scénario"}.</p>}
         <p className="muted">Chaque personnage du casting a au moins une scène. Chaque scène se travaille ensuite dans

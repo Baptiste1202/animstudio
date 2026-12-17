@@ -1,23 +1,24 @@
-// Music mode: the episode sung on a rock / metal track in the spirit of a reference song. The lyricist turns the
-// scenario into a song (every line word for word), HeartMuLa composes versions, the author listens and chooses one;
-// the clip will then be cut on it.
+// Music mode, step "Chanson": the episode sung on a track in the spirit of a reference song. Read top to bottom:
+// the song chosen for the episode, then 1. the lyrics (the lyricist turns the pseudo-script into a song of a minute
+// at most, with what we see on each part), 2. the composers ticked make their versions, 3. the author listens,
+// rates and chooses. The old bench tests (other composers, voice conversions) are folded at the bottom.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { remember } from "../prefs";
-import type { Project, ProjectMusic } from "../types";
+import type { Project, ProjectMusic, SongVersion } from "../types";
 
-// Composer models and voice converters tried on the bench (scripts/music_bench.py), 16 Dec 2026
-const MODEL: Record<string, string> = { turbo: "ACE-Step turbo 2B, 8 étapes (compositeur de l'application jusqu'au 17 déc.)",
-  xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)",
-  heartmula: "HeartMuLa 3B (licence Apache)", heartmula_rl: "HeartMuLa 3B RL (janvier 2026, suit mieux le style)",
-  heartmula_rl3b: "HeartMuLa 3B RL (compositeur de l'application)", levo: "LeVo 2 medium (Tencent)" };
-const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2",
-  rvc: "RVC (modèle entraîné sur la voix du personnage)" };
-
+// Short names of every composer a version or a test was made by (the app's and the bench's)
+const COMPOSER: Record<string, string> = { heartmula_rl: "HeartMuLa 3B RL", heartmula_rl3b: "HeartMuLa 3B RL",
+  heartmula: "HeartMuLa 3B", turbo: "ACE-Step turbo", xl_turbo: "ACE-Step XL turbo", xl_sft: "ACE-Step XL SFT",
+  levo: "LeVo 2" };
+const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2", rvc: "RVC" };
 const KIND: Record<string, string> = { intro: "Intro", couplet: "Couplet", "pré-refrain": "Pré-refrain",
   refrain: "Refrain", pont: "Pont", solo: "Solo", break: "Break", outro: "Outro" };
+
+const composerOf = (model?: string) => (model ? COMPOSER[model] ?? model : "—");
+const duration = (s: number) => `${Math.floor(s / 60)} min ${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 export default function MusicPanel({ project }: { project: Project }) {
   const qc = useQueryClient();
@@ -27,22 +28,24 @@ export default function MusicPanel({ project }: { project: Project }) {
     queryKey: ["music", project.id], queryFn: () => api.projectMusic(project.id),
     refetchInterval: (q) => (q.state.data?.status.state === "running" ? 5000 : false),
   });
-  const set = (m: ProjectMusic) => qc.setQueryData(["music", project.id], m);
+  const set = (m: ProjectMusic) => {
+    qc.setQueryData(["music", project.id], m);
+    qc.invalidateQueries({ queryKey: ["project", project.id] });        // the chosen song shows in Découpage
+  };
   const [reference, setReference] = useState(project.music_reference ?? "");
   useEffect(() => {
     if (!reference && refs.data?.length) setReference(project.music_reference || refs.data[0].slug);
   }, [refs.data, reference, project.music_reference]);
   const [n, setN] = useState(3);
-  // the composers ticked for the next versions (all of the top ones by default), remembered in this browser
+  // the composers ticked for the next versions (all of them by default), remembered in this browser
   const [models, setModels] = useState<string[]>(() => remember("music-composers").split(",").filter(Boolean));
+  const [byRating, setByRating] = useState(() => remember("music-sort") === "note");
   const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite, ticked),
                                 onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
-  const adopt = useMutation({ mutationFn: (name: string) => api.adoptMusic(project.id, name), onSuccess: set });
-  const [versionsOpen, setVersionsOpen] = useState(() => remember("music-versions-open") !== "0");
-  useEffect(() => { remember("music-versions-open", versionsOpen ? "1" : "0"); }, [versionsOpen]);
   const rate = useMutation({ mutationFn: ({ name, stars }: { name: string; stars: number | null }) =>
     api.rateMusic(project.id, name, stars), onSuccess: set });
+
   const m = music.data;
   const offered = m?.composers ?? [];
   const ticked = models.length ? models.filter((x) => offered.some((o) => o.id === x)) : offered.map((o) => o.id);
@@ -56,175 +59,185 @@ export default function MusicPanel({ project }: { project: Project }) {
   const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
   const notes = m?.ratings ?? {};
   const stars = (name: string) => <Stars value={notes[name]} onRate={(v) => rate.mutate({ name, stars: v })} />;
-  // Everything the author rated, best first: what to keep and what to drop
-  const rated = [
-    ...(m?.proposals ?? []).flatMap((v) => [
-      { name: v.name, key: v.key, label: `Version ${v.n}` },
-      ...(v.voices ?? []).map((x) => ({ name: x.key.split("/").pop()!, key: x.key,
-                                        label: `Version ${v.n} · voix ${CONVERTER[x.converter] ?? x.converter}` }))]),
-    ...(m?.trials ?? []).map((t) => ({ name: t.name, key: t.key, label: `${MODEL[t.model] ?? t.model} · tirage ${t.seed}`
-      + (t.timbre ? ` · voix de ${names[t.timbre] ?? t.timbre}` : "")
-      + (t.tags && !t.model.startsWith("turbo") && !t.model.startsWith("xl") ? ` · ${t.tags.split(",")[0]}` : "") })),
-  ].filter((x) => notes[x.name] != null).sort((a, b) => notes[b.name] - notes[a.name]);
+  const versions = [...(m?.proposals ?? [])].sort((a, b) =>
+    byRating ? (notes[b.name] ?? -1) - (notes[a.name] ?? -1) || b.n - a.n : b.n - a.n);   // newest first
+  const chosen = m?.proposals.find((v) => v.name === m.chosen);
+  const lines = m?.song?.sections.reduce((t, s) => t + s.lines.length, 0) ?? 0;
+  const songSeconds = m?.song ? m.song.sections.reduce((t, s) => t + s.bars, 0) * 240 / m.song.bpm : 0;
 
   return (
-    <div className="card stack">
-      <strong>Musique : l'épisode en chanson</strong>
-      <span className="muted">Les répliques sont chantées mot pour mot sur un morceau rock / métal dans l'esprit d'une
-        chanson de référence (son style seulement : ni ses paroles, ni sa mélodie, ni sa voix). Le parolier écrit la
-        chanson (une minute au plus), puis chaque compositeur coché en fait plusieurs versions : écoute-les, note-les
-        et choisis-en une, le clip sera monté dessus.</span>
-      <div className="row" style={{ flexWrap: "wrap", alignItems: "center" }}>
-        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>Référence
-          <select value={reference} onChange={(e) => setReference(e.target.value)} disabled={running}>
+    <div className="stack">
+      {/* the song chosen for the episode */}
+      <div className="card stack">
+        <h3>La chanson de l'épisode</h3>
+        {chosen ? (
+          <>
+            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <b>Version {chosen.n}</b>
+              <span className="muted">{composerOf(chosen.model)} · {duration(chosen.seconds)}</span>
+              <audio controls preload="none" src={`/media/${chosen.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
+              {stars(chosen.name)}
+              <button className="link" disabled={choose.isPending} onClick={() => choose.mutate("")}>ne plus la choisir</button>
+            </div>
+            <p className="muted">Étape suivante : <Link to="?etape=4">Découpage</Link>, le clip découpé sur cette chanson.</p>
+          </>
+        ) : <p className="muted">Pas encore choisie : compose des versions (2), écoute-les, puis choisis-en une (3).</p>}
+      </div>
+
+      {/* 1. the lyrics */}
+      <div className="card stack">
+        <h3>1. Paroles</h3>
+        <span className="muted">Le parolier chante les répliques du pseudo-scénario mot pour mot, en une minute au plus,
+          et imagine ce qu'on voit sur chaque partie. La chanson tourne en boucle : sa dernière ligne relance la première.</span>
+        <label className="row" style={{ alignItems: "center", gap: 8 }}>Dans l'esprit de
+          <select value={reference} onChange={(e) => setReference(e.target.value)} disabled={running} style={{ flex: 1 }}>
             {(refs.data ?? []).map((r) => <option key={r.slug} value={r.slug}>{r.artist} · {r.title} ({r.bpm} BPM)</option>)}
           </select></label>
-        <span>Compositeurs :</span>
-        {offered.map((o) => (
-          <label key={o.id} className="row" style={{ gap: 4 }}>
-            <input type="checkbox" style={{ width: "auto" }} checked={ticked.includes(o.id)} disabled={running}
-                   onChange={(e) => tick(o.id, e.target.checked)} />{o.name}</label>))}
-        <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>versions chacun
-          <input type="number" min={1} max={6} value={n} style={{ width: 56 }} onChange={(e) => setN(Number(e.target.value))} /></label>
-        {!m?.song
-          ? <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending} onClick={() => compose.mutate(false)}>
-              Écrire la chanson et la composer</button>
-          : <>
-              <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending} onClick={() => compose.mutate(false)}
-                      title={m.lyrics_stale ? "Le parolier réécrit d'abord les paroles sur le pseudo-scénario actuel" : "Mêmes paroles, autres versions"}>
-                {m.lyrics_stale ? "Réécrire les paroles et composer" : "Composer d'autres versions"}</button>
+        {ref && <span className="muted">Son style : {ref.style_tags}</span>}
+        {m?.song ? (
+          <>
+            {m.lyrics_stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : elles seront
+              réécrites avant les prochaines versions.</p>}
+            <details>
+              <summary>Les paroles : {lines} lignes chantées, environ {duration(songSeconds)}, {m.song.bpm} BPM</summary>
+              <div className="stack" style={{ marginTop: 8 }}>
+                {m.song.sections.map((s, i) => (
+                  <div key={i}>
+                    <strong>{KIND[s.kind] ?? s.kind}</strong>
+                    {s.lines.length
+                      ? s.lines.map((l, j) => <div key={j}><span className="muted">{names[l.singer] ?? l.singer} :</span> {l.text}</div>)
+                      : <div className="muted">sans paroles</div>}
+                    {s.picture && <div className="muted">à l'image : {s.picture}</div>}
+                  </div>
+                ))}
+              </div>
+            </details>
+            <div className="row">
               <button disabled={!reference || running || compose.isPending}
-                      onClick={() => confirm("Le parolier réécrit la chanson ; les versions déjà faites restent. Continuer ?") && compose.mutate(true)}>
+                      onClick={() => confirm("Le parolier réécrit la chanson et des versions sont composées dessus ; les "
+                                             + "versions déjà faites restent. Continuer ?") && compose.mutate(true)}>
                 Réécrire les paroles</button>
-            </>}
+            </div>
+          </>
+        ) : <p className="muted">Pas encore écrites : elles le sont au premier « Composer ».</p>}
       </div>
-      {m?.lyrics_stale && <p className="notice">Le pseudo-scénario a changé depuis ces paroles : les prochaines versions
-        seront composées sur des paroles réécrites à partir du pseudo-scénario actuel.</p>}
-      {ref && <span className="muted">{ref.style_tags}</span>}
-      {running && <p className="notice">En cours : {m?.status.step || "démarrage"}… (une à deux minutes par version, à son
-        tour sur la carte graphique)</p>}
-      {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
-      {compose.error && <p className="error">{compose.error.message}</p>}
-      {choose.error && <p className="error">{choose.error.message}</p>}
-      {adopt.error && <p className="error">{adopt.error.message}</p>}
 
-      {rated.length > 0 && (
-        <details className="stack" open>
-          <summary><strong>Classement</strong> <span className="muted">({rated.length} notée{rated.length > 1 ? "s" : ""},
-            de la meilleure à la pire)</span></summary>
-          {rated.map((x) => (
-            <div key={x.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ minWidth: 120 }}>{stars(x.name)}</span>
-              <span style={{ minWidth: 260 }}>{x.label}</span>
-              <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-            </div>))}
-        </details>
-      )}
+      {/* 2. the composers */}
+      <div className="card stack">
+        <h3>2. Composer</h3>
+        <div className="row" style={{ flexWrap: "wrap", alignItems: "center", gap: 16 }}>
+          {offered.map((o) => (
+            <label key={o.id} className="row" style={{ gap: 6 }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={ticked.includes(o.id)} disabled={running}
+                     onChange={(e) => tick(o.id, e.target.checked)} />{o.name}</label>))}
+          <label className="row" style={{ gap: 6, alignItems: "center" }}>
+            <input type="number" min={1} max={6} value={n} style={{ width: 56 }} onChange={(e) => setN(Number(e.target.value))} />
+            versions chacun</label>
+        </div>
+        <div className="row">
+          <button className="primary" disabled={!reference || !ticked.length || running || compose.isPending}
+                  onClick={() => compose.mutate(false)}>
+            {!m?.song || m.lyrics_stale ? "Écrire les paroles et composer" : "Composer"} {n * ticked.length} version
+            {n * ticked.length > 1 ? "s" : ""}</button>
+          <span className="muted">une à deux minutes par version, chacune à son tour sur la carte graphique</span>
+        </div>
+        {running && <p className="notice">En cours : {m?.status.step || "démarrage"}…</p>}
+        {m?.status.state === "failed" && <p className="error">Échec : {m.status.error}</p>}
+        {compose.error && <p className="error">{compose.error.message}</p>}
+      </div>
 
-      {(m?.proposals.length ?? 0) > 0 && (
-        <details className="stack" open={versionsOpen} onToggle={(e) => setVersionsOpen((e.target as HTMLDetailsElement).open)}>
-          <summary><strong>Versions</strong> <span className="muted">({m!.proposals.length})</span></summary>
-          {m!.proposals.map((v) => (
-            <div key={v.name} className="stack" style={{ gap: 4, borderTop: "1px solid var(--border, #ddd)", paddingTop: 6 }}>
-            <div className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ minWidth: 200 }} title={v.model ? MODEL[v.model] ?? v.model : ""}>Version {v.n}
-                {v.model && <span className="muted"> · {offered.find((o) => o.id === v.model)?.name
-                  ?? (v.model.startsWith("heartmula") ? "HeartMuLa" : "ACE-Step turbo")}</span>}</span>
-              {v.lyrics_set && <span className="badge" title="Les paroles changent quand le pseudo-scénario change ou que le parolier les réécrit : même lettre, mêmes paroles">paroles {v.lyrics_set}</span>}
-              <audio controls preload="none" src={`/media/${v.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-              <span className="muted">{Math.round(v.seconds)} s</span>
-              {v.first_word_s != null && (
-                <span className={`badge ${v.first_word_s <= 3 ? "badge-ok" : ""}`} title="Quand arrive la première parole chantée : dans les 3 premières secondes, elle retient le spectateur">
-                  voix à {v.first_word_s.toFixed(1).replace(".", ",")} s</span>)}
-              {v.heard_share != null && (
-                <span className={`badge ${v.heard_share >= 0.85 ? "badge-ok" : ""}`}
-                      title={v.missing?.length ? "Lignes mal comprises par Whisper :\n" + v.missing.join("\n") : "Toutes les lignes sont comprises"}>
-                  paroles comprises {Math.round(v.heard_share * 100)} %{v.missing?.length ? ` · ${v.missing.length} ligne(s) à revoir` : ""}</span>)}
-              {(v.tries?.length ?? 0) > 1 && (
-                <span className="muted" title={"Paroles comprises à chaque composition : " + v.tries!.map((x) => Math.round(x * 100) + " %").join(", ")}>
-                  meilleure de {v.tries!.length} compositions</span>)}
-              {m!.chosen === v.name
-                ? <><span className="badge badge-ok">✓ chanson de l'épisode</span>
-                    <button className="link" onClick={() => choose.mutate("")}>retirer</button></>
-                : <>
-                    <button disabled={choose.isPending} onClick={() => choose.mutate(v.name)}>Choisir cette chanson</button>
-                  </>}
-              {stars(v.name)}
-            </div>
-            {v.test && <span className="muted">Testé : {v.test}</span>}
-            {(v.voices?.length ?? 0) > 0 && (
-              <details style={{ paddingLeft: 90 }}><summary className="muted">essais de voix des personnages ({v.voices!.length})</summary>
-            {v.voices!.map((x) => (
-              <div key={x.key} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-                <span style={{ minWidth: 200 }} title="Le chant est séparé de l'orchestre, chaque ligne est rechantée avec la voix de son personnage (ses vrais échantillons de voix), puis remixée">
-                  voix des personnages · {CONVERTER[x.converter] ?? x.converter}</span>
-                <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-                {stars(x.key.split("/").pop()!)}
-              </div>))}
-              </details>)}
-            {v.lyrics && (
-              <details style={{ paddingLeft: 90 }}><summary className="muted">paroles {v.lyrics_set} envoyées au compositeur</summary>
-                <pre style={{ whiteSpace: "pre-wrap", margin: 0 }}>{v.lyrics}</pre></details>)}
-            </div>
-          ))}
-        </details>
-      )}
-
-      {m?.chosen && <Listening projectId={project.id} chosen={m.chosen} names={names} />}
-      {m?.chosen && project.mode === "musique" && (
-        <p className="notice">Chanson choisie. Étape suivante : <Link to="?etape=4">Découpage</Link>, où tu la réécoutes
-          avant de lancer le découpage du clip.</p>)}
-
-      {(m?.trials?.length ?? 0) > 0 && (
-        <div className="stack">
-          <strong>Essais d'autres modèles de compositeur</strong>
-          <span className="muted">Mêmes paroles et même style, composées par des modèles plus gros qui ne sont pas encore dans
-            l'application ; coupées comme les versions. Écoute-les pour comparer le son et la diction.</span>
-          {m!.trials!.map((t) => (
-            <div key={t.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
-              <span style={{ minWidth: 260 }}>{MODEL[t.model] ?? t.model} · tirage {t.seed}
-                {t.cfg != null && t.model === "xl_sft" && <span className="muted"> · CFG {t.cfg}{t.shift != null && t.shift !== 3 ? ` · shift ${t.shift}` : ""}</span>}
-                {t.timbre && <span title="Le compositeur chante directement avec le timbre de ses vrais extraits de voix (30 s au plus), sans séparation ni conversion">
-                  {" "}· voix de référence : <strong>{names[t.timbre] ?? t.timbre}</strong></span>}
-                {t.tags && !t.model.startsWith("turbo") && !t.model.startsWith("xl") &&
-                  <span className="muted"> · style demandé : {t.tags}</span>}</span>
-              {t.lyrics_set && <span className="badge">paroles {t.lyrics_set}</span>}
-              <audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-              <span className="muted">{Math.round(t.seconds)} s · {Math.round(t.compute_s)} s de calcul</span>
-              {t.first_word_s != null && <span className={`badge ${t.first_word_s <= 3 ? "badge-ok" : ""}`}>voix à {t.first_word_s.toFixed(1).replace(".", ",")} s</span>}
-              <span className={`badge ${t.heard_share >= 0.85 ? "badge-ok" : ""}`}
-                    title={t.missing.length ? "Lignes mal comprises par Whisper :\n" + t.missing.join("\n") : "Toutes les lignes sont comprises"}>
-                paroles comprises {Math.round(t.heard_share * 100)} %</span>
-              {stars(t.name)}
-              {t.adopted
-                ? <span className="muted">{m!.chosen === t.adopted ? "✓ chanson de l'épisode" : "devenue une version"}
-                    {" "}({t.adopted.replace("proposition_", "version ").replace(".flac", "")})</span>
-                : <button disabled={adopt.isPending || running} onClick={() => adopt.mutate(t.name)}
-                          title="Cet essai devient une version de la chanson (ses lignes sont placées, une minute environ) et la chanson de l'épisode">
-                    {adopt.isPending && adopt.variables === t.name ? "Placement des lignes…" : "Choisir cette chanson"}</button>}
-            </div>))}
+      {/* 3. listen, rate, choose */}
+      {versions.length > 0 && (
+        <div className="card stack">
+          <div className="row" style={{ alignItems: "center" }}>
+            <h3 style={{ margin: 0 }}>3. Écouter, noter et choisir</h3>
+            <span className="spacer" />
+            <label className="row muted" style={{ gap: 6 }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={byRating}
+                     onChange={(e) => { remember("music-sort", e.target.checked ? "note" : ""); setByRating(e.target.checked); }} />
+              les mieux notées d'abord</label>
+          </div>
+          <table>
+            <thead><tr><th>Version</th><th>Compositeur</th><th>Écouter</th><th className="num">Durée</th>
+              <th className="num" title="Part des paroles que Whisper comprend">Paroles</th><th>Ta note</th><th /></tr></thead>
+            <tbody>{versions.map((v) => <VersionRow key={v.name} v={v} chosen={m!.chosen === v.name} stars={stars(v.name)}
+                                                     onChoose={() => choose.mutate(v.name)} busy={choose.isPending} />)}</tbody>
+          </table>
+          {(choose.error || rate.error) && <p className="error">{(choose.error ?? rate.error)!.message}</p>}
         </div>
       )}
 
-      {rate.error && <p className="error">{rate.error.message}</p>}
-
-      {m?.song && (
-        <details>
-          <summary>Paroles et mise en scène ({m.song.sections.length} parties, {m.song.bpm} BPM)</summary>
-          <div className="stack" style={{ marginTop: 8 }}>
-            {m.song.sections.map((s, i) => (
-              <div key={i}>
-                <strong>{KIND[s.kind] ?? s.kind}</strong> <span className="muted">· {s.bars} mesures</span>
-                {s.lines.length
-                  ? s.lines.map((l, j) => <div key={j}><span className="muted">{names[l.singer] ?? l.singer} :</span> {l.text}</div>)
-                  : <div className="muted">instrumental</div>}
-                {s.picture && <div className="muted">à l'image : {s.picture}</div>}
-              </div>
-            ))}
-          </div>
-        </details>
-      )}
+      {m && <OldTests project={project} m={m} names={names} stars={stars} running={running} set={set} />}
     </div>
+  );
+}
+
+function VersionRow({ v, chosen, stars, onChoose, busy }: {
+  v: SongVersion; chosen: boolean; stars: React.ReactNode; onChoose: () => void; busy: boolean;
+}) {
+  return (
+    <tr style={chosen ? { background: "var(--accent-soft)" } : undefined}>
+      <td><b>{v.n}</b></td>
+      <td>{composerOf(v.model)}</td>
+      <td style={{ minWidth: 260 }}><audio controls preload="none" src={`/media/${v.key}`} style={{ height: 32, width: "100%" }} /></td>
+      <td className="num">{duration(v.seconds)}</td>
+      <td className="num" title={v.missing?.length ? "Lignes mal comprises :\n" + v.missing.join("\n") : "Toutes les lignes sont comprises"}>
+        {v.heard_share != null ? `${Math.round(v.heard_share * 100)} %` : "—"}</td>
+      <td>{stars}</td>
+      <td>{chosen ? <span className="badge badge-ok">✓ choisie</span>
+                  : <button disabled={busy} onClick={onChoose}>Choisir</button>}</td>
+    </tr>
+  );
+}
+
+// The bench's tests, folded: other composers on the same lyrics (one can still become a version) and the voice
+// conversions tried on some versions (rejected, 17 Dec 2026)
+function OldTests({ project, m, names, stars, running, set }: {
+  project: Project; m: ProjectMusic; names: Record<string, string>; stars: (name: string) => React.ReactNode;
+  running: boolean; set: (m: ProjectMusic) => void;
+}) {
+  const adopt = useMutation({ mutationFn: (name: string) => api.adoptMusic(project.id, name), onSuccess: set });
+  const trials = m.trials ?? [];
+  const voices = m.proposals.flatMap((v) => (v.voices ?? []).map((x) => ({ ...x, n: v.n })));
+  if (!trials.length && !voices.length) return null;
+  return (
+    <details className="card">
+      <summary className="muted">Anciens essais du banc de test ({trials.length + voices.length})</summary>
+      {trials.length > 0 && (
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Compositeur</th><th>Écouter</th><th className="num">Durée</th><th className="num">Paroles</th>
+            <th>Ta note</th><th /></tr></thead>
+          <tbody>{trials.map((t) => (
+            <tr key={t.name}>
+              <td>{composerOf(t.model)} · tirage {t.seed}
+                {t.timbre && <span className="muted"> · voix de {names[t.timbre] ?? t.timbre}</span>}
+                {t.tags && !t.model.startsWith("turbo") && !t.model.startsWith("xl") &&
+                  <div className="muted">{t.tags.split(",").slice(0, 3).join(", ")}</div>}</td>
+              <td style={{ minWidth: 220 }}><audio controls preload="none" src={`/media/${t.key}`} style={{ height: 32, width: "100%" }} /></td>
+              <td className="num">{duration(t.seconds)}</td>
+              <td className="num">{Math.round(t.heard_share * 100)} %</td>
+              <td>{stars(t.name)}</td>
+              <td>{t.adopted
+                ? <span className="muted">version {t.adopted.replace("proposition_", "").replace(".flac", "")}</span>
+                : <button disabled={adopt.isPending || running} onClick={() => adopt.mutate(t.name)}
+                          title="Cet essai devient une version (ses lignes sont placées, une minute environ) et la chanson de l'épisode">
+                    {adopt.isPending && adopt.variables === t.name ? "Placement des lignes…" : "En faire une version"}</button>}</td>
+            </tr>))}</tbody>
+        </table>
+      )}
+      {voices.length > 0 && (
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Voix des personnages (conversion)</th><th>Écouter</th><th>Ta note</th></tr></thead>
+          <tbody>{voices.map((x) => (
+            <tr key={x.key}>
+              <td>Version {x.n} · {CONVERTER[x.converter] ?? x.converter}</td>
+              <td style={{ minWidth: 220 }}><audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, width: "100%" }} /></td>
+              <td>{stars(x.key.split("/").pop()!)}</td>
+            </tr>))}</tbody>
+        </table>
+      )}
+      {adopt.error && <p className="error">{adopt.error.message}</p>}
+    </details>
   );
 }
 
@@ -242,18 +255,22 @@ function Stars({ value, onRate }: { value?: number; onRate: (v: number | null) =
   );
 }
 
-// The chosen version as the director hears it before cutting the clip: each moment, sung or not, and the energy
-function Listening({ projectId, chosen, names }: { projectId: string; chosen: string; names: Record<string, string> }) {
-  const heard = useQuery({ queryKey: ["music-listen", projectId, chosen], queryFn: () => api.listenMusic(projectId) });
+// The chosen song as the director hears it before cutting the clip (step Découpage): each moment, sung or not,
+// and the energy of the music
+export function Listening({ project }: { project: Project }) {
+  const chars = useQuery({ queryKey: ["characters"], queryFn: api.characters });
+  const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
+  const heard = useQuery({ queryKey: ["music-listen", project.id, project.music_chosen],
+                           queryFn: () => api.listenMusic(project.id), enabled: !!project.music_chosen });
   const ENERGY: Record<string, string> = { calme: "calme", moyen: "moyenne", fort: "forte", pic: "pic" };
   return (
-    <details className="stack">
-      <summary><strong>Ce qu'entend le metteur en scène</strong> <span className="muted">(version choisie
-        {heard.data ? `, ${heard.data.moments.length} moments, un plan chacun` : ""})</span></summary>
+    <details>
+      <summary>Ce qu'entend le metteur en scène
+        {heard.data && <span className="muted"> : {heard.data.moments.length} moments, un plan chacun</span>}</summary>
       {heard.error && <p className="error">{heard.error.message}</p>}
       {heard.data && (
-        <table>
-          <thead><tr><th>Temps</th><th>Moment</th><th>Énergie</th><th>Image prévue par le parolier</th></tr></thead>
+        <table style={{ marginTop: 8 }}>
+          <thead><tr><th>Temps</th><th>Moment</th><th>Musique</th><th>Image prévue par le parolier</th></tr></thead>
           <tbody>{heard.data.moments.map((x, i) => (
             <tr key={i}>
               <td className="num">{x.start.toFixed(1)}–{x.end.toFixed(1)} s</td>
