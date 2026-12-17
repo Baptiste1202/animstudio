@@ -113,27 +113,23 @@ def test_a_sung_section_gets_two_bars_per_line_and_a_long_song_is_fine():
     assert fit_bars(song).sections[0].bars == 14 and seconds(song) > 90
 
 
-def test_the_music_panel_cross_deletes_a_trial_a_voice_or_a_version_but_not_the_chosen_one(client, context):
+def test_the_author_rates_versions_voices_and_trials_from_0_to_5_stars(client, context):
     import json as _json
     pid = client.post("/api/projects", json={"title": "Chanson"}).json()["id"]
     root = context.storage.path(f"projects/{pid}/musique")
-    (root / "essais" / "heartmula_s1_brut_entrees").mkdir(parents=True)
-    for v in (1, 2):
-        (root / f"proposition_{v}.json").write_text(_json.dumps({"lyrics": "x"}))
-        (root / f"proposition_{v}.flac").write_bytes(b"a")
-        (root / f"proposition_{v}_brut.flac").write_bytes(b"a")
-    for f in ("proposition_1_rvc.flac", "proposition_1_rvc_voix.wav", "heartmula_s1.flac", "heartmula_s1_brut.mp3"):
+    (root / "essais").mkdir(parents=True)
+    (root / "proposition_1.json").write_text(_json.dumps({"lyrics": "x"}))
+    (root / "proposition_1.flac").write_bytes(b"a")
+    for f in ("proposition_1_rvc.flac", "heartmula_s1.flac"):
         (root / "essais" / f).write_bytes(b"a")
     (root / "essais" / "heartmula_s1.json").write_text(_json.dumps({"model": "heartmula"}))
-    client.put(f"/api/projects/{pid}/music/chosen", json={"name": "proposition_2.flac"})
+    url = f"/api/projects/{pid}/music/ratings"
 
-    r = client.delete(f"/api/projects/{pid}/music/files/heartmula_s1.flac").json()
-    assert r["trials"] == [] and not list((root / "essais").glob("heartmula*"))
-    r = client.delete(f"/api/projects/{pid}/music/files/proposition_1_rvc.flac").json()
-    assert r["proposals"][0]["voices"] == [] and not list((root / "essais").glob("proposition_1*"))
-    assert client.delete(f"/api/projects/{pid}/music/files/proposition_2.flac").status_code == 400   # chosen
-    assert client.delete(f"/api/projects/{pid}/music/files/..%2Fchanson.json").status_code in (400, 404)
-    r = client.delete(f"/api/projects/{pid}/music/files/proposition_1.flac").json()
-    assert [p["name"] for p in r["proposals"]] == ["proposition_2.flac"]
-    assert sorted(f.name for f in root.glob("proposition_*")) == ["proposition_2.flac", "proposition_2.json",
-                                                                 "proposition_2_brut.flac"]
+    client.put(url, json={"name": "proposition_1.flac", "stars": 4})
+    client.put(url, json={"name": "proposition_1_rvc.flac", "stars": 0})
+    r = client.put(url, json={"name": "heartmula_s1.flac", "stars": 5}).json()
+    assert r["ratings"] == {"proposition_1.flac": 4, "proposition_1_rvc.flac": 0, "heartmula_s1.flac": 5}
+    assert client.put(url, json={"name": "heartmula_s1.flac", "stars": None}).json()["ratings"] == \
+        {"proposition_1.flac": 4, "proposition_1_rvc.flac": 0}
+    assert client.put(url, json={"name": "heartmula_s1.flac", "stars": 6}).status_code == 400
+    assert client.put(url, json={"name": "../chanson.json", "stars": 3}).status_code == 400

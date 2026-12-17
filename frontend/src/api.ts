@@ -80,8 +80,8 @@ export const api = {
   projectMusic: (pid: string) => request<ProjectMusic>("GET", `/api/projects/${pid}/music`),
   composeMusic: (pid: string, reference: string, n: number, rewrite: boolean) =>
     request<ProjectMusic>("POST", `/api/projects/${pid}/music`, { reference, n, rewrite }),
-  removeMusic: (pid: string, name: string) =>
-    request<ProjectMusic>("DELETE", `/api/projects/${pid}/music/files/${encodeURIComponent(name)}`),
+  rateMusic: (pid: string, name: string, stars: number | null) =>
+    request<ProjectMusic>("PUT", `/api/projects/${pid}/music/ratings`, { name, stars }),
   chooseMusic: (pid: string, name: string) => request<ProjectMusic>("PUT", `/api/projects/${pid}/music/chosen`, { name }),
   gpuStart: () => request<GpuStatus>("POST", "/api/gpu/start"),
   gpuStop: () => request<GpuStatus>("POST", "/api/gpu/stop"),

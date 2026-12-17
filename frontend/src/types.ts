@@ -504,6 +504,7 @@ export interface SongTrial { name: string; key: string; model: string; seed: num
   compute_s: number; seconds: number;
   heard_share: number; missing: string[]; first_word_s: number | null; lyrics_set?: string }
 export interface ProjectMusic {
+  ratings?: Record<string, number>;
   reference: string; chosen: string; song: Song | null; lyrics: string; proposals: SongVersion[]; trials?: SongTrial[];
   lyrics_stale?: boolean;
   status: { state?: string; step?: string; error?: string };

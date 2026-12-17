@@ -14,7 +14,6 @@ import asyncio
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import time
 import traceback
@@ -66,27 +65,28 @@ def tests(c: AppContext, pid: str) -> tuple[list[dict], list[dict]]:
     return versions, trials
 
 
-def remove(c: AppContext, pid: str, name: str) -> None:
-    """Deletes what the author does not want to keep (the Music panel's crosses): a version with its raw take and
-    the same version sung in other voices, one of those voices, or a bench composition with its inputs."""
+def ratings(c: AppContext, pid: str) -> dict[str, int]:
+    """The author's stars (0 to 5) for each version, voice trial and bench composition, by file name."""
+    f = folder(c, pid) / "notes.json"
+    return json.loads(f.read_text()) if f.is_file() else {}
+
+
+def rate(c: AppContext, pid: str, name: str, stars: int | None) -> dict[str, int]:
+    """Stars for one of the listed files (None: not rated any more)."""
     versions, trials = tests(c, pid)
-    root, trial_dir = folder(c, pid), folder(c, pid) / "essais"
-    voices = {Path(v["key"]).name for x in versions for v in x["voices"]}
-    stem = Path(name).stem
-    if name in {v["name"] for v in versions}:
-        doomed = [*root.glob(f"{stem}.*"), *root.glob(f"{stem}_brut*"), *trial_dir.glob(f"{stem}_*"),
-                  root / f"travail_{stem}"]
-    elif name in voices:
-        doomed = [trial_dir / name, trial_dir / f"{stem}_voix.wav"]
-    elif name in {t["name"] for t in trials}:
-        doomed = [*trial_dir.glob(f"{stem}.*"), *trial_dir.glob(f"{stem}_brut*")]
-    else:
+    known = {v["name"] for v in versions} | {t["name"] for t in trials} | \
+            {Path(x["key"]).name for v in versions for x in v["voices"]}
+    if name not in known:
         raise ValueError(f"fichier inconnu : {name}")
-    for f in doomed:
-        if f.is_dir():
-            shutil.rmtree(f)
-        else:
-            f.unlink(missing_ok=True)
+    if stars is not None and not 0 <= stars <= 5:
+        raise ValueError("une note va de 0 à 5 étoiles")
+    notes = ratings(c, pid)
+    if stars is None:
+        notes.pop(name, None)
+    else:
+        notes[name] = stars
+    (folder(c, pid) / "notes.json").write_text(json.dumps(notes, ensure_ascii=False, indent=1))
+    return notes
 
 
 def project_lines(c: AppContext, pid: str) -> tuple[list[dict], dict[str, str]]:

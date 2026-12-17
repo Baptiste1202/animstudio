@@ -42,7 +42,7 @@ def project_music(project_id: str, c: AppContext = Depends(ctx)):
     return {"reference": project.music_reference, "chosen": project.music_chosen,
             "song": json.loads(f.read_text()) if f.is_file() else None,
             "lyrics": (f.parent / "paroles.txt").read_text() if (f.parent / "paroles.txt").is_file() else "",
-            "proposals": versions, "trials": trials, "status": _status(c, project_id),
+            "proposals": versions, "trials": trials, "ratings": song.ratings(c, project_id), "status": _status(c, project_id),
             "lyrics_stale": song.lyrics_stale(c, project_id)}
 
 
@@ -93,16 +93,16 @@ def choose(project_id: str, body: Choose, c: AppContext = Depends(ctx)):
     return project_music(project_id, c)
 
 
-@router.delete("/api/projects/{project_id}/music/files/{name}")
-def remove(project_id: str, name: str, c: AppContext = Depends(ctx)):
-    """The panel's cross: a version (with its raw take and its other voices), a voice, or a bench trial."""
-    project = c.repo.get_project(project_id, with_scenes=False)
-    if name == project.music_chosen:
-        raise CatalogError("c'est la version choisie pour l'épisode : choisis-en une autre d'abord")
-    if name.startswith("proposition_") and _status(c, project_id).get("state") == "running":
-        raise CatalogError("une chanson est en cours de composition : attends qu'elle finisse")
+class Rate(BaseModel):
+    name: str                      # a version's, voice trial's or bench composition's file name
+    stars: int | None              # 0 to 5; None to remove the rating
+
+
+@router.put("/api/projects/{project_id}/music/ratings")
+def rate(project_id: str, body: Rate, c: AppContext = Depends(ctx)):
+    c.repo.get_project(project_id, with_scenes=False)          # 404 if unknown
     try:
-        song.remove(c, project_id, name)
+        song.rate(c, project_id, body.name, body.stars)
     except ValueError as e:
         raise CatalogError(str(e)) from None
     return project_music(project_id, c)

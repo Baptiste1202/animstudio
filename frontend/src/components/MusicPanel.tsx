@@ -32,17 +32,24 @@ export default function MusicPanel({ project }: { project: Project }) {
   const [n, setN] = useState(3);
   const compose = useMutation({ mutationFn: (rewrite: boolean) => api.composeMusic(project.id, reference, n, rewrite), onSuccess: set });
   const choose = useMutation({ mutationFn: (name: string) => api.chooseMusic(project.id, name), onSuccess: set });
-  const remove = useMutation({ mutationFn: (name: string) => api.removeMusic(project.id, name), onSuccess: set });
-  // The cross: deletes what the author does not want to keep (files gone for good, hence the confirmation)
-  const cross = (name: string, what: string) => (
-    <button className="link" title={`Supprimer ${what}`} disabled={remove.isPending}
-            onClick={() => { if (confirm(`Supprimer ${what} ? Le fichier est effacé pour de bon.`)) remove.mutate(name); }}>×</button>
-  );
-
+  const rate = useMutation({ mutationFn: ({ name, stars }: { name: string; stars: number | null }) =>
+    api.rateMusic(project.id, name, stars), onSuccess: set });
   const m = music.data;
   const running = m?.status.state === "running";
   const ref = refs.data?.find((r) => r.slug === reference);
   const names = Object.fromEntries((chars.data ?? []).map((c) => [c.slug, c.name]));
+  const notes = m?.ratings ?? {};
+  const stars = (name: string) => <Stars value={notes[name]} onRate={(v) => rate.mutate({ name, stars: v })} />;
+  // Everything the author rated, best first: what to keep and what to drop
+  const rated = [
+    ...(m?.proposals ?? []).flatMap((v) => [
+      { name: v.name, key: v.key, label: `Version ${v.n}` },
+      ...(v.voices ?? []).map((x) => ({ name: x.key.split("/").pop()!, key: x.key,
+                                        label: `Version ${v.n} · voix ${CONVERTER[x.converter] ?? x.converter}` }))]),
+    ...(m?.trials ?? []).map((t) => ({ name: t.name, key: t.key, label: `${MODEL[t.model] ?? t.model} · tirage ${t.seed}`
+      + (t.timbre ? ` · voix de ${names[t.timbre] ?? t.timbre}` : "")
+      + (t.tags && !t.model.startsWith("turbo") && !t.model.startsWith("xl") ? ` · ${t.tags.split(",")[0]}` : "") })),
+  ].filter((x) => notes[x.name] != null).sort((a, b) => notes[b.name] - notes[a.name]);
 
   return (
     <div className="card stack">
@@ -79,6 +86,19 @@ export default function MusicPanel({ project }: { project: Project }) {
       {compose.error && <p className="error">{compose.error.message}</p>}
       {choose.error && <p className="error">{choose.error.message}</p>}
 
+      {rated.length > 0 && (
+        <details className="stack" open>
+          <summary><strong>Classement</strong> <span className="muted">({rated.length} notée{rated.length > 1 ? "s" : ""},
+            de la meilleure à la pire)</span></summary>
+          {rated.map((x) => (
+            <div key={x.name} className="row" style={{ alignItems: "center", flexWrap: "wrap" }}>
+              <span style={{ minWidth: 120 }}>{stars(x.name)}</span>
+              <span style={{ minWidth: 260 }}>{x.label}</span>
+              <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
+            </div>))}
+        </details>
+      )}
+
       {(m?.proposals.length ?? 0) > 0 && (
         <div className="stack">
           <strong>Versions</strong>
@@ -104,7 +124,8 @@ export default function MusicPanel({ project }: { project: Project }) {
                     <button className="link" onClick={() => choose.mutate("")}>retirer</button></>
                 : <>
                     <button disabled={choose.isPending} onClick={() => choose.mutate(v.name)}>Choisir cette chanson</button>
-                    {cross(v.name, `la version ${v.n} (et ses essais de voix)`)}</>}
+                  </>}
+              {stars(v.name)}
             </div>
             {v.test && <span className="muted">Testé : {v.test}</span>}
             {(v.voices ?? []).map((x) => (
@@ -112,7 +133,7 @@ export default function MusicPanel({ project }: { project: Project }) {
                 <span style={{ minWidth: 200 }} title="Le chant est séparé de l'orchestre, chaque ligne est rechantée avec la voix de son personnage (ses vrais échantillons de voix), puis remixée">
                   voix des personnages · {CONVERTER[x.converter] ?? x.converter}</span>
                 <audio controls preload="none" src={`/media/${x.key}`} style={{ height: 32, flex: 1, minWidth: 260 }} />
-                {cross(x.key.split("/").pop()!, `cet essai de voix (${CONVERTER[x.converter] ?? x.converter})`)}
+                {stars(x.key.split("/").pop()!)}
               </div>))}
             {v.lyrics && (
               <details style={{ paddingLeft: 90 }}><summary className="muted">paroles {v.lyrics_set} envoyées au compositeur</summary>
@@ -142,12 +163,12 @@ export default function MusicPanel({ project }: { project: Project }) {
               <span className={`badge ${t.heard_share >= 0.85 ? "badge-ok" : ""}`}
                     title={t.missing.length ? "Lignes mal comprises par Whisper :\n" + t.missing.join("\n") : "Toutes les lignes sont comprises"}>
                 paroles comprises {Math.round(t.heard_share * 100)} %</span>
-              {cross(t.name, `cet essai (${MODEL[t.model] ?? t.model}, tirage ${t.seed})`)}
+              {stars(t.name)}
             </div>))}
         </div>
       )}
 
-      {remove.error && <p className="error">{remove.error.message}</p>}
+      {rate.error && <p className="error">{rate.error.message}</p>}
 
       {m?.song && (
         <details>
@@ -166,5 +187,19 @@ export default function MusicPanel({ project }: { project: Project }) {
         </details>
       )}
     </div>
+  );
+}
+
+// 0 to 5 stars: a click on a star gives that mark, on "0" gives none of them; a click on the current mark
+// removes it (not rated)
+function Stars({ value, onRate }: { value?: number; onRate: (v: number | null) => void }) {
+  const pick = (v: number) => onRate(value === v ? null : v);
+  return (
+    <span className="stars" title={value == null ? "Pas encore noté" : `${value} / 5 (clique la même note pour l'enlever)`}>
+      <button className={`link star-zero${value === 0 ? " on" : ""}`} onClick={() => pick(0)} title="0 étoile">0</button>
+      {[1, 2, 3, 4, 5].map((v) => (
+        <button key={v} className={`link star${value != null && v <= value ? " on" : ""}`} onClick={() => pick(v)}
+                title={`${v} étoile${v > 1 ? "s" : ""}`}>★</button>))}
+    </span>
   );
 }
