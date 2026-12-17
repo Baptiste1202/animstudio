@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from animstudio.core.schemas import Scene, story_text
 from animstudio.llm.base import LLMClient
-from animstudio.pipeline.story import StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
+from animstudio.pipeline.story import ACTION_POSE, StoryContext, mentions, soften, staging_problems, unbracket, wide_framing
 
 
 class DirectionOut(BaseModel):
@@ -261,7 +261,9 @@ ce qui se passe dans une scène et ses répliques ; les prompts en anglais qui s
 la scène doivent raconter exactement cela. Tu corriges seulement ce qui ne colle pas avec la scène telle que l'auteur
 l'a écrite (action, accessoires, expressions, regards, qui fait quoi) et tu recopies mot pour mot tout ce qui va
 encore : une image de départ recopiée à l'identique n'est pas redessinée. Tu ne changes ni l'histoire, ni les
-répliques, ni les personnages présents, ni le lieu."""
+répliques, ni les personnages présents, ni le lieu.
+L'image de départ : """ + ACTION_POSE + """
+Si l'image de départ ne montre pas l'action ainsi, tu la réécris."""
 
 
 def follow_request(ctx: StoryContext, scene: Scene, before: str) -> str:

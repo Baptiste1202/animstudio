@@ -571,6 +571,12 @@ class BreakdownOut(BaseModel):
     hashtags: list[str] = Field(description="5 à 8 hashtags sans le #")
 
 
+# the start image of a shot that carries an action (shared by the breakdown and the agent that follows the story)
+ACTION_POSE = """Un plan qui porte une action (un geste, un objet manié) la montre déjà engagée,
+  dans sa pose la plus parlante, avec les mains libres pour elle (« fait tournoyer le boulet au-dessus de sa tête » :
+  le boulet tenu par sa chaîne, en l'air au-dessus de sa tête, les deux mains sur la chaîne) ; jamais une pose
+  d'attente où l'objet est seulement tenu."""
+
 SOUND_RULE = """- Son (en anglais) : `ambience` est le fond sonore continu de la scène, présent même dans les
   silences (celui du lieu de la bible, adapté : foule plus forte, pluie, cloches lointaines) ;
   `sfx` liste les bruits ponctuels de l'action (porte, chute, pas). Pas de musique."""
@@ -600,10 +606,7 @@ def breakdown_task(ctx: StoryContext) -> str:
   quand c'est possible) ; une entrée se voit depuis l'axe qui montre la porte ; on varie les axes plutôt que de
   rester sur un seul.
 - Le prompt d'image décrit l'image de départ et nomme les personnages visibles (leurs images de
-  référence sont fournies au modèle). Un plan qui porte une action (un geste, un objet manié) la montre déjà engagée,
-  dans sa pose la plus parlante, avec les mains libres pour elle (« fait tournoyer le boulet au-dessus de sa tête » :
-  le boulet tenu par sa chaîne, en l'air au-dessus de sa tête, les deux mains sur la chaîne) ; jamais une pose
-  d'attente où l'objet est seulement tenu. Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
+  référence sont fournies au modèle). {ACTION_POSE} Pas de texte dans l'image, sauf l'inscription de l'accessoire-symbole
   (quelques mots, entre guillemets dans le prompt).
 - Le prompt d'animation décrit seulement le mouvement et la caméra : une action simple par personnage.
 - Rythme des réseaux : un plan porte une réplique courte ou une action, puis on coupe. De préférence un

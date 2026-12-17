@@ -16,7 +16,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from animstudio.api.animations import _characters, _style, _take_last_frame
+from animstudio.api.animations import _characters, _style, _take_last_frame, restore_faces
 from animstudio.api.story import needs_restaging, restage
 from animstudio.api.export import FILM_FILES, film_key
 from animstudio.api.scene_images import _assets, fix_chained_frame
@@ -197,6 +197,9 @@ async def clip(c, client, project, scene, work: Path, res: str, seed: int, full:
     loras = video_loras(c, project, scene)
     if scene.use_last_image and scene.order > 0:
         scene = _take_last_frame(c, project.id, scene)
+        if redrawn := await restore_faces(c, project.id, scene):   # a face that drifted at the end of the last clip
+            print(f"scene {order}: visage redessiné sur la dernière image : {', '.join(redrawn)}", flush=True)
+            scene = c.repo.get_scene(scene.id)
         fixed = await fix_chained_frame(c, project, scene)     # small faces of a 704x1280 frame redrawn
         if fixed:
             print(f"scene {order}: visages retouchés sur l'image de départ : {', '.join(fixed)}", flush=True)

@@ -1212,3 +1212,15 @@ Quatre fois dans la même après-midi, un agent a adouci ou retourné ce que l'a
 Le personnage de Marine imposait aussi son chat et ses menottes dans chaque image, parce que sa tenue les
 décrivait « toujours ». Ses images de référence ont été nettoyées. Le chat reste un trait connu du personnage,
 utilisable quand une scène s'y prête.
+
+Deux suites le même soir :
+- **Un visage qui a dérivé est redessiné, pas abandonné.** Quand la fin d'un plan sert de départ au suivant et
+  que le visage ne ressemble plus assez au personnage, l'application repartait jusqu'ici de l'image dessinée du
+  plan précédent, et l'enchaînement était perdu. Elle garde maintenant la dernière image telle quelle, et
+  redessine seulement le visage qui a dérivé, deux essais au plus, en gardant le meilleur. Un visage qui tient
+  (Léna, entre les scènes 31 et 32) n'est pas touché. Piège rencontré : le visage, redessiné en plus grand pour
+  les détails, n'était plus détecté par la mesure de ressemblance. Il est donc ramené à la taille de l'image
+  avant d'être mesuré.
+- **« Faire suivre les prompts » connaît la règle de l'action engagée.** La règle n'était donnée qu'à l'agent du
+  découpage. Relancé sur la scène 8, l'agent qui réécrit les prompts avait corrigé le mouvement mais laissé
+  « holding the iron ball » dans l'image. Les deux agents partagent maintenant la même règle.

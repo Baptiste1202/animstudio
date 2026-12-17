@@ -103,7 +103,7 @@ def test_extras_in_close_up_are_sent_back():
                                                               "the counter, customers blurred far behind", "", ["Léna"]))
 
 
-def test_chained_shot_restarts_from_the_drawn_image_when_the_face_drifted(context, monkeypatch):
+def test_a_face_that_drifted_at_the_end_of_the_previous_shot_is_found(context, monkeypatch):
     from types import SimpleNamespace
     from animstudio.api import animations
     from animstudio.pipeline import clip_check
@@ -119,9 +119,43 @@ def test_chained_shot_restarts_from_the_drawn_image_when_the_face_drifted(contex
     prev = SimpleNamespace(end_image_path=None, image_path="drawn.png", use_last_image=False, order=22)
     scene = SimpleNamespace(characters=["lena"], order=23)
     scores.update({"drawn.png": 0.89, "frame.png": 0.70})            # episode 7, scenes 23 -> 24
-    assert animations._drifted(c, None, scene, prev, "frame.png") == "drawn.png"
+    assert animations._drifted(c, None, scene, prev, "frame.png") == [("lena", 0.89, 0.70)]
     scores.update({"frame.png": 0.84})                                # small drift: the chain stays
-    assert animations._drifted(c, None, scene, prev, "frame.png") is None
+    assert animations._drifted(c, None, scene, prev, "frame.png") == []
     chained = SimpleNamespace(end_image_path=None, image_path="drawn.png", use_last_image=True, order=22)
     scores.update({"frame.png": 0.70})                                # nothing drawn to go back to
-    assert animations._drifted(c, None, scene, chained, "frame.png") is None
+    assert animations._drifted(c, None, scene, chained, "frame.png") == []
+
+
+def test_a_drifted_face_is_redrawn_on_the_last_frame_until_it_looks_like_the_character(context, monkeypatch):
+    """Le Boulet, scene 2 (17 Dec 2026): the chain is kept, the face redrawn on the last frame; the best redraw
+    stays, the frame's other content too."""
+    import asyncio
+    from types import SimpleNamespace
+    from animstudio.api import animations
+    from animstudio.core.schemas import Scene, Version
+    from animstudio.pipeline import clip_check
+    import animstudio.api.scene_images as si
+    from PIL import Image
+    c = context
+    pid = "prj_t"
+    frame = f"projects/{pid}/scenes/b/image_v1.png"
+    c.storage.path(frame).parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (704, 1280), (10, 10, 10)).save(c.storage.path(frame))
+    scene = Scene(project_id=pid, order=1, use_last_image=True, characters=["lena"], image_path=frame,
+                  versions=[Version(n=1, kind="image", path=frame, provider="dernière image", note="fin de la vidéo de la scène 1")])
+    monkeypatch.setattr(c.repo, "get_project", lambda p, **kw: SimpleNamespace(id=pid, style="realiste_1789", scenes=[]))
+    monkeypatch.setattr(animations, "_previous", lambda p, s: SimpleNamespace(order=0))
+    monkeypatch.setattr(animations, "_drifted", lambda *a: [("lena", 0.89, 0.70)])
+    monkeypatch.setattr(si, "_assets", lambda c, p: SimpleNamespace(characters={"lena": (SimpleNamespace(name="Léna"), ["ref"])}))
+    saved = {}
+    monkeypatch.setattr(c.repo, "get_scene", lambda sid: scene)
+    monkeypatch.setattr(c.repo, "save_scene", lambda s: saved.update(scene=s))
+    tries = iter([0.75, 0.82, 0.99])
+    monkeypatch.setattr("cv2.imread", lambda path: path)
+    monkeypatch.setattr(clip_check, "identity", lambda storage, img, keys: next(tries))
+    names = asyncio.run(animations.restore_faces(c, pid, scene))
+    assert names == ["Léna"] and next(tries) == 0.99          # 0.75 still too low, 0.82 enough: two redraws
+    assert saved["scene"].versions[0].note == "fin de la vidéo de la scène 1 · visage redessiné : Léna"
+    redrawn = Image.open(c.storage.path(frame))
+    assert redrawn.size == (704, 1280) and redrawn.getpixel((5, 5)) != (10, 10, 10)   # redrawn, at the frame's size

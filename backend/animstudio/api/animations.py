@@ -9,6 +9,7 @@ import logging
 import subprocess
 import zlib
 from pathlib import Path
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -214,12 +215,13 @@ def _restage_or_note(c: AppContext, project_id: str, scene_id: str) -> None:
 CHAIN_DROP = 0.10
 
 
-def _drifted(c: AppContext, project: Project, scene: Scene, prev: Scene, frame_key: str) -> str | None:
-    """The drawn image to start from instead of the last frame, when a face of the scene drifted at the end of
-    the previous clip: the previous end image (where its motion lands), else its start image if it was drawn."""
+def _drifted(c: AppContext, project: Project, scene: Scene, prev: Scene, frame_key: str) -> list[tuple[str, float, float]]:
+    """The faces of the scene that drifted at the end of the previous clip: (slug, resemblance on the previous drawn
+    image, on the last frame), when it dropped by more than CHAIN_DROP."""
     drawn = prev.end_image_path or (prev.image_path if not prev.use_last_image else None)
     if not drawn or not scene.characters:
-        return None
+        return []
+    out = []
     try:
         import cv2
         from animstudio.api.scene_images import _assets
@@ -232,17 +234,72 @@ def _drifted(c: AppContext, project: Project, scene: Scene, prev: Scene, frame_k
             keys = assets.characters[slug][1]
             before, after = clip_check.identity(c.storage, ref, keys), clip_check.identity(c.storage, frame, keys)
             if before > -1 and after > -1 and after < before - CHAIN_DROP:
-                log.info("scene %s: %s drifted %.2f -> %.2f, restarting from %s", scene.order + 1, slug, before,
-                         after, drawn)
-                return drawn
+                log.info("scene %s: %s drifted %.2f -> %.2f", scene.order + 1, slug, before, after)
+                out.append((slug, before, after))
     except Exception as e:                          # noqa: BLE001 - without the face models, the frame stays
         log.warning("chained drift check skipped: %s", e)
-    return None
+    return out
 
 
-def _take_last_frame(c: AppContext, project_id: str, scene: Scene, check: bool = True) -> Scene:
-    """Chained scene: its start image becomes the last frame of the previous scene's current video (`check`: unless
-    a face drifted at its end, see _drifted; the author can take the frame as it is)."""
+FACE_REDRAWS = 2        # a drifted face redrawn at most this many times; the best one is kept
+
+
+def face_prompt(name: str) -> str:
+    return (f"Image 1 is a frame of a film. Redraw only the face of {name} so that it is exactly the person of the "
+            "other images: identity, face shape, eyes, nose, mouth, skin and age. Keep everything else of image 1 "
+            "identical: the same expression, mouth and eyes, head angle and position, hair, clothes, lighting, "
+            "colors, framing, background and the other people. No text.")
+
+
+async def restore_faces(c: AppContext, project_id: str, scene: Scene) -> list[str]:
+    """Chained scene, its start image just taken from the previous clip: a face whose resemblance dropped too low
+    there is redrawn on that frame from the character's references (everything else kept), again if still too low,
+    the best kept. Faces that held stay as they are. Returns the names redrawn."""
+    import cv2
+    from animstudio.api.scene_images import FINAL_MODEL, _assets
+    from animstudio.pipeline import clip_check
+    from PIL import Image
+    project = c.repo.get_project(project_id)
+    prev = _previous(project, scene)
+    drifted = await asyncio.to_thread(_drifted, c, project, scene, prev, scene.image_path) if prev else []
+    if not drifted:
+        return []
+    assets, provider, key, names = _assets(c, project), c.providers.get("image", FINAL_MODEL), scene.image_path, []
+    for slug, before, after in drifted:
+        char, refs = assets.characters[slug]
+        best, score = None, after
+        for _ in range(FACE_REDRAWS):
+            w, h = Image.open(c.storage.path(key)).size
+            size = (round(w * 1.5 / 16) * 16, round(h * 1.5 / 16) * 16)
+            res = await provider.generate(face_prompt(char.name), f"tmp/frames/{scene.id}_{slug}_{uuid4().hex[:8]}.png",
+                                          references=[key, *refs[:2]], size=size, style=project.style)
+            # drawn larger for detail, measured and kept at the frame's size (a face 1.5x too big goes undetected)
+            Image.open(c.storage.path(res.key)).convert("RGB").resize((w, h), Image.LANCZOS).save(c.storage.path(res.key))
+            got = await asyncio.to_thread(lambda k=res.key: clip_check.identity(c.storage, cv2.imread(str(c.storage.path(k))), refs))
+            log.info("scene %s: %s redrawn, resemblance %.2f (frame %.2f, drawn %.2f)", scene.order + 1, slug, got, after, before)
+            if got > score:
+                if best:
+                    c.storage.delete(best)
+                best, score = res.key, got
+            else:
+                c.storage.delete(res.key)
+            if score >= before - CHAIN_DROP:
+                break
+        if best:
+            c.storage.path(key).write_bytes(c.storage.path(best).read_bytes())
+            c.storage.delete(best)
+            names.append(char.name)
+    if names:
+        scene = c.repo.get_scene(scene.id)
+        v = next(v for v in scene.versions if v.kind == "image" and v.path == key)
+        v.note += f" · visage redessiné : {', '.join(names)}"
+        c.repo.save_scene(scene)
+    return names
+
+
+def _take_last_frame(c: AppContext, project_id: str, scene: Scene) -> Scene:
+    """Chained scene: its start image becomes the last frame of the previous scene's current video (a face that
+    drifted there is then redrawn, see restore_faces)."""
     project = c.repo.get_project(project_id)
     prev = _previous(project, scene)
     if prev is None or not prev.video_path:
@@ -251,9 +308,6 @@ def _take_last_frame(c: AppContext, project_id: str, scene: Scene, check: bool =
     key = f"projects/{project_id}/scenes/{scene.id}/image_v{n}.png"
     media.last_frame(c.storage.path(prev.video_path), c.storage.path(key))
     note = f"fin de la vidéo de la scène {prev.order + 1}"
-    if check and (drawn := _drifted(c, project, scene, prev, key)):
-        c.storage.path(key).write_bytes(c.storage.path(drawn).read_bytes())
-        note = (f"le visage avait dérivé à la fin de la scène {prev.order + 1} : on repart de son image dessinée")
     scene.versions.append(Version(n=n, kind="image", path=key, provider="dernière image", note=note))
     scene.image_path, scene.image_status, scene.image_error = key, Status.READY, ""
     c.repo.save_scene(scene)
@@ -314,7 +368,7 @@ def take_last_frame(project_id: str, scene_id: str, c: AppContext = Depends(ctx)
     scene = c.repo.get_scene(scene_id)
     if scene.project_id != project_id or not _chained(scene):
         raise CatalogError("cette scène ne démarre pas sur la fin de la précédente (case « plan continu »)")
-    _take_last_frame(c, project_id, scene, check=False)
+    _take_last_frame(c, project_id, scene)
     return get_project(project_id, c)
 
 
@@ -324,6 +378,8 @@ async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: st
         scene = c.repo.get_scene(scene_id)
         if _chained(scene) and not _fresh_frame(c, project_id, scene):
             scene = await asyncio.to_thread(_take_last_frame, c, project_id, scene)
+            await restore_faces(c, project_id, scene)
+            scene = c.repo.get_scene(scene_id)
             await fix_chained_frame(c, c.repo.get_project(project_id), scene)
         req = _request(c, project, scene, resolution)
         pcfg = c.cfg.provider("video", scene.video_provider)

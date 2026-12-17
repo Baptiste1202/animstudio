@@ -502,3 +502,10 @@ def test_a_new_cut_loses_nothing_already_made():
     carry_over(old, new, kept)
     assert [v.path for v in new[1].versions] == ["projects/p/scenes/s1/image_v1.png"]
     assert "le boulet brille" in new[1].staging_note and new[1].image_path is None
+
+
+def test_the_agent_that_follows_the_story_draws_the_action_underway():
+    """Le Boulet scene 8 (17 Dec 2026): prompts rewritten, the image still only held the ball."""
+    from animstudio.pipeline import director, story
+    assert story.ACTION_POSE in director.FOLLOW_SYSTEM
+    assert "tournoyer le boulet" in story.ACTION_POSE
