@@ -19,7 +19,9 @@ import argparse
 import asyncio
 import difflib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -80,6 +82,76 @@ def timbre_reference(c, slug: str) -> str:
     return name
 
 
+# Other song models, each in its own environment under ~/music-models (16 Dec 2026)
+SONG_MODELS = Path.home() / "music-models"
+HEART = SONG_MODELS / "heartlib"         # HeartMuLa 3B (Apache 2.0), lyrics in ACE-Step's format
+LEVO = SONG_MODELS / "LeVo"              # LeVo 2 medium (Tencent), voice and band rendered apart
+
+
+def heartmula_lyrics(song: music.Song) -> str:
+    rename = {"[Pre-Chorus]": "[Prechorus]", "[Guitar Solo]": "[Interlude]", "[Breakdown]": "[Interlude]"}
+    return "\n".join(rename.get(r, r) for r in music.ace_lyrics(song, {}).splitlines() if r != "[Instrumental]")
+
+
+LEVO_SECTION = {"intro": "[intro-short]", "couplet": "[verse]", "pré-refrain": "[verse]", "refrain": "[chorus]",
+                "pont": "[bridge]", "solo": "[inst-short]", "break": "[inst-short]", "outro": "[outro-short]"}
+
+
+def levo_lyrics(song: music.Song) -> str:
+    """LeVo's format: sections apart with ' ; ', sung phrases ending with a full stop; an instrumental label
+    ([intro-*], [inst-*], [outro-*]) carries no words."""
+    parts = []
+    for s in song.sections:
+        text = " ".join(t if t[-1:] in ".!?" else t + "." for t in (l.text.strip().rstrip(",;: ") for l in s.lines) if t)
+        tag = LEVO_SECTION.get(s.kind, "[verse]")
+        if text and tag[1:].startswith(("intro", "inst", "outro")):
+            parts += [f"[verse] {text}"] + (["[outro-short]"] if s.kind == "outro" else [])
+        else:
+            parts.append(f"{tag} {text}".strip())
+    return " ; ".join(parts)
+
+
+def levo_description(song: music.Song) -> str:
+    gender = "female" if "female" in song.tags.lower() else "male"
+    return f"{gender}, hard rock, intense, electric guitar and drums, the bpm is {song.bpm}."
+
+
+def render_heartmula(song: music.Song, base: Path) -> Path:
+    work = base.parent / f"{base.name}_entrees"
+    work.mkdir(exist_ok=True)
+    (work / "lyrics.txt").write_text(heartmula_lyrics(song), encoding="utf-8")
+    (work / "tags.txt").write_text(",".join(t.strip() for t in song.tags.split(",") if t.strip()), encoding="utf-8")
+    dst = base.parent / f"{base.name}.mp3"
+    subprocess.run([str(HEART / ".venv/bin/python"), "examples/run_music_generation.py", "--model_path", "./ckpt",
+                    "--version", "3B", "--lyrics", str(work / "lyrics.txt"), "--tags", str(work / "tags.txt"),
+                    "--save_path", str(dst), "--max_audio_length_ms", str(int((music.seconds(song) + 30) * 1000)),
+                    "--lazy_load", "true"], cwd=HEART, check=True)
+    return dst
+
+
+def render_levo(song: music.Song, base: Path) -> Path:
+    """The mixed song; its voice alone and its band alone are kept next to it (_voix, _musique) for the voices."""
+    work = base.parent / f"{base.name}_entrees"
+    work.mkdir(exist_ok=True)
+    idx = base.name
+    (work / "input.jsonl").write_text(json.dumps({"idx": idx, "gt_lyric": levo_lyrics(song),
+                                                  "descriptions": levo_description(song)}, ensure_ascii=False) + "\n")
+    env = {**os.environ, "TRANSFORMERS_CACHE": str(LEVO / "third_party/hub"), "OMP_NUM_THREADS": "1",
+           "PYTHONPATH": ":".join(str(LEVO / p) for p in ("codeclm/tokenizer", "", "codeclm/tokenizer/Flow1dVAE"))}
+    subprocess.run([str(LEVO / ".venv/bin/python"), "generate.py", "--ckpt_path", str(SONG_MODELS / "levo-v2-medium"),
+                    "--input_jsonl", str(work / "input.jsonl"), "--save_dir", str(work), "--low_mem",
+                    "--generate_type", "separate"], cwd=LEVO, env=env, check=True)
+    audios = work / "audios"
+    for part, label in (("_vocal", "_voix"), ("_bgm", "_musique")):
+        shutil.copyfile(audios / f"{idx}{part}.flac", base.parent / f"{base.name}{label}.flac")
+    dst = base.parent / f"{base.name}.flac"
+    shutil.copyfile(audios / f"{idx}.flac", dst)
+    return dst
+
+
+EXTERNAL = {"heartmula": render_heartmula, "levo": render_levo}
+
+
 def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None, shift: float | None = None,
             timbre: str | None = None) -> None:
     out = song_run.folder(c, pid) / "essais"
@@ -88,30 +160,34 @@ def compose(c, pid: str, models: list[str], seed: int, cfg: float | None = None,
     song = music.fit_bars(music.Song.model_validate_json((song_run.folder(c, pid) / "chanson.json").read_text()))
     lyrics = music.ace_lyrics(song, {})
     for model in models:
+        # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
+        name = (f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}".replace(".", "p") if shift else "")
+                + (f"_voix-{timbre}" if timbre else ""))
+        graph = None
         with gpu_queue.gpu_job(f"{gpu_queue.episode_label(project)} · essai chanson {model}", pid):
-            free_comfyui(c.cfg.comfyui.url, need_gb=20, wait_s=60)
+            free_comfyui(c.cfg.comfyui.url, need_gb=22 if model in EXTERNAL else 20, wait_s=60)
             asyncio.run(unload_ollama(c.cfg.llm.ollama_url))
             t = time.time()
-            graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S, seed=seed,
-                                    prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
-            # sampler settings other than the model's defaults (16 Dec 2026: XL SFT at CFG 7 sounded metallic)
-            name = (f"{model}_s{seed}" + (f"_cfg{cfg:g}" if cfg else "") + (f"_shift{shift:g}".replace(".", "p") if shift else "")
-                    + (f"_voix-{timbre}" if timbre else ""))
-            if timbre:      # the composer sings in the character's own timbre: no separation, no conversion
-                music.with_timbre(graph, timbre_reference(c, timbre))
-            if cfg:
-                graph["3"]["inputs"]["cfg"] = cfg
-            if shift:
-                graph["78"]["inputs"]["shift"] = shift
-            raw = music.compose(c.cfg.comfyui.url, graph, out / f"{name}_brut", timeout_s=1800)
+            if model in EXTERNAL:       # no seed option in their scripts: each run is a new draw
+                raw = EXTERNAL[model](song, out / f"{name}_brut")
+            else:
+                graph = music.ace_graph(song.tags, lyrics, song.bpm, music.seconds(song) + music.INTRO_SLACK_S,
+                                        seed=seed, prefix=f"animstudio/musique/{pid}_{model}_{seed}", model=model)
+                if timbre:      # the composer sings in the character's own timbre: no separation, no conversion
+                    music.with_timbre(graph, timbre_reference(c, timbre))
+                if cfg:
+                    graph["3"]["inputs"]["cfg"] = cfg
+                if shift:
+                    graph["78"]["inputs"]["shift"] = shift
+                raw = music.compose(c.cfg.comfyui.url, graph, out / f"{name}_brut", timeout_s=1800)
             took = time.time() - t
         heard = clip_check.transcribe_timed([raw])[0]
         a, b = music.start_cut(heard["first"], song.bpm), music.end_cut(heard["last"], song, song_run.audio_seconds(raw))
         dst = out / f"{name}.flac"
         song_run.trim(raw, dst, a, b)
         share, missing = music.lyrics_heard(song, heard["text"])
-        info = {"model": model, "seed": seed, "cfg": graph["3"]["inputs"]["cfg"], "shift": graph["78"]["inputs"]["shift"],
-                "timbre": timbre,
+        info = {"model": model, "seed": seed, "cfg": graph and graph["3"]["inputs"]["cfg"],
+                "shift": graph and graph["78"]["inputs"]["shift"], "timbre": timbre,
                 "compute_s": round(took), "heard_share": share, "missing": missing,
                 "first_word_s": None if heard["first"] is None else round(heard["first"] - a, 2),
                 "seconds": round(b - a, 1), "heard": heard["text"], "lyrics": lyrics}

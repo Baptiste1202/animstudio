@@ -8,7 +8,8 @@ import type { Project, ProjectMusic } from "../types";
 
 // Composer models and voice converters tried on the bench (scripts/music_bench.py), 16 Dec 2026
 const MODEL: Record<string, string> = { turbo: "ACE-Step turbo 2B, 8 étapes (celui de l'application)",
-  xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)" };
+  xl_turbo: "ACE-Step XL turbo 4B, 8 étapes", xl_sft: "ACE-Step XL SFT 4B, 50 étapes (plus lent)",
+  heartmula: "HeartMuLa 3B (licence Apache)", levo: "LeVo 2 medium (Tencent)" };
 const CONVERTER: Record<string, string> = { seedvc: "Seed-VC", ying: "YingMusic-SVC", vevo2: "Vevo2" };
 
 const KIND: Record<string, string> = { intro: "Intro", couplet: "Couplet", "pré-refrain": "Pré-refrain",

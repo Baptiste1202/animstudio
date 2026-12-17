@@ -938,6 +938,36 @@ voix parlée : il ne chante plus que le refrain en boucle (turbo, 26 % des parol
 La prochaine piste demande des données : entraîner un modèle de voix par personnage (RVC), sur 10 à 20 minutes
 de voix propre chacun.
 
+### Pourquoi la version 1 reste la meilleure, et faire de la place pour d'autres modèles (16 déc., nuit)
+
+**La version 1 est la plus vivante.** Les versions 1 à 3 ont été composées avec les mêmes réglages et les
+mêmes paroles ; seul le tirage change. La mesure du volume met pourtant la 1 à part :
+- sa plage de volume (LRA) est la plus large, 5,5 LU, contre 2,2 pour la version 5, la plus plate ;
+- son volume varie le plus d'une seconde à l'autre (écart-type de 5,5 dB, contre 3,3 à 4,5 pour les autres).
+
+Une chanson qui respire, avec des passages calmes et des montées, sonne moins « IA » qu'un bloc au même volume
+du début à la fin. Autre différence : c'est la seule version qu'on entend en entier. Les suivantes sont
+coupées une mesure avant la voix, pour qu'elle arrive en moins de 3 secondes, et perdent l'intro qui installait
+le morceau. Enfin, les versions 5 à 7 serraient leurs lignes (une mesure par ligne), ce qui écrase la musique.
+Le choix automatique pourrait donc tenir compte de la dynamique, pas seulement des paroles comprises.
+
+**Faire de la place.** La suppression du compte d'une autre utilisatrice, faite par l'auteur, a libéré 57 Go.
+On a ensuite supprimé ce qui ne servait plus :
+- les trois convertisseurs de voix écartés, avec leurs modèles (Seed-VC, YingMusic-SVC, Vevo2) ;
+- ACE-Step XL turbo, moins bon que XL SFT sur tous les points ;
+- deux décodeurs d'image orphelins ;
+- l'environnement de VoxCPM, dont les modèles étaient déjà partis ;
+- des installateurs de logiciels déjà installés.
+
+Résultat : 108 Go libres, au lieu de 17. Tout le reste sert à l'application : chaque gros modèle de ComfyUI
+est référencé par sa configuration.
+
+Côté Windows (400 Go, dont 137 utilisés), deux précautions :
+- Windows est en veille prolongée (démarrage rapide) : écrire sur son disque depuis Linux risquerait d'abîmer
+  des fichiers. Rien n'y a été touché.
+- Sa partition de récupération sépare Windows de Linux : réduire Windows ne peut pas agrandir Linux
+  directement. La place libérée deviendra plutôt un second disque de données pour Linux.
+
 ### Machine et organisation
 
 - **Une seule carte de 24 Go** pour le modèle de langage (22 Go), les images, la vidéo et les lèvres : chaque
