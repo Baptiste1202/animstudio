@@ -1461,6 +1461,10 @@ il n'est jamais parti au modèle. Neuf plans sur 27 étaient dans ce cas.
 
 - L'app ne retire plus que « no background music », pas la phrase autour.
 - Un plan aux lèvres coupées ne demande plus au modèle de chanter ou de parler (« sa bouche bouge, il chante »).
+- Même une phrase qui parle de texte ou de musique ne perd que ce bout, et un mouvement ne peut plus partir vide.
+- **Le bug était ancien.** D'après les prompts enregistrés avec les vidéos, le mouvement manquait dans 8 vidéos sur 18
+  de l'épisode 11, 16 sur 21 du Planning, 19 sur 26 du Magicien du 49.3 et 14 sur 19 du Marché de Noël. Une partie
+  des plans « mous » qu'on reprochait à LTX venait de là.
 - La leçon : quand un plan ne fait pas ce qu'on lui demande, regarder d'abord le prompt réellement envoyé.
 
 ### Qwen contre klein (18 déc.)

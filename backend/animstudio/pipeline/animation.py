@@ -120,13 +120,29 @@ _NEGATED = re.compile(r"[\s,;:-]*(?:\band\s+)?\b(?:with\s+)?(?:no|without)\s+(?:
                       r"(?:music|subtitles?|captions?|text)\b", re.I)
 
 
+def _drop_clauses(text: str, named: re.Pattern) -> str:
+    """The text without its clauses (between commas, or after "while") where `named` is found."""
+    out = []
+    for s in re.split(r"\.(?!\d)", text):           # not the point of "49.3"
+        if named.search(s):
+            pieces = re.split(r"(,\s+|;\s+|\s+while\s+)", s)
+            kept = ""
+            for sep, piece in zip(["", *pieces[1::2]], pieces[::2]):
+                if not named.search(piece):
+                    kept += (sep if kept else "") + piece
+            s = kept
+        if s.strip():
+            out.append(s.strip())
+    return ". ".join(out)
+
+
 def _without(text: str, words: tuple[str, ...]) -> str:
     """An animation prompt without its "no background music", "no subtitles": LTX reads the nouns, not the
     negation. Only those words go: the director ends a shot's one sentence with them, and the whole motion went
-    too (18 Dec 2026, an explosion that never came). Then the sentences that do ask for one of `words` are dropped."""
-    text = _NEGATED.sub("", text)
-    keep = [s for s in text.split(".") if s.strip(" ,;") and not re.search(rf"\b(?:{'|'.join(words)})s?\b", s, re.I)]
-    return ". ".join(s.strip(" ,;") for s in keep)
+    too (18 Dec 2026, an explosion that never came). Then the clauses that do ask for one of `words` are dropped,
+    unless nothing would be left: a shot never goes without its motion."""
+    text = ". ".join(s.strip(" ,;") for s in re.split(r"\.(?!\d)", _NEGATED.sub("", text)) if s.strip(" ,;"))
+    return _drop_clauses(text, re.compile(rf"\b(?:{'|'.join(words)})s?\b", re.I)) or text
 
 
 _VOICED = re.compile(r"\b(?:sing|sings|singing|sung|speak|speaks|speaking|talk|talks|talking|lyrics|lips?|mouths?|jaw)\b", re.I)
@@ -134,18 +150,7 @@ _VOICED = re.compile(r"\b(?:sing|sings|singing|sung|speak|speaks|speaking|talk|t
 
 def _lips_still(text: str) -> str:
     """The motion of a shot with its lips off, without what it says of singing or speaking: LTX plays it."""
-    out = []
-    for s in text.split("."):
-        if _VOICED.search(s):
-            pieces = re.split(r"(,\s+|;\s+|\s+while\s+)", s)
-            kept = ""
-            for sep, piece in zip(["", *pieces[1::2]], pieces[::2]):
-                if not _VOICED.search(piece):
-                    kept += (sep if kept else "") + piece
-            s = kept
-        if s.strip():
-            out.append(s.strip())
-    return ". ".join(out)
+    return _drop_clauses(text, _VOICED)
 
 
 def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style, audio: bool) -> str:

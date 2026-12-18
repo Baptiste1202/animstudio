@@ -333,6 +333,8 @@ def test_no_background_music_does_not_take_the_motion_away(cfg, root):
     assert _without("She smiles. No music, no subtitles. He nods.", words) == "She smiles. He nods"
     assert _without("The texture of the cloth ripples. A caption appears.", words) == "The texture of the cloth ripples"
     assert _without("She smiles. Soft music plays.", words + ("music",)) == "She smiles"
+    assert _without("A stamp slams down, the red '49.3' text vibrates, no background music", words) == "A stamp slams down"
+    assert _without("The red 49.3 text vibrates, no background music", words) == "The red 49.3 text vibrates"   # never empty
     assert _lips_still("He leans his upper body forward, his mouth moving expressively as he sings. Léa breathes") \
         == "He leans his upper body forward. Léa breathes"
     assert _lips_still("He runs while speaking, but the lasso flies toward him") == "He runs, but the lasso flies toward him"
