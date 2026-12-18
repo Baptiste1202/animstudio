@@ -1415,3 +1415,16 @@ Pour le clip des six époques, deux trous dans l'app.
 - **Un clip qui ne commence pas à 0:00** : le clip de Vianney démarre à 0:23,8, après l'intro de la chanson. Or chaque
   modification d'un plan recalculait les débuts à partir de 0:00, et toucher une durée aurait décalé tous les plans de
   24 s sur la chanson. Le premier plan garde maintenant son début, et les suivants s'enchaînent à partir de lui.
+
+### Un début accrocheur (18 déc.)
+
+L'épisode 11 paraissait moins nerveux que le clip de référence. Pourtant le tempo est le même (156 contre 160 bpm) et
+la durée moyenne d'un plan aussi (4,8 contre 5,0 s). La différence est au début : 7,3, 6,5, 5,4 puis 6,5 s, pile
+pendant l'accroche. Le découpage ne coupait jamais une phrase chantée, et les phrases tenues du début font 5 s.
+
+- **Les 10 premières secondes** se coupent maintenant toutes les 2 mesures, quitte à couper une phrase tenue. Après,
+  les phrases restent entières. Sur la chanson de l'épisode 11, les quatre premiers plans passent de 7,3 / 6,5 /
+  5,4 / 9,6 s à 4,2 / 3,1 / 3,1 / 3,5 s.
+- **Le plan idéal** passe de 4,5 à 3,5 s : plus de plans de 2 mesures, moins de plans de 4.
+- **L'agent qui écrit la chanson** ouvre sur sa ligne la plus forte (le refrain, ou la réplique la plus drôle), avec
+  des lignes courtes au début et l'énergie pleine dès la première mesure. Ses tags le disent au compositeur.

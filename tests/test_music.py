@@ -467,3 +467,19 @@ def test_a_clip_that_starts_after_the_intro_keeps_its_start_when_a_duration_chan
     assert [x.start_s for x in with_timecodes(shots)] == [23.78, 29.78]
     story = [Scene(project_id="p", order=i, duration_s=3.0) for i in range(2)]
     assert [x.start_s for x in with_timecodes(story)] == [0.0, 3.0]
+
+
+def test_the_hook_is_cut_in_two_bar_shots():
+    """18 Dec 2026: episode 11 opened on shots of 7.3 and 6.5 s, held phrases never cut. The first ten seconds are
+    cut every 2 bars, in a held phrase if need be; after them the phrases stay whole."""
+    from animstudio.pipeline import listen
+    bar = 240 / 156
+    def m(a, b, singer="", text=""):
+        return {"start": a, "end": b, "sung": bool(singer), "singer": singer, "text": text,
+                "lines": [{"singer": singer, "text": text}] if singer else []}
+    moments = [m(0, 1.7), m(1.7, 6.8, "marine", "une phrase tenue"), m(6.8, 11.9, "marine", "une autre"),
+               m(11.9, 14.0), m(14.0, 19.0, "marine", "encore une"), m(19.0, 30.0, "lena", "la réponse")]
+    cuts = listen.bar_cuts(moments, bar, 0.0, [])
+    hook = [b - a for a, b in zip(cuts, cuts[1:]) if a < 10]
+    assert hook and all(l <= 2 * bar + 0.05 for l in hook)
+    assert not any(14.0 + 0.6 < c < 19.0 - 0.6 for c in cuts)           # after the hook, a phrase is never cut

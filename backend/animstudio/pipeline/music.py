@@ -109,6 +109,11 @@ Règles :
   exemple « le boulet s'écrase sur les pavés, la poussière vole ») : jamais un plan vide ou une simple réaction.
 - La chanson commence par la voix : la première réplique est chantée dans les 2 à 3 premières secondes (pas
   d'intro, ou une intro d'une seule mesure). Le gag qu'aurait montré l'intro va dans un break plus loin.
+- Le début accroche : les 10 premières secondes décident si on reste. La chanson s'ouvre sur sa ligne la plus forte
+  (le refrain, ou la réplique la plus drôle ou la plus provocante), jamais sur une ligne qui pose le décor ; des
+  lignes courtes et rapides au début (une ligne toutes les 2 mesures au plus), l'énergie pleine dès la première
+  mesure, sans montée progressive. Les tags le disent au compositeur (par exemple punchy opening, full energy from
+  the first bar, no build-up).
 - Durée : une minute au plus, sans presser les répliques. Une section chantée compte 2 mesures
   par ligne chantée (bars = 2 × nombre de lignes), une section instrumentale 2 à 4 mesures. Ne raccourcis jamais une
   section chantée pour tenir une durée : pressées, les lignes sont avalées ou fondues par le compositeur.

@@ -29,7 +29,8 @@ MATCH = 0.6             # share of a line's words heard in a row, to take them a
 # shots of 3 s or more)
 MIN_SHOT_S = 3.0        # shorter only when two singers or two of the author's times leave no room
 MAX_SHOT_S = 7.5
-BEST_SHOT_S = 4.5
+BEST_SHOT_S = 3.5      # 2 bars rather than 4 at most tempos (author, 18 Dec 2026: episode 11 felt slow)
+HOOK_S = 10.0          # the hook: shots of 2 bars, a held phrase cut if need be (the viewer stays or leaves)
 LEAD_S = 0.4            # a new singer's shot starts on the bar nearest their first word, at most this after it
                         # (a pickup sung just before the downbeat), at most EARLY_S before it; else on the beat
 EARLY_S = 0.45          # nearest it in that window, else on the word itself (the singer always comes in on cue)
@@ -362,7 +363,8 @@ def bar_cuts(moments: list[dict], bar: float, phase: float, directions: list[dic
 
     def cost(i: int, j: int) -> float:
         length = points[j] - points[i]
-        c = 0.15 * abs(length - BEST_SHOT_S)
+        hook = points[i] - first < HOOK_S
+        c = (0.3 * abs(length - 2 * bar)) if hook else 0.15 * abs(length - BEST_SHOT_S)
         if length < MIN_SHOT_S:
             c += 4 * (MIN_SHOT_S - length)
         if length > MAX_SHOT_S:
@@ -370,7 +372,7 @@ def bar_cuts(moments: list[dict], bar: float, phase: float, directions: list[dic
         if round(length / bar) % 2:
             c += 0.3                                    # 2 or 4 bars rather than 3
         if j not in must and any(m["start"] + INSIDE_S < points[j] < m["end"] - INSIDE_S for m in sung):
-            c += 5                                      # the cut would fall in the middle of a phrase
+            c += 0.5 if hook else 5                     # the cut would fall in the middle of a phrase
         return c
 
     cuts = []
