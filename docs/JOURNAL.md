@@ -1445,3 +1445,49 @@ dont une prise de loin. Ses meilleurs gros plans ne partaient jamais, alors que 
   bien à 100 % ; ce n'était pas l'agent resté chargé. Chaque image de référence partait à 1 mégapixel, et le modèle
   relit toutes ses références à chaque étape : son travail grimpe bien plus vite que leur nombre. Elles partent
   maintenant à 0,4 mégapixel, ce qui suffit pour un visage en gros plan.
+
+### Lèvres coupées, voix coupée (18 déc.)
+
+Dans le clip de Vianney, Baptiste chantait dans ses plans d'époque, où il ne doit pas chanter. Le plan avait bien
+les lèvres coupées, mais le son envoyé au modèle vidéo gardait sa voix, parce qu'il était à l'image. Or LTX fait
+chanter, sur la voix qu'il entend, celui qu'il voit. Un plan aux lèvres coupées ne reçoit plus aucune voix.
+
+### Qwen contre klein (18 déc.)
+
+Trois plans du clip (chevauchée, lasso, boîte de nuit), quatre façons de les dessiner : klein seul (l'actuel), Qwen
+Image Edit seul, Qwen qui compose la scène puis klein qui redessine les gens, et la même chose avec un visage
+retouché. La ressemblance est mesurée avec un modèle de reconnaissance faciale (1 = même visage).
+
+- **klein** ressemble le plus (Léa 0,70 à 0,75) mais oublie des choses : au plan du lasso, ils sont à pied, les
+  chevaux ont disparu ; en boîte de nuit, Léa porte un manteau au lieu de sa tenue des années 80.
+- **Qwen** compose mieux : les chevaux galopent, le lasso est en selle, la tenue des années 80 est juste. Les visages
+  ressemblent un peu moins (0,62 à 0,67), avec une image plus lisse, plus « vernie ».
+- **Le mélange** est le pire : Qwen seul, sans les photos, invente d'autres visages (0,16 à 0,23), un cheval bleu, des
+  meubles dans la prairie, un cadre de téléphone autour de l'image ; klein ne les rattrape qu'à moitié.
+- **Une consigne contre l'aspect verni** (« pellicule 35 mm, peau mate avec ses pores, pas de reflets gras, couleurs
+  sourdes ») change peu de chose : la peau reste lisse, et sur un plan, l'idée d'« appareil photo » a fait dessiner
+  un écran de téléphone autour de l'image. Cet aspect vient plutôt de la version accélérée de Qwen (quelques étapes
+  de calcul seulement) que du prompt.
+- Le modèle d'image se choisit maintenant dans l'écran des plans, et chaque version garde le nom du modèle qui l'a
+  faite. Les images du banc sont rangées dans les versions des plans 14, 18 et 22.
+
+### Des LoRA vidéo pour chacun (18 déc.)
+
+Les visages se perdent dans les vidéos (épisode 11). La LoRA vidéo de Léna avait fait passer sa ressemblance de 0,30
+à 0,63. On en prépare une pour Léa, Baptiste, Marine Le Pen, Emmanuel Macron et Jordan Bardella, et une seule
+commande les entraîne toutes : `scripts/train_video_loras.py`.
+
+- **Les données** : nos vidéos de téléphone, et des interviews YouTube pour les politiques. Un script les découpe en
+  extraits de 3,4 s où le visage est assez gros et reconnu, sans changement de plan, recadrés en vertical autour du
+  visage. Gemma écrit la légende de chaque extrait.
+- **Les pièges des vidéos de téléphone** : elles sont enregistrées couchées, avec une rotation dans les métadonnées. Le
+  recadrage tombait à côté du visage, et la planche de contrôle montrait des paysages. On recadre sur l'image telle
+  qu'elle s'affiche. Chaque extrait découpé est aussi revérifié : le visage doit être reconnu sur 6 images sur 9.
+- **Quand on est deux à l'image**, on garde le visage de la bonne personne, pas le plus grand, et on resserre le
+  cadre. Un visage qui ressemble plus à l'autre est écarté.
+- **Peu de vidéos de Léa** : 97 vidéos donnent 10 extraits pour elle, 19 pour Baptiste (Léna en avait 26). Une prise
+  un peu courte (2,6 s au moins) est ralentie jusqu'à 3,4 s, et les longues prises donnent des extraits qui se
+  chevauchent. Le nombre de pas suit le nombre d'extraits (1000 pour Léa, 1500 pour Baptiste), pour ne pas
+  apprendre par cœur dix vidéos.
+- **Ce que la LoRA ne rattrape pas** : la vidéo part de l'image de départ. Un visage faux sur cette image reste faux.
+  La LoRA garde le visage pendant le mouvement ; une bonne image de départ reste la première condition.

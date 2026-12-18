@@ -316,6 +316,9 @@ def test_a_singer_off_screen_is_muted_in_the_sound_ltx_animates_on():
     assert off_screen(moments, cast, marine, 12.0) == [(11.14, 12.0)]   # the chorus kept, Léna's words muted
     both = marine.model_copy(update={"characters": ["marine-lepen", "lena"]})
     assert off_screen(moments, cast, both, 12.0) == []
+    # 18 Dec 2026: lips off, no voice at all, not even the one of a singer in the shot (Baptiste sang in his era shots)
+    quiet = both.model_copy(update={"lips_off": True})
+    assert off_screen(moments, cast, quiet, 14.0) == [(8.82, 11.14), (11.14, 13.7)]
 
 
 def test_the_shots_are_cut_on_the_bars_with_whole_phrases():

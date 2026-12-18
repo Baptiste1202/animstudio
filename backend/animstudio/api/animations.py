@@ -360,7 +360,8 @@ def off_screen(moments: list[dict], cast: set[str], scene: Scene, until: float) 
     """Seconds of the song, from the shot's start to `until`, where a member of the cast who is not in the shot
     sings: muted in the sound LTX animates on (Le Boulet, 17 Dec 2026: Marine mouthed Léna's lines). A line sung by
     someone in the shot, or by a group outside the cast (the chorus), is kept; so is a line the scene gives to someone
-    in the shot (the author made Bardella sing Léna's « C'est courageux », 17 Dec 2026)."""
+    in the shot (the author made Bardella sing Léna's « C'est courageux », 17 Dec 2026). A shot with its lips off
+    gets no voice at all: LTX moves the lips of whoever is on screen with the voice it hears (18 Dec 2026)."""
     on = set(scene.characters)
     given = {d.line.strip() for d in scene.dialogues if d.character in on}
     out = []
@@ -369,7 +370,8 @@ def off_screen(moments: list[dict], cast: set[str], scene: Scene, until: float) 
             continue
         lines = m.get("lines") or [{"singer": m["singer"], "text": m.get("text", "")}]
         singers = {x["singer"] for x in lines}
-        if singers & on or not singers & cast or all(x.get("text", "").strip() in given for x in lines):
+        if not scene.lips_off and (singers & on or not singers & cast
+                                   or all(x.get("text", "").strip() in given for x in lines)):
             continue
         a, b = max(scene.start_s, m["start"]), min(until, m["end"])
         if b > a:

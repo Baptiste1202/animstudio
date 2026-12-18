@@ -1,5 +1,5 @@
-// Step 5, the scene workshop. Toolbar: definition and batch runs (everything runs on the tower's GPU:
-// no model to pick, no price). Left: every scene and where it stands. Right: one scene, everything
+// Step 5, the scene workshop. Toolbar: image model, definition and batch runs (everything runs on the
+// tower's GPU: no price). Left: every scene and where it stands. Right: one scene, everything
 // about it in four tabs (plan, image, animation, voice), each field editable in one place only.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -42,11 +42,15 @@ export function StepScenes({ project, sceneId, onSelect }: {
   const vidOpts = useQuery({ queryKey: ["video-options", project.id, scenesKey], queryFn: () => api.videoOptions(project.id) });
   const [quality, setQuality] = useState(() => remember("scene-image-quality") || "hd");
   const [resolution, setResolution] = useState(() => remember("video-resolution") || "480p");
-  // Images are made with the final model; the draft model (seconds instead of minutes) tries a prompt.
+  // Images are made with the model picked here (the final klein by default: the best likeness; Qwen composes
+  // action shots better); the draft model (a minute instead of five) tries a prompt.
   const models = (imgOpts.data?.models ?? []).filter((m) => m.available);
-  const model = models.find((m) => m.id === imgOpts.data?.final_model)
-    ?? models.find((m) => m.id === imgOpts.data?.default_model) ?? models[0];
-  const draftModel = models.find((m) => m.id === imgOpts.data?.default_model && m.id !== model?.id);
+  const draftId = imgOpts.data?.default_model;
+  const finals = models.filter((m) => m.id !== draftId || models.length === 1);
+  const [modelId, setModelId] = useState(() => remember("scene-image-model") || "");
+  const model = finals.find((m) => m.id === modelId) ?? finals.find((m) => m.id === imgOpts.data?.final_model)
+    ?? finals[0];
+  const draftModel = models.find((m) => m.id === draftId && m.id !== model?.id);
 
   // batch: start images missing (not chained), end images whose prompt is written
   const missing = scenes.filter((s) => !s.image_path && !isChained(s) && s.image_status !== "running");
@@ -97,6 +101,11 @@ export function StepScenes({ project, sceneId, onSelect }: {
   return (
     <div className="stack">
       <div className="card toolbar">
+        <label className="field" title={model?.note ?? ""}>Modèle d'image
+          <select value={model?.id ?? ""} onChange={(e) => setModelId(remember("scene-image-model", e.target.value))}>
+            {finals.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </label>
         <label className="field">Définition
           <select value={quality} onChange={(e) => setQuality(remember("scene-image-quality", e.target.value))}>
             {imgOpts.data?.qualities.map((q) => <option key={q.id} value={q.id}>{q.label}</option>)}
