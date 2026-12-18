@@ -408,6 +408,7 @@ def _song_moment(c: AppContext, project: Project, scene: Scene, n: int) -> tuple
     t0 = scene.start_s - pre
     mute = "".join(f"volume=enable='between(t,{a - t0:.3f},{b - t0:.3f})':volume=0,"
                    for a, b in _off_screen(c, project, scene, t0 + clip_s))
+    c.storage.path(key).parent.mkdir(parents=True, exist_ok=True)     # its image may come from another scene's folder
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(song), "-af",
                     f"{mute}apad,atrim=0:{clip_s:.4f}", "-ac", "2", "-ar", "44100", str(c.storage.path(key))], check=True)
     return key, clip_s, pre

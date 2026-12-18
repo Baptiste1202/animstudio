@@ -322,3 +322,17 @@ def test_the_app_asks_for_the_video_lora_of_a_character_alone(context, monkeypat
     both = alone.model_copy(update={"characters": ["lea", "baptiste"]})
     assert animations._request(context, project, alone, "720p", {}).loras == [("lea.safetensors", 1.0)]
     assert animations._request(context, project, both, "720p", {}).loras == []
+
+
+def test_no_background_music_does_not_take_the_motion_away(cfg, root):
+    """Clip of 18 Dec 2026, shot 11: the explosion was in the sentence that ended with "no background music"."""
+    from animstudio.pipeline.animation import _lips_still, _without
+    words = ("subtitle", "caption", "text")
+    assert _without("Baptiste jumps into a trench, a huge blast erupting behind him, no background music", words) \
+        == "Baptiste jumps into a trench, a huge blast erupting behind him"
+    assert _without("She smiles. No music, no subtitles. He nods.", words) == "She smiles. He nods"
+    assert _without("The texture of the cloth ripples. A caption appears.", words) == "The texture of the cloth ripples"
+    assert _without("She smiles. Soft music plays.", words + ("music",)) == "She smiles"
+    assert _lips_still("He leans his upper body forward, his mouth moving expressively as he sings. Léa breathes") \
+        == "He leans his upper body forward. Léa breathes"
+    assert _lips_still("He runs while speaking, but the lasso flies toward him") == "He runs, but the lasso flies toward him"

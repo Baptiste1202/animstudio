@@ -1452,6 +1452,17 @@ Dans le clip de Vianney, Baptiste chantait dans ses plans d'époque, où il ne d
 les lèvres coupées, mais le son envoyé au modèle vidéo gardait sa voix, parce qu'il était à l'image. Or LTX fait
 chanter, sur la voix qu'il entend, celui qu'il voit. Un plan aux lèvres coupées ne reçoit plus aucune voix.
 
+### L'explosion qui ne venait pas (18 déc.)
+
+Au plan 11 du clip, Baptiste devait sauter dans une tranchée avec une explosion derrière lui. Dans la vidéo, il
+marche. Le prompt du plan était bon, mais il finissait par « …, no background music ». LTX lit les mots et pas les
+négations, donc l'app retirait les phrases qui parlent de musique. Ici tout le mouvement tenait dans cette phrase :
+il n'est jamais parti au modèle. Neuf plans sur 27 étaient dans ce cas.
+
+- L'app ne retire plus que « no background music », pas la phrase autour.
+- Un plan aux lèvres coupées ne demande plus au modèle de chanter ou de parler (« sa bouche bouge, il chante »).
+- La leçon : quand un plan ne fait pas ce qu'on lui demande, regarder d'abord le prompt réellement envoyé.
+
 ### Qwen contre klein (18 déc.)
 
 Trois plans du clip (chevauchée, lasso, boîte de nuit), quatre façons de les dessiner : klein seul (l'actuel), Qwen

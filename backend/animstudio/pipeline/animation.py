@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import re
+
 from animstudio.core.catalog import Style
 from animstudio.core.config import ProviderConfig
 from animstudio.core.schemas import Character, Project, Scene
@@ -114,11 +116,36 @@ def _clean(text: str) -> str:
     return " ".join(text.split()).strip().rstrip(".")
 
 
+_NEGATED = re.compile(r"[\s,;:-]*(?:\band\s+)?\b(?:with\s+)?(?:no|without)\s+(?:any\s+)?(?:[\w-]+\s+)?"
+                      r"(?:music|subtitles?|captions?|text)\b", re.I)
+
+
 def _without(text: str, words: tuple[str, ...]) -> str:
-    """Drop the sentences of an animation prompt that ask for no music / no subtitles: LTX reads the
-    nouns, not the negation."""
-    keep = [s for s in text.split(".") if s.strip() and not any(w in s.lower() for w in words)]
-    return ". ".join(s.strip() for s in keep)
+    """An animation prompt without its "no background music", "no subtitles": LTX reads the nouns, not the
+    negation. Only those words go: the director ends a shot's one sentence with them, and the whole motion went
+    too (18 Dec 2026, an explosion that never came). Then the sentences that do ask for one of `words` are dropped."""
+    text = _NEGATED.sub("", text)
+    keep = [s for s in text.split(".") if s.strip(" ,;") and not re.search(rf"\b(?:{'|'.join(words)})s?\b", s, re.I)]
+    return ". ".join(s.strip(" ,;") for s in keep)
+
+
+_VOICED = re.compile(r"\b(?:sing|sings|singing|sung|speak|speaks|speaking|talk|talks|talking|lyrics|lips?|mouths?|jaw)\b", re.I)
+
+
+def _lips_still(text: str) -> str:
+    """The motion of a shot with its lips off, without what it says of singing or speaking: LTX plays it."""
+    out = []
+    for s in text.split("."):
+        if _VOICED.search(s):
+            pieces = re.split(r"(,\s+|;\s+|\s+while\s+)", s)
+            kept = ""
+            for sep, piece in zip(["", *pieces[1::2]], pieces[::2]):
+                if not _VOICED.search(piece):
+                    kept += (sep if kept else "") + piece
+            s = kept
+        if s.strip():
+            out.append(s.strip())
+    return ". ".join(out)
 
 
 def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character], style: Style, audio: bool) -> str:
@@ -126,7 +153,10 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
     # no sound to make (author, 17 Dec 2026: Marine's lips followed the song in the trial of the Boulet's scene 1)
     sung = getattr(project, "mode", "") == "musique"
     parts = []
-    motion = _clean(_without(scene.animation_prompt, ("music", "subtitle", "caption", "text")))
+    # sung: moving to the music is the point of the shot; elsewhere, music named is music made
+    motion = _clean(_without(scene.animation_prompt, ("subtitle", "caption", "text") + (() if sung else ("music",))))
+    if scene.lips_off:
+        motion = _lips_still(motion)
     if scene.on_beat and scene.characters:      # first: the dance is the shot's main motion
         parts.append(on_beat_sentence(scene, characters))
     if motion:
@@ -161,7 +191,7 @@ def ltx_prompt(project: Project, scene: Scene, characters: dict[str, Character],
             parts.append(f"{lead}{name} talks {how}, mouth moving naturally.")
     silent = [characters[s].name if s in characters else s for s in scene.characters
               if scene.lips_off or s not in {d.character for d in lines}]
-    if lines and silent:
+    if silent and (lines or sung and scene.lips_off):
         parts.append(f"{' and '.join(silent)} {'keeps' if len(silent) == 1 else 'keep'} quiet, mouth closed"
                      + (", lips still, while moving and acting" if scene.lips_off else "") + ".")
     if scene.characters:
