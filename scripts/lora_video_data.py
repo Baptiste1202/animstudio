@@ -70,7 +70,7 @@ PEOPLE = [
     Person("lea", "Léa", "a woman", str(REPO / "photos_perso/lea"), folders=OURS,
            same=0.32, take_median=0.40, min_take_s=2.6, stride_s=1.7),
 ]
-SEARCH_N, MAX_DURATION_S = 3, 40 * 60        # 3 videos a search, none longer than 40 min
+SEARCH_N, MAX_DURATION_S = 5, 40 * 60        # 5 videos a search, the ones longer than 40 min left out
 
 
 def dataset(p: Person) -> Path:
@@ -115,15 +115,17 @@ def sources(p: Person) -> list[Path]:
                       if x.suffix.lower() in (".mp4", ".mov", ".webm", ".mkv"))
     raw = dataset(p).parent / f"_sources/{p.slug}"
     raw.mkdir(parents=True, exist_ok=True)
-    have = sorted(raw.glob("*.mp4"))
-    if have:
-        return have
+    done = raw / ".complete"                # a download cut short is taken up again
+    if done.is_file():
+        return sorted(raw.glob("*.mp4"))
     ytdlp = REPO / ".venv/bin/yt-dlp"
     for q in p.search:
         subprocess.run([str(ytdlp), f"ytsearch{SEARCH_N}:{q}", "-f", "bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]",
-                        "--merge-output-format", "mp4", "--match-filter", f"duration < {MAX_DURATION_S}",
+                        "--merge-output-format", "mp4", "--match-filter", f"!is_live & live_status!=is_upcoming & duration < {MAX_DURATION_S}",
                         "--no-playlist", "-o", str(raw / "%(id)s.%(ext)s"), "--quiet", "--no-warnings"], check=False)
-    return sorted(raw.glob("*.mp4"))
+    if len(have := sorted(raw.glob("*.mp4"))) >= 4:
+        done.touch()
+    return have
 
 
 def samples(video: Path):

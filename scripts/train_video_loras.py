@@ -4,6 +4,9 @@ holding the card in the app's GPU queue (the app's images and videos wait for it
   .venv/bin/python scripts/train_video_loras.py                      # everyone with enough clips
   .venv/bin/python scripts/train_video_loras.py --only marine-lepen,jordan-bardella
 
+Nothing heavy beside it (tests, Whisper, clips being cut): it takes 24 GB of the 30 GB of RAM. Outside VS Code, which
+the kernel closes with it when the RAM runs out: systemd-run --user --unit=lora-video --working-directory=$PWD <command>
+
 Each training: ~/ai-toolkit/config/video/<slug>_video_ltx25_v1.yaml (Léna's v1 settings, 1000 to 2000 steps after the number of clips), a RAM
 watchdog, the final LoRA copied to ~/ComfyUI/models/loras/. Log: output/lora/entrainement.log."""
 
@@ -54,6 +57,8 @@ def free_card(keep_llm: bool = False) -> None:
                                headers={"Content-Type": "application/json"}), timeout=30)
     except OSError:
         pass
+    if not keep_llm:        # /free leaves ComfyUI 5 GB of RAM: a training needs 24 of the 30 (killed on 18 Dec 2026)
+        subprocess.run(["systemctl", "--user", "restart", "comfyui.service"], check=False)
     time.sleep(15)
     used = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader"],
                           capture_output=True, text=True).stdout.strip()
@@ -73,7 +78,7 @@ def train(p: data.Person) -> bool:
             if avail < 800:
                 log(f"{p.slug}: mémoire vive trop basse ({avail} Mo), entraînement arrêté")
                 proc.kill()
-            time.sleep(30)
+            time.sleep(3)
     final = TOOLKIT / f"output/{name}/{name}.safetensors"
     if proc.returncode == 0 and final.is_file():
         shutil.copy(final, LORAS / final.name)
@@ -109,7 +114,10 @@ def main() -> None:
         with gpu_queue.gpu_job(f"LoRA vidéo : entraînement {p.name}"):
             free_card()
             log(f"{p.slug}: entraînement ({len(list(data.dataset(p).glob('*.mp4')))} extraits, {data.steps(p)} pas)")
-            train(p)
+            for attempt in range(3):            # the card overflows by a few MB now and then: what is cached stays
+                if train(p):
+                    break
+                free_card()
 
 
 if __name__ == "__main__":
