@@ -1489,5 +1489,8 @@ commande les entraîne toutes : `scripts/train_video_loras.py`.
   un peu courte (2,6 s au moins) est ralentie jusqu'à 3,4 s, et les longues prises donnent des extraits qui se
   chevauchent. Le nombre de pas suit le nombre d'extraits (1000 pour Léa, 1500 pour Baptiste), pour ne pas
   apprendre par cœur dix vidéos.
+- **Branchée dans l'app** : la LoRA d'un personnage n'était utilisée que par la commande de production des
+  épisodes. Les vidéos lancées depuis l'écran des plans (le clip) la prennent maintenant aussi, sur les plans où ce
+  personnage est seul, dans un style réaliste. La version de la vidéo le note.
 - **Ce que la LoRA ne rattrape pas** : la vidéo part de l'image de départ. Un visage faux sur cette image reste faux.
   La LoRA garde le visage pendant le mouvement ; une bonne image de départ reste la première condition.

@@ -64,10 +64,12 @@ def _request(c: AppContext, project: Project, scene: Scene, resolution: str,
     caps = specs.video_capabilities(pcfg)
     if scene.video_prompt_override.strip():
         prompt = scene.video_prompt_override.strip()
+    from animstudio.production.episode import video_loras    # (episode imports this module)
     return VideoRequest(prompt=prompt, image=scene.image_path or "", duration_s=scene.duration_s,
                         last_image=scene.end_image_path if caps.last_image else None,
                         resolution=resolution, generate_audio=audio, seed=_seed(project),
-                        camera_fixed=caps.camera_fixed and "static" in scene.camera.lower())
+                        camera_fixed=caps.camera_fixed and "static" in scene.camera.lower(),
+                        loras=video_loras(c, project, scene))
 
 
 def _estimate(c: AppContext, req: VideoRequest, provider_id: str) -> float:
@@ -511,7 +513,9 @@ async def _animate(c: AppContext, project_id: str, scene_id: str, resolution: st
         scene = c.repo.get_scene(scene_id)
         scene.versions.append(Version(n=n, kind="video", prompt=req.prompt, path=res.key, provider=pcfg.label,
                                       cost_usd=res.cost_usd, note=resolution + (" · sur la chanson" if song else
-                                                                                " · son" if req.generate_audio else "")))
+                                                                                " · son" if req.generate_audio else "")
+                                      + (f" · LoRA vidéo {', '.join(f for f, _ in req.loras)}"
+                                         if req.loras and res.meta.get("loras") else "")))
         scene.video_path, scene.video_status, scene.video_error = res.key, Status.READY, ""
         scene.video_validated = False
         c.repo.save_scene(scene)

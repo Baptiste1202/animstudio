@@ -308,3 +308,17 @@ def test_the_pre_roll_is_cut_off_and_the_song_laid_back_from_the_shots_start(tmp
     # a chained shot starts where its pre-roll's song is: a frame before the end of the previous clip
     assert media.frame_at(video, 2.0, tmp_path / "f.png").is_file()
     assert media.frame_at(video, 9.0, tmp_path / "g.png").is_file()          # past the end: the last frame
+
+
+def test_the_app_asks_for_the_video_lora_of_a_character_alone(context, monkeypatch):
+    from animstudio.api import animations
+    from animstudio.core.schemas import Project
+    from animstudio.production import episode
+
+    monkeypatch.setattr(episode, "video_lora", lambda c, slug: {"lea": ("lea.safetensors", 1.0)}.get(slug))
+    project = context.repo.save_project(Project(title="Clip", slug="clip", style="realiste_film"))
+    alone = Scene(project_id=project.id, order=0, duration_s=3, characters=["lea"], video_provider="ltx25_selfhosted",
+                  animation_prompt="she sings")
+    both = alone.model_copy(update={"characters": ["lea", "baptiste"]})
+    assert animations._request(context, project, alone, "720p", {}).loras == [("lea.safetensors", 1.0)]
+    assert animations._request(context, project, both, "720p", {}).loras == []

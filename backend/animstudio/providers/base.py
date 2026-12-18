@@ -74,6 +74,7 @@ class VideoRequest:
     camera_fixed: bool = False
     seed: int = -1
     audio: str | None = None           # storage key of a soundtrack imposed as is (music mode: the song's moment)
+    loras: list[tuple[str, float]] = field(default_factory=list)   # (file, strength) on the local video model
 
 
 class Provider(Protocol):

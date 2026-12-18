@@ -352,12 +352,15 @@ class LTX25ComfyUI(ComfyEndpoint):
         if req.last_image:
             comfy_graphs.ltx25_end_image(graph, f"animstudio_{tag}_end.jpg")
             files.append((f"animstudio_{tag}_end.jpg", req.last_image))
+        for lora, strength in req.loras:    # a character's identity, on their shots alone; a style's
+            comfy_graphs.ltx25_lora(graph, lora, strength)
         resp, cost = await self._run(graph, files)
         self._save(resp.get("output"), dest_key, VIDEO_EXTS)
         return GenerationResult(key=dest_key, cost_usd=round(cost, 6), estimated=True, provider=self.id,
                                 model="ltx-2.5-22b-distilled", request_id=resp.get("id", ""), units=req.duration_s,
                                 unit_label="s", seconds=round(time.monotonic() - started, 1),
                                 meta={"frames": comfy_graphs.ltx_frames(req.duration_s), "seed": seed,
+                                      "loras": [f for f, _ in req.loras],
                                       "execution_ms": resp.get("executionTime"), "delay_ms": resp.get("delayTime")})
 
 

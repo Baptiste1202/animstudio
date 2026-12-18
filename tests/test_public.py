@@ -383,3 +383,20 @@ def test_character_lora_only_when_alone():
     crowd = (alone + "... Léna looks like this (as in the references, face first): x. "
              "Foule looks like this (as in the references, face first): y.")
     assert character_loras(loras, crowd) == []
+
+
+def test_ltx25_animates_with_the_video_loras_of_the_request(context, monkeypatch):
+    """The app's animations get a character's video LoRA (Léa, Baptiste, 18 Dec 2026), not only the production
+    command: one loader per LoRA on the transformer, the LoRAs named in the result."""
+    from animstudio.providers import local_comfy
+    from animstudio.providers.selfhosted import LTX25ComfyUI
+
+    monkeypatch.setattr(local_comfy, "POLL_S", 0.01)
+    fake = FakeComfyUI({"43": {"images": [{"filename": "animstudio_00001.mp4", "subfolder": "animstudio", "type": "output"}],
+                               "animated": [True]}}, {"animstudio_00001.mp4": b"MP4"})
+    p = _provider(LTX25ComfyUI, context, "video", "ltx25_selfhosted", fake)
+    res = asyncio.run(p.generate(VideoRequest(prompt="Léa sings", image=_png(context), duration_s=4, resolution="480p",
+                                              seed=5, loras=[("lea_video_ltx25_v1.safetensors", 1.0)]), "out/clip.mp4"))
+    loaders = [n["inputs"] for n in fake.prompts[0].values() if n["class_type"] == "LoraLoaderModelOnly"]
+    assert [x["lora_name"] for x in loaders] == ["lea_video_ltx25_v1.safetensors"]
+    assert res.meta["loras"] == ["lea_video_ltx25_v1.safetensors"]
