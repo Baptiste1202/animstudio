@@ -115,7 +115,7 @@ def flux2_edit(images: list[str], prompt: str, width: int, height: int, seed: in
 
 def flux3_edit(images: list[str], prompt: str, width: int, height: int, seed: int, prefix: str,
                steps: int = 16, alpha: float = 16.0, unet: str = FLUX3_UNET, clip: str = FLUX3_CLIP,
-               upsampler: str | None = None, loras: list[tuple[str, float]] = ()) -> dict:
+               upsampler: str | None = None, loras: list[tuple[str, float]] = (), ref_mp: float = 1.0) -> dict:
     """FLUX 3 Image [klein] distilled with reference images, as the official workflow
     flux3_klein_int8_mi2i: ReferenceMultiLatent (each reference resized to ~1 Mpx), ModelSamplingFlux
     with both shifts at log(alpha), KSampler at cfg 1, 16 steps. upsampler: text model that looks at the
@@ -138,7 +138,7 @@ def flux3_edit(images: list[str], prompt: str, width: int, height: int, seed: in
         "27": {"class_type": "SaveImage", "inputs": {"images": ["26", 0], "filename_prefix": prefix}},
     }
     refs = {"positive": ["4", 0], "negative": ["5", 0], "vae": ["3", 0],
-            "resolution": "resize", "resolution.megapixels": 1.0}
+            "resolution": "resize", "resolution.megapixels": ref_mp}
     for i, name in enumerate(images):
         g[f"40{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
         refs[f"images.image{i}"] = [f"40{i}", 0]

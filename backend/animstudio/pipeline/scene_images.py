@@ -22,7 +22,7 @@ SCENE_QUALITIES = {
     "2k": ("2K vertical (1440×2560)", (1440, 2560)),
 }
 MAX_PER_CHARACTER = 2             # at least, with several characters: they share the model's slots
-MAX_SINGLE_CHARACTER = 4         # a scene with one character: more views of them
+MAX_SINGLE_CHARACTER = 6         # a scene with one character: more views of their face (Léa, 18 Dec 2026)
 MAX_PLACE = 2
 MAX_STYLE = 2
 
@@ -87,7 +87,8 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
     examples only when no character is drawn (characters' frames carry the style, and examples of
     another subject pull the rendering away). Trimmed to the model's limit (style first, then extra
     character views; the place keeps one slot even in a crowded scene)."""
-    # a character in one of their costumes: the image of them wearing it first (it carries the face and the costume)
+    # a character in one of their costumes: its image is picked first (never trimmed away) but sent after their
+    # photos, for the clothes only: its face is drawn by the image model, not theirs (Léa, 18 Dec 2026)
     dressed = {slug: costume_keys(assets, scene, slug) for slug in scene.characters}
     chars = [(slug, (assets.characters[slug][0], [*dressed[slug], *assets.characters[slug][1]]))
              for slug in scene.characters if slug in assets.characters]
@@ -109,7 +110,7 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
         max(MAX_PER_CHARACTER, (max_refs - (1 if place else 0)) // max(1, len(chars)))
     # a character with finished frames gets one more image: their face and the film's style
     per = {slug: per_char + (1 if len(chars) > 1 and any(k in assets.frames for k in keys) else 0)
-           for slug, (_, keys) in chars}
+           + len(dressed.get(slug, [])) for slug, (_, keys) in chars}
     caps = {slug: min(per[slug], len(keys)) for slug, (_, keys) in chars}
     n_place, n_style = min(MAX_PLACE, len(place)), min(MAX_STYLE, len(board))
     if sum(caps.values()) + n_place + n_style > max_refs:
@@ -141,7 +142,8 @@ def pick_references(project: Project, scene: Scene, assets: SceneAssets, max_ref
         refs.keys.append(plate), refs.labels.append(loc.name), refs.roles.append("plate")
         max_refs += 1
     for slug, (char, keys) in chars:
-        for k in keys[:per[slug]]:
+        mine = keys[:per[slug]]
+        for k in [k for k in mine if k not in in_costume] + [k for k in mine if k in in_costume]:   # faces first
             if len(refs.keys) < max_refs:
                 refs.keys.append(k), refs.labels.append(char.name)
                 refs.roles.append("costume" if k in in_costume else "character")
@@ -261,9 +263,12 @@ def build_prompt(project: Project, scene: Scene, assets: SceneAssets, refs: Refe
             dress = (item.description if item and item.description.strip() else
                      scene.outfits.get(slug, "")).strip().rstrip(".")
             if char and any(r == "costume" and lab == char.name for r, lab in zip(refs.roles, refs.labels)):
-                parts.append(f"{_show(refs, 'costume', char.name).capitalize()} {char.name} wearing this shot's "
-                             f"costume: dress {char.name} exactly like that (garments, materials, colors, headwear, "
-                             f"accessories), the same person. {char.name} wears: {dress}.")
+                parts.append(f"{_show(refs, 'costume', char.name).capitalize()} the costume {char.name} wears in this "
+                             f"shot, on a stand-in: copy from it only the clothes, materials, colors, headwear, "
+                             f"hairstyle and accessories, never the face. {char.name}'s face comes only from "
+                             f"{char.name}'s photos ({_show(refs, 'character', char.name)} {char.name}): the same "
+                             f"face shape, eyes, nose, mouth and smile, recognizable at first sight. "
+                             f"{char.name} wears: {dress}.")
             elif char and dress:            # the shot's costume wins over the reference's
                 parts.append(f"In this shot {char.name} does not wear the outfit of their reference images: "
                              f"take only their face, hair and body from them. {char.name} wears: {dress}.")

@@ -397,7 +397,7 @@ def test_an_image_is_retouched_with_the_authors_words(live, context):
     assert context.llm.calls[-1]["purpose"] == "retouch_image"
 
 
-def test_a_shot_in_a_costume_of_the_wardrobe_sends_its_image_first(root):
+def test_a_shot_in_a_costume_of_the_wardrobe_sends_its_image_after_the_photos(root):
     from animstudio.core.schemas import Outfit
     p, sc = _project_scene()
     assets = _assets(root)
@@ -409,10 +409,36 @@ def test_a_shot_in_a_costume_of_the_wardrobe_sends_its_image_first(root):
     assert "c1" not in plain.keys and "costume" not in plain.roles
     dressed = sc.model_copy(update={"outfits": {"lena": "gauloise"}})
     refs = pick_references(p, dressed, assets, 14)
-    assert refs.keys[0] == "c1" and refs.roles[0] == "costume" and refs.keys[1:3] == ["l1", "l2"]
+    # 18 Dec 2026: the photos first (the costume image's face is the image model's), the costume after them
+    assert refs.keys[:3] == ["l1", "l2", "l3"] and refs.keys[3] == "c1" and refs.roles[3] == "costume"
     prompt = build_prompt(p, dressed, assets, refs)
-    assert "Image 1 shows Léna wearing this shot's costume" in prompt and "green wool dress, checked cloak" in prompt
+    assert "Image 4 shows the costume Léna wears in this shot" in prompt and "never the face" in prompt
+    assert "images 1, 2 and 3 show Léna" in prompt and "green wool dress, checked cloak" in prompt
     # a costume written out (not one of the wardrobe) stays text
     text = sc.model_copy(update={"outfits": {"lena": "a red dress"}})
     assert "c1" not in pick_references(p, text, assets, 14).keys
     assert "Léna wears: a red dress" in build_prompt(p, text, assets, pick_references(p, text, assets, 14))
+
+
+def test_a_character_alone_sends_six_photos_and_their_costume(root):
+    """18 Dec 2026, Léa unrecognizable: alone in a shot, a character's face gets six photos, and the costume
+    image comes on top of them, last."""
+    from animstudio.core.schemas import Outfit
+    p, sc = _project_scene()
+    assets = _assets(root)
+    lena = assets.characters["lena"][0].model_copy(update={"wardrobe": [
+        Outfit(name="Gauloise", description="green wool dress", images={"x": ["out_01.png"]})]})
+    assets.characters["lena"] = (lena, [f"l{i}" for i in range(1, 9)])
+    assets.costumes = {"lena": {"gauloise": ["c1"]}}
+    alone = sc.model_copy(update={"characters": ["lena"], "outfits": {"lena": "gauloise"}})
+    refs = pick_references(p, alone, assets, 10)
+    faces = [k for k, r in zip(refs.keys, refs.roles) if r == "character"]
+    assert faces == ["l1", "l2", "l3", "l4", "l5", "l6"] and refs.keys.index("c1") > refs.keys.index("l6")
+
+
+def test_the_references_are_sent_small():
+    """18 Dec 2026: nine references at 1 MP took 13 to 20 min an image; at 0.4 MP each, the attention is far lighter."""
+    from animstudio.providers import comfy_graphs
+    g = comfy_graphs.flux3_edit(["a.jpg", "b.jpg"], "p", 768, 1344, 1, "t", ref_mp=0.4)
+    assert g["7"]["inputs"]["resolution.megapixels"] == 0.4
+    assert comfy_graphs.flux3_edit(["a.jpg"], "p", 768, 1344, 1, "t")["7"]["inputs"]["resolution.megapixels"] == 1.0

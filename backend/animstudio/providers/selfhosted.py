@@ -278,7 +278,7 @@ class Flux2ComfyUI(QwenEditComfyUI):
                                             alpha=prm.get("alpha", 16.0),
                                             unet=prm.get("unet", comfy_graphs.FLUX3_UNET),
                                             clip=prm.get("clip", comfy_graphs.FLUX3_CLIP),
-                                            upsampler=prm.get("upsampler"),
+                                            upsampler=prm.get("upsampler"), ref_mp=prm.get("ref_mp", 1.0),
                                             loras=character_loras(prm.get("loras", []), prompt, style))
         else:
             graph = comfy_graphs.flux2_edit(names, prompt, width, height, seed, f"animstudio/{tag}", steps=steps,

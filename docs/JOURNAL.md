@@ -1428,3 +1428,20 @@ pendant l'accroche. Le découpage ne coupait jamais une phrase chantée, et les 
 - **Le plan idéal** passe de 4,5 à 3,5 s : plus de plans de 2 mesures, moins de plans de 4.
 - **L'agent qui écrit la chanson** ouvre sur sa ligne la plus forte (le refrain, ou la réplique la plus drôle), avec
   des lignes courtes au début et l'énergie pleine dès la première mesure. Ses tags le disent au compositeur.
+
+### Les visages d'abord (18 déc.)
+
+Léa ne se ressemblait pas dans le clip de Vianney. En regardant ce qui partait vraiment au modèle d'image, on a
+trouvé la cause. Son image de tenue, dessinée par FLUX, arrivait en premier avec la consigne « habille-la exactement
+comme ça » ; or sur cette image son visage est minuscule et inventé. Ensuite ne partaient que ses 3 premières photos,
+dont une prise de loin. Ses meilleurs gros plans ne partaient jamais, alors que le modèle accepte 10 images.
+
+- Les photos passent maintenant en premier : 6 quand le personnage est seul à l'image, au lieu de 3.
+- L'image de tenue vient après les photos, avec une autre consigne : « copie les vêtements et la coiffure, jamais le
+  visage ; le visage vient des photos, reconnaissable au premier coup d'œil ».
+- L'ordre des photos d'une fiche compte : les gros plans du visage d'abord, les photos en pied à la fin. Le bouton
+  « mettre en premier » de la fiche sert à ça.
+- **La lenteur des images** : 7 minutes pour un plan avec Baptiste seul, 13 à 20 avec les deux. La carte calculait
+  bien à 100 % ; ce n'était pas l'agent resté chargé. Chaque image de référence partait à 1 mégapixel, et le modèle
+  relit toutes ses références à chaque étape : son travail grimpe bien plus vite que leur nombre. Elles partent
+  maintenant à 0,4 mégapixel, ce qui suffit pour un visage en gros plan.

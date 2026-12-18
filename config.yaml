@@ -222,6 +222,7 @@ providers:
         upsampler: qwen3.5_9b_flux3_prompt_upsampler_int8_convrot.safetensors
         model_name: flux3-klein-bf16
         max_refs: 10
+        ref_mp: 0.4            # each reference at 0.4 MP: 9 references at 1 MP took 13 to 20 min an image (18 Dec 2026)
         max_mp: 4.0
         steps: 16
         alpha: 16.0
